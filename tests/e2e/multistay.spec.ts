@@ -71,7 +71,7 @@ test("phone itinerary with an overnight flight, a missing night, two hotel chang
   await button("Download PDF").click();
   const pdf = await file;
   expect(pdf.suggestedFilename()).toMatch(
-    /^Gateleaf-Schedule-2027-02-10-2027-02-18-[a-z0-9]+\.pdf$/,
+    /^Gateleaf-Japan-visa-itinerary-10-to-18-Feb-2027-[a-z0-9]+\.pdf$/,
   );
   expect(
     (await PDFDocument.load(await readFile(await pdf.path()))).getPageCount(),

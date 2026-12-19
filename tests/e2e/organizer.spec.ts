@@ -27,7 +27,7 @@ test("an organizer handles a first passport, a student and another filing office
   await checkbox(/^Six months of bank statements/).check();
   await expect(page.getByText(/2 of [0-9]+ checked/)).toBeVisible();
   await expect(page.getByText("Shared hotel booking")).toBeVisible();
-  expect(await saveReport("Meera")).toBe("Gateleaf-traveler-01-checklist.pdf");
+  expect(await saveReport("Meera")).toBe("Gateleaf-checklist-Meera.pdf");
   await button("Review Dev’s checklist").click();
   const banner = page.getByRole("region", { name: "Next step" });
   await expect(banner).toContainText("whether Dev has had a previous passport");
@@ -43,7 +43,7 @@ test("an organizer handles a first passport, a student and another filing office
   await expect(checkbox(/^Income tax return/)).toBeVisible();
   await checkbox(/^A dependent is traveling/).check();
   await expect(checkbox(/^Proof of relationship/)).toBeVisible();
-  expect(await saveReport("Dev")).toBe("Gateleaf-traveler-02-checklist.pdf");
+  expect(await saveReport("Dev")).toBe("Gateleaf-checklist-Dev.pdf");
   await button("Add traveler").click();
   const alias = page.getByLabel("Traveler name or alias");
   await alias.fill(" MEERA ");
