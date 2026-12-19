@@ -76,6 +76,13 @@ const adjectives = new Set(
 // Keep the first concrete option of each alternative.
 function withoutAlternatives(text: string) {
   const named = text
+    // "if time allows" and "weather permitting" qualify a plan; keep the plan.
+    .replace(/^(?:if|when)\s+[^,]{1,40},\s*/i, "")
+    .replace(
+      /,?\s+(?:if|unless|depending on|weather permitting|time permitting)\b[^,.;]*/gi,
+      "",
+    )
+    .replace(/\b(?:maybe|perhaps|possibly|optionally)\s+/gi, "")
     .replace(/\beither\s+/gi, "")
     .replace(namedAlternative, "")
     .trim();
@@ -423,6 +430,24 @@ export function conciseActivity(
     line = own ? body : join(title, body);
   }
   return finish(line);
+}
+
+/**
+ * Removes alternatives and promotional words from an already short line,
+ * sentence by sentence, keeping each first option: "Tsukiji Outer Market
+ * or Toyosu Market" becomes "Tsukiji Outer Market". Sentences that stay
+ * hedged ("if time allows") are dropped.
+ */
+export function settle(text: string) {
+  return tidy(text)
+    .split(/(?<=[.;!])\s+/)
+    .map((part) => {
+      const end = /[.;!]$/.test(part) ? "." : "";
+      return dehype(withoutAlternatives(part.replace(/[.;!]+$/, ""))) + end;
+    })
+    .filter((part) => part.replace(/\.$/, "") && definite(part))
+    .join(" ")
+    .trim();
 }
 
 /**
