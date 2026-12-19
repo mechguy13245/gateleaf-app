@@ -37,6 +37,11 @@ import {
 } from "@/lib/trip";
 import { type App, Notice, PanelTitle, spin } from "./shared";
 import { validDate } from "@/lib/rules";
+import {
+  isPlanningRequest,
+  selectTravelFiles,
+  type FileRejection,
+} from "@/lib/intake-recovery";
 
 import {
   activeWarnings,
@@ -521,11 +526,21 @@ export default function Documents({
   app,
   started,
   example,
+  onPlan,
+  pendingNotes,
+  onPendingNotesChange,
+  reviewRequested,
+  onReviewRequestedChange,
 }: {
   app: App;
   active?: boolean;
   started: boolean;
   example: () => void;
+  onPlan?: (prompt: string) => void;
+  pendingNotes?: string;
+  onPendingNotesChange?: (notes: string) => void;
+  reviewRequested?: boolean;
+  onReviewRequestedChange?: (requested: boolean) => void;
 }) {
   const { trip, workspace } = app;
   const [manual, setManual] = useState(false),
@@ -535,16 +550,46 @@ export default function Documents({
       message: string;
     } | null>(null),
     [files, setFiles] = useState<File[]>([]),
-    [notes, setNotes] = useState(""),
+    [localNotes, setLocalNotes] = useState(""),
     [progress, setProgress] = useState(""),
     [drag, setDrag] = useState(false);
   const [masking, setMasking] = useState<number | null>(null);
   const [originalNote, setOriginalNote] = useState<string>();
   const [issue, setIssue] = useState("");
+  const [readerErrors, setReaderErrors] = useState<string[]>([]);
+  const [rejectedFiles, setRejectedFiles] = useState<FileRejection[]>([]);
+  const [localReviewRequested, setLocalReviewRequested] = useState(false);
+  const notes = pendingNotes ?? localNotes;
+  const awaitingReview = reviewRequested ?? localReviewRequested;
+  const planning = !!onPlan && !files.length && isPlanningRequest(notes);
+  function setNotes(value: string) {
+    setLocalNotes(value);
+    onPendingNotesChange?.(value);
+  }
+  function requestReview(value: boolean) {
+    setLocalReviewRequested(value);
+    onReviewRequestedChange?.(value);
+  }
   const privacy = checkPrivacy(notes.normalize("NFKC"));
   const [provider, setProvider] = useState("the AI provider");
   const cancel = useRef<AbortController | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const reviewButton = useRef<HTMLButtonElement>(null);
+  const readerErrorBox = useRef<HTMLDivElement>(null);
+  const resumeFocusedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!awaitingReview) resumeFocusedFor.current = null;
+    if (!active || !awaitingReview || !workspace.user) return;
+    const username = workspace.user.username;
+    if (resumeFocusedFor.current === username) return;
+    // Authentication can finish while its modal is still closing. Wait one
+    // frame, then focus only our own visible continuation control.
+    const frame = requestAnimationFrame(() => {
+      reviewButton.current?.focus({ preventScroll: true });
+      resumeFocusedFor.current = username;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active, awaitingReview, workspace.user]);
   useEffect(() => {
     fetch("/api/analyze")
       .then((r) => r.json())
@@ -557,24 +602,17 @@ export default function Documents({
   }, []);
   function add(items: FileList | null) {
     if (!items || cancel.current) return;
-    const fresh = Array.from(items);
-    if (
-      fresh.some(
-        (f) =>
-          !["application/pdf", "image/jpeg", "image/png"].includes(f.type) ||
-          !f.size ||
-          f.size > (f.type === "application/pdf" ? 4 : 3.5) * 1048576,
-      )
-    ) {
-      app.error("Choose a PDF up to 4 MiB or a JPG or PNG up to 3.5 MiB.");
-      return;
-    }
-    if (fresh.length + files.length > 6) {
-      app.error("Add up to six files at once.");
-      return;
-    }
-    setFiles([...files, ...fresh]);
+    const selected = selectTravelFiles(files, Array.from(items));
+    setFiles(selected.files);
+    setRejectedFiles(selected.rejected);
     app.error("");
+  }
+  function startPlanning(prompt = notes) {
+    if (!onPlan || cancel.current) return;
+    requestReview(false);
+    setManual(false);
+    setReaderErrors([]);
+    onPlan(prompt);
   }
   async function loadExample() {
     try {
@@ -587,21 +625,31 @@ export default function Documents({
         }),
       );
       setFiles([ticket, stay]);
+      setRejectedFiles([]);
+      setReaderErrors([]);
       setNotes(
         "Draft visa Schedule of Stay in Japan\n12 January 2027 | Arrive Tokyo | Sample Lantern Hotel\n13 January 2027 | Depart Japan from Tokyo",
       );
       app.notice("Fictional sample loaded. Review with AI when ready.");
     } catch {
-      app.error("Could not load the example. Try the offline sample instead.");
+      setReaderErrors([
+        "Could not load the example files. Try again or use the offline example.",
+      ]);
     }
   }
   async function analyze() {
     if (cancel.current) return;
+    if (planning) {
+      startPlanning();
+      return;
+    }
     if (privacy.count || privacy.removeRecord) {
-      app.error(sensitiveMessage);
+      app.error("");
+      setReaderErrors([sensitiveMessage]);
       return;
     }
     if (!workspace.user) {
+      requestReview(true);
       app.auth();
       return;
     }
@@ -612,12 +660,16 @@ export default function Documents({
       return;
     }
     if (inputs.length + trip.sources.length > 35) {
-      app.error("A trip can hold 35 sources. Remove an old source first.");
+      setReaderErrors([
+        "This trip already has too many saved sources for this batch. Remove an old source below or review fewer items; a trip can hold 35 sources.",
+      ]);
       return;
     }
+    requestReview(false);
     const controller = new AbortController();
     cancel.current = controller;
     setIssue("");
+    setReaderErrors([]);
     setOriginalNote(undefined);
     const results: Source[] = [];
     const failed: string[] = [];
@@ -668,7 +720,7 @@ export default function Documents({
           break;
         }
       }
-      if (failed.length) app.error(failed.join(" "));
+      if (failed.length) setReaderErrors(failed);
       if (results.length) {
         setReview({
           sources: results,
@@ -676,7 +728,11 @@ export default function Documents({
           message: failed.join(" "),
         });
         window.scrollTo(0, 0);
-      } else if (failed.length) window.scrollTo(0, 0);
+      } else if (failed.length) {
+        requestAnimationFrame(() =>
+          readerErrorBox.current?.focus({ preventScroll: true }),
+        );
+      }
     } finally {
       setProgress("");
       cancel.current = null;
@@ -724,11 +780,10 @@ export default function Documents({
                         ? notes
                         : "",
                     );
-                    app.error(
+                    setReaderErrors([
                       "Confirmed items saved. Retry or remove the remaining items. " +
                         review.message,
-                    );
-                    window.scrollTo(0, 0);
+                    ]);
                   }
                 : undefined
             }
@@ -736,7 +791,11 @@ export default function Documents({
         ) : (
           <section className="card pad stack">
             <PanelTitle
-              title={started ? "Add evidence" : "Add your documents"}
+              title={
+                started
+                  ? "Add evidence"
+                  : "Already have bookings or document text?"
+              }
               action={
                 <div className="row wrap intake-choices">
                   <button
@@ -762,7 +821,7 @@ export default function Documents({
             >
               {started
                 ? "Add a flight, a hotel confirmation, a draft schedule or a message from the filing office."
-                : "Start with flight and hotel bookings. You can make a checklist before booking."}
+                : "Review existing flight and hotel details here. You can start planning without uploading anything."}
             </PanelTitle>
             {app.demo ? (
               <Notice>
@@ -828,8 +887,26 @@ export default function Documents({
                     <b>Choose files</b> or drop them here
                   </span>
                   <small>PDF up to 4 MiB · JPG or PNG up to 3.5 MiB</small>
-                  <small>One confirmation per stay</small>
+                  <small>Up to six files · one confirmation per stay</small>
                 </button>
+                {!!rejectedFiles.length && (
+                  <div role="status" className="notice">
+                    <div>
+                      <strong>
+                        {files.length
+                          ? "Your accepted files are still queued."
+                          : "These files need attention."}
+                      </strong>
+                      <ul>
+                        {rejectedFiles.map((file, index) => (
+                          <li key={file.name + index}>
+                            <b>{file.name}</b> — {file.reason}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                )}
                 {!started && !hasInput && (
                   <div className="sampletip">
                     {workspace.user
@@ -887,10 +964,18 @@ export default function Documents({
                     onChange={(e) => {
                       setOriginalNote(undefined);
                       setNotes(e.target.value);
+                      setReaderErrors([]);
                     }}
-                    placeholder="Paste your plans, travel dates or a request from the visa office…"
+                    placeholder="Paste confirmed travel dates, hotel details or a request from the filing office…"
                   />
                 </label>
+                {planning && (
+                  <Notice>
+                    This looks like a planning request. Start with your idea;
+                    exact dates and bookings can wait. Your request will open in
+                    the planner.
+                  </Notice>
+                )}
                 {privacy.removeRecord ? (
                   <Notice>
                     Remove financial records or identity documents. Paste just
@@ -908,6 +993,7 @@ export default function Documents({
                         setOriginalNote(notes);
                         setNotes(privacy.masked);
                         app.error("");
+                        setReaderErrors([]);
                       }}
                     >
                       Hide private details
@@ -933,39 +1019,119 @@ export default function Documents({
                     Automatic checks can miss details, especially in scans.
                   </p>
                 )}
-                {issue && !progress && (
-                  <Notice>
-                    <strong>
-                      {issue === "reader_expired"
-                        ? "AI access has expired."
-                        : "AI review is temporarily unavailable."}
-                    </strong>{" "}
-                    {hasInput &&
-                      "Your pending items stay in this tab. Return to Documents to retry before leaving the page. "}
-                    <button className="link" onClick={() => setManual(true)}>
-                      Continue manually
-                    </button>
-                  </Notice>
+                {(issue || readerErrors.length > 0) &&
+                  !progress &&
+                  !planning && (
+                    <div
+                      ref={readerErrorBox}
+                      tabIndex={-1}
+                      role="alert"
+                      className="notice"
+                    >
+                      <div>
+                        <strong>
+                          {issue === "reader_expired"
+                            ? "AI access has expired."
+                            : issue
+                              ? "AI review is temporarily unavailable."
+                              : "These items weren’t reviewed yet."}
+                        </strong>
+                        {readerErrors.length > 0 && (
+                          <ul>
+                            {readerErrors.map((message, index) => (
+                              <li key={index}>{message}</li>
+                            ))}
+                          </ul>
+                        )}
+                        <p>
+                          Your notes and selected files are still here. Retry,
+                          enter the details you know, or start a plan without
+                          bookings.
+                        </p>
+                        <div className="row wrap">
+                          {hasInput && (
+                            <button
+                              className="link"
+                              disabled={app.busy}
+                              onClick={analyze}
+                            >
+                              Retry review
+                            </button>
+                          )}
+                          <button
+                            className="link"
+                            onClick={() => setManual(true)}
+                          >
+                            Continue manually
+                          </button>
+                          {onPlan && (
+                            <button
+                              className="link"
+                              onClick={() => startPlanning()}
+                            >
+                              Start planning
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                {awaitingReview && !progress && (
+                  <div role="status" className="notice">
+                    <div>
+                      <strong>
+                        {workspace.user
+                          ? "Signed in — continue review."
+                          : "Your review is waiting for sign-in."}
+                      </strong>
+                      <p>
+                        {workspace.user
+                          ? "Check the notes and file list, then choose Continue review to send them. If you left this page to sign in, reselect any missing files. Nothing is sent automatically."
+                          : "Your input is still here. After signing in, you’ll confirm before sending it to the AI reader."}
+                      </p>
+                    </div>
+                  </div>
                 )}
                 {progress ? (
                   <div className="progress row" role="status">
                     {spin}
-                    <span className="grow">{progress}</span>
+                    <span className="grow">
+                      {progress}
+                      <small className="fine">
+                        {" "}
+                        Large files can take up to 90 seconds each. Stop keeps
+                        your input.
+                      </small>
+                    </span>
                     <button
                       className="link"
-                      onClick={() => cancel.current?.abort()}
+                      onClick={() => {
+                        cancel.current?.abort();
+                        setReaderErrors([
+                          "Review stopped. Your notes and selected files are unchanged. Retry when ready.",
+                        ]);
+                      }}
                     >
                       Stop
                     </button>
                   </div>
                 ) : (
                   <button
+                    ref={reviewButton}
                     className="primary full"
-                    disabled={app.busy || !hasInput}
+                    disabled={app.busy || (!hasInput && !awaitingReview)}
                     onClick={analyze}
                   >
                     <ScanLine />
-                    {!workspace.user ? "Sign in to review" : "Review with AI"}
+                    {planning
+                      ? "Start planning"
+                      : !workspace.user
+                        ? "Sign in to review"
+                        : awaitingReview
+                          ? hasInput
+                            ? "Continue review"
+                            : "Choose files to continue review"
+                          : "Review with AI"}
                     <ArrowRight />
                   </button>
                 )}
@@ -1105,7 +1271,14 @@ export default function Documents({
           </>
         )}
       </aside>
-      {manual && active && <Manual app={app} close={() => setManual(false)} />}
+      {manual && active && (
+        <Manual
+          app={app}
+          close={() => setManual(false)}
+          onPlan={onPlan ? startPlanning : undefined}
+          planningPrompt={notes}
+        />
+      )}
       {active && masking !== null && files[masking] && (
         <MaskImage
           file={files[masking]}

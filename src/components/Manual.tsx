@@ -11,7 +11,17 @@ import { FactInput, groups } from "./FactInput";
 import { ChangePreview } from "./ChangePreview";
 import { StayEditor } from "./Stays";
 import { type App, Modal, Notice } from "./shared";
-export function Manual({ app, close }: { app: App; close: () => void }) {
+export function Manual({
+  app,
+  close,
+  onPlan,
+  planningPrompt = "",
+}: {
+  app: App;
+  close: () => void;
+  onPlan?: (prompt: string) => void;
+  planningPrompt?: string;
+}) {
   const { trip } = app;
   const [facts, setFacts] = useState<Facts>(trip.facts);
   const [initialStays] = useState(() => [
@@ -76,6 +86,7 @@ export function Manual({ app, close }: { app: App; close: () => void }) {
       ? reconcileDates(adjusted)
       : undefined;
   const draft = trim && update ? { ...adjusted, days: update.days } : adjusted;
+  const noDetails = !Object.keys(draft.facts).length && !trip.version;
   async function submit() {
     if (conflict) {
       focusField(factId("deadline"));
@@ -85,8 +96,15 @@ export function Manual({ app, close }: { app: App; close: () => void }) {
       setErr("Add the document request with its deadline.");
       return;
     }
-    if (!Object.keys(draft.facts).length && !trip.version) {
-      setErr("Enter at least one detail.");
+    if (noDetails) {
+      if (onPlan) {
+        onPlan(planningPrompt);
+        close();
+        return;
+      }
+      setErr(
+        "No travel details to check yet. Leave unknown dates blank and return when you know a detail.",
+      );
       return;
     }
     if (draft.days.length > 100) {
@@ -96,7 +114,10 @@ export function Manual({ app, close }: { app: App; close: () => void }) {
       return;
     }
     if (await guide.saveChange(draft, "Checks")) close();
-    else setErr("Couldn’t save. Close this dialog to see the issue.");
+    else
+      setErr(
+        "Couldn’t save these details. Your edits are still here. Try Check details again.",
+      );
   }
   return (
     <Modal title="Travel details" close={dismiss} wide>
@@ -104,6 +125,13 @@ export function Manual({ app, close }: { app: App; close: () => void }) {
         Use local calendar dates from your documents. Leave unknown fields
         blank.
       </p>
+      {noDetails && onPlan && (
+        <Notice>
+          Don’t know your dates or hotel yet? Choose Plan without dates below to
+          start a suggested itinerary. Your original request will come with you;
+          no bookings are needed.
+        </Notice>
+      )}
       {groups.map(([heading, keys]) => {
         if (heading === "Stay")
           return (
@@ -115,6 +143,7 @@ export function Manual({ app, close }: { app: App; close: () => void }) {
                 set={(next) => {
                   setStays(next);
                   setReplace(false);
+                  setErr("");
                 }}
                 facts={facts}
                 sources={trip.sources}
@@ -218,10 +247,17 @@ export function Manual({ app, close }: { app: App; close: () => void }) {
         </Notice>
       )}
       <ChangePreview trip={trip} days={draft.days} />
-      {error && <Notice>{error}</Notice>}
-      <button disabled={app.busy} onClick={submit} className="primary">
-        Check details <ArrowRight />
-      </button>
+      <div className="modal-actions">
+        {error && (
+          <div role="alert">
+            <Notice>{error}</Notice>
+          </div>
+        )}
+        <button disabled={app.busy} onClick={submit} className="primary">
+          {noDetails && onPlan ? "Plan without dates" : "Check details"}{" "}
+          <ArrowRight />
+        </button>
+      </div>
     </Modal>
   );
 }
