@@ -1,5 +1,10 @@
 import { useGuide } from "./Guidance";
-import { stepForFinding } from "@/lib/guidance";
+import {
+  activeWarnings,
+  fieldForWarning,
+  sourceLabel,
+} from "@/lib/evidence-review";
+import { factId, stepForFinding } from "@/lib/guidance";
 import { ChangePreview } from "./ChangePreview";
 import { StayList } from "./Stays";
 import { useState } from "react";
@@ -14,7 +19,8 @@ import { type Finding, findings, validDate, describesExit } from "@/lib/rules";
 import { fmt, labels, makeDays } from "@/lib/trip";
 import type { FieldKey } from "@/lib/types";
 import { type App, Modal, Notice, PanelTitle } from "./shared";
-import { Manual, FactsList } from "./Documents";
+import { FactsList } from "./Documents";
+import { Manual } from "./Manual";
 const align: Record<string, FieldKey> = {
   draftArrival: "arrival",
   draftReturn: "returnDate",
@@ -162,7 +168,7 @@ export default function Checks({ app }: { app: App }) {
                 ? concerns === 1
                   ? "One item to review"
                   : concerns + " items to review"
-                : trip.sources.some((s) => s.warnings.length)
+                : trip.sources.some((s) => activeWarnings(trip, s).length)
                   ? "Check the source notes"
                   : "Your details agree"
             }
@@ -171,11 +177,30 @@ export default function Checks({ app }: { app: App }) {
             determine visa eligibility.
           </PanelTitle>
           {trip.sources.flatMap((s) =>
-            s.warnings.map((w, i) => (
-              <Notice key={s.id + i}>
-                <b>{s.name}</b> · {w}
-              </Notice>
-            )),
+            activeWarnings(trip, s).map((w, i) => {
+              const field = fieldForWarning(w);
+              return (
+                <Notice key={s.id + i}>
+                  <b>{sourceLabel(s, trip.sources)}</b> · {w}{" "}
+                  {field && (
+                    <button
+                      className="link"
+                      onClick={() =>
+                        guide.visit({
+                          section: "Checks",
+                          editor: "manual",
+                          focus: factId(field),
+                          action: "Check " + labels[field],
+                          message: w,
+                        })
+                      }
+                    >
+                      Check {labels[field].toLowerCase()}
+                    </button>
+                  )}
+                </Notice>
+              );
+            }),
           )}
           {list.map((f) => {
             const step = f.level !== "match" ? stepForFinding(trip, f) : null;

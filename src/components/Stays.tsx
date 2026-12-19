@@ -9,6 +9,7 @@ import {
 } from "@/lib/types";
 import { isDate, fmt, labels } from "@/lib/trip";
 import { primaryStay, staysFor, staySummary, hasStay } from "@/lib/stays";
+import { incompleteContact } from "@/lib/schedule-review";
 import styles from "./Stays.module.css";
 
 function SourceNotes({ stay, sources }: { stay: Stay; sources: Source[] }) {
@@ -80,6 +81,11 @@ export function StayEditor({
                     type={isDate(k) ? "date" : "text"}
                     aria-label={labels[k] + (i ? " " + (i + 1) : "")}
                     value={stay[k]}
+                    aria-invalid={
+                      k === "contact" && incompleteContact(stay.contact)
+                        ? true
+                        : undefined
+                    }
                     maxLength={500}
                     placeholder={
                       k === "hotel"
@@ -103,6 +109,12 @@ export function StayEditor({
                       );
                     }}
                   />
+                  {k === "contact" && incompleteContact(stay.contact) && (
+                    <small className={styles.quote}>
+                      This looks incomplete. Check the full number or email
+                      before export.
+                    </small>
+                  )}
                   {field?.evidence && source && (
                     <small className={styles.quote}>
                       “{field.evidence}”
