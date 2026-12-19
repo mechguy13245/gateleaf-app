@@ -122,12 +122,12 @@
 
 @media (min-width: 961px) {
   .sample {
-    min-height: 572px;
+    min-height: 604px;
   }
   .art {
     display: block;
     position: absolute;
-    inset: 0 0 92px;
+    inset: 0 0 124px;
     border-radius: 26px;
     background:
       linear-gradient(180deg, #fff8e8 0%, #fff8e800 30%),
@@ -139,7 +139,7 @@
     position: absolute;
     left: -36px;
     right: 27%;
-    bottom: 36px;
+    bottom: 68px;
     transform: rotate(-2deg);
   }
   .sample figcaption {
