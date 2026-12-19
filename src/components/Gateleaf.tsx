@@ -1322,9 +1322,9 @@ export default function Gateleaf() {
         </Guidance>
         <footer className="row split">
           <span className="row">
-            <Leaf /> Gateleaf · Japan planning &amp; paperwork
+            <Leaf /> Gateleaf · Japan trip planning and visa papers
           </span>
-          <button onClick={() => open("privacy")}>Privacy &amp; help</button>
+          <button onClick={() => open("privacy")}>Help &amp; privacy</button>
         </footer>
       </main>
       {info && !dialog && <Toast key={info} message={info} />}
@@ -1643,9 +1643,9 @@ export default function Gateleaf() {
               <button
                 className="link"
                 onClick={() => exportTrip(t)}
-                aria-label={"Download " + t.title + " backup (JSON)"}
+                aria-label={"Download a backup of " + t.title}
               >
-                Backup (JSON)
+                Download a backup
               </button>
               <button
                 className="icon"
@@ -1747,48 +1747,86 @@ export default function Gateleaf() {
         </Modal>
       )}
       {dialog === "privacy" && (
-        <Modal title="Privacy & help" close={() => open(null)}>
-          <p>
-            <strong>Plan first, add paperwork when ready.</strong> Start with an
-            idea for Japan. Planning suggestions stay separate from confirmed
-            bookings. Add redacted confirmations or type known dates later.
-            Gateleaf never signs or submits applications. Verify the current
-            requirements with the filing office.
-          </p>
-          <p>
-            <strong>Private by default.</strong> When you choose AI, your input
-            is processed by the displayed provider. Remove personal identifiers
-            first. Gateleaf keeps no raw uploads. Confirmed details, file names
-            and evidence excerpts are encrypted in your workspace. Trip records
-            expire 30 days after the last save, or on a later date you choose
-            with Keep longer. Signed-in schedule edits and replies save
-            automatically. Planning requests and unconfirmed text also save in
-            your signed-in workspace. A recovery copy of planning and
-            unconfirmed text stays in this browser tab for up to 24 hours,
-            clears on sign-out, and is unavailable to a different signed-in
-            account. Raw files are never stored and must be reselected after
-            reload. Use My trips to download a private JSON backup, restore a
-            copy or delete a trip.
-          </p>
-          {metricsEnabled && (
+        <Modal title="Help & privacy" close={() => open(null)}>
+          <section className="help-section">
+            <h3>What Gateleaf does</h3>
             <p>
-              <strong>Usage counts.</strong> Gateleaf counts visits to each step
-              and broad timing ranges. These totals contain no account IDs or
-              document information. We honor Do Not Track and Global Privacy
-              Control.
+              Gateleaf helps you plan a Japan trip, check your travel dates and
+              prepare your visa papers for VFS New Delhi.
             </p>
+            <p>
+              It never signs, submits or decides a visa application. You sign
+              and hand in your application at VFS Global, and the Japanese
+              embassy or consulate decides it. Check the latest requirements
+              with VFS before you apply.
+            </p>
+          </section>
+          <section className="help-section">
+            <h3>What leaves your device</h3>
+            <p>
+              When you use AI, your text goes to the AI service named on the
+              screen. Leave out passport numbers, bank details and other private
+              identifiers.
+            </p>
+            <p>
+              Gateleaf never keeps the files you upload. It keeps the details
+              you confirm, with each file’s name and the matching excerpt,
+              encrypted in your workspace.
+            </p>
+          </section>
+          <section className="help-section">
+            <h3>What is saved</h3>
+            <p>
+              When you’re signed in, your trip is saved privately and encrypted.
+              Schedule edits, replies and unfinished plans save as you go. As a
+              guest, your work stays in this browser tab.
+            </p>
+            <p>
+              Unfinished plans and notes are also kept in this tab for up to 24
+              hours, so a reload doesn’t lose them. They clear when you sign
+              out. Files you chose need to be added again after a reload.
+            </p>
+          </section>
+          <section className="help-section">
+            <h3>How long trips are kept</h3>
+            <p>
+              Saved trips are kept until 30 days after your trip ends — or 90
+              days after your last change if your trip has no dates yet. We show
+              the date in My trips and remind you a week before. You can keep a
+              trip longer at any time.
+            </p>
+            <p>
+              To keep your own copy, choose Download a backup in My trips. The
+              file contains your private details in readable form, so store it
+              somewhere safe.
+            </p>
+          </section>
+          <section className="help-section">
+            <h3>Traveling together</h3>
+            <p>
+              People you add to your checklist are visible in your account. To
+              give another adult a private space of their own, send an
+              invitation. They see the trip name and the progress you choose to
+              share, not your documents.
+            </p>
+          </section>
+          {metricsEnabled && (
+            <section className="help-section">
+              <h3>Usage counts</h3>
+              <p>
+                Gateleaf counts visits to each step and broad timing ranges. The
+                totals contain no account IDs or document details. We honor Do
+                Not Track and Global Privacy Control.
+              </p>
+            </section>
           )}
-          <p>
-            <strong>Working with others.</strong> A traveler added to your own
-            checklist is visible in your account. Use a private invitation when
-            another adult needs their own workspace. A shared status does not
-            include documents.
-          </p>
-          <p>
-            For product help,{" "}
-            <a href="mailto:team@helion.agency">contact Helion</a>. Don’t email
-            travel documents.
-          </p>
+          <section className="help-section">
+            <h3>Need help?</h3>
+            <p>
+              <a href="mailto:team@helion.agency">Email Helion</a> for help with
+              Gateleaf. Please don’t email travel documents.
+            </p>
+          </section>
           <button className="border-btn" onClick={() => open(null)}>
             <LockKeyhole />
             Got it

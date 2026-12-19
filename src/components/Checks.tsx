@@ -61,7 +61,7 @@ function Correction({
     <Modal title="Preview the correction" close={close}>
       <p id="correction-start" tabIndex={-1}>
         Change {labels[key].toLowerCase()} from <b>{fmt(trip.facts[key])}</b> to{" "}
-        <b>{fmt(value)}</b>. The submitted copies stay unchanged.
+        <b>{fmt(value)}</b>. Copies you already printed won’t change.
       </p>
       {removed.length > 0 && (
         <Notice>

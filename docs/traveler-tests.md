@@ -28,5 +28,5 @@ Run `npm run check` for the local suite and `npm run test:live` for the browser 
 ## Results from this run
 
 - Lint, type checks and the production build passed. All 122 automated checks and 15 Chromium scenarios passed. The responsive checks used 320, 390 and 1400 CSS pixels.
-- Both production browser journeys passed against AWS Bedrock. Four direct SDK cases and seven extraction edge cases also passed. These successes apply to the synthetic examples above. Model output can vary between runs.
+- Both production browser journeys passed against Amazon Bedrock. Four direct SDK cases and seven extraction edge cases also passed. These successes apply to the synthetic examples above. Model output can vary between runs.
 - The direct Anthropic adapter was tested with a mock. No live Anthropic key, physical device, government portal, live reservation or real applicant record was used.
