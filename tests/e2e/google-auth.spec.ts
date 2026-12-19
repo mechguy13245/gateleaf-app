@@ -193,6 +193,7 @@ test("cancelling Google rejects a late callback and leaves the guest notes avail
 }) => {
   const state = await mockGoogle(context);
   await page.goto("/");
+  await button(page, "I already have bookings").click();
   await page.getByLabel(/Notes or document text/).fill("Unsaved travel notes");
   await button(page, "Sign in").click();
   const popupPromise = page.waitForEvent("popup");
@@ -239,6 +240,7 @@ test("cancelling while Google starts revokes the flow returned after cancellatio
     });
   });
   await page.goto("/");
+  await button(page, "I already have bookings").click();
   await page
     .getByLabel(/Notes or document text/)
     .fill("Guest notes before the provider opens");

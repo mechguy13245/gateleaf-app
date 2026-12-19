@@ -31,6 +31,9 @@ test("the landing links lead to intake guidance and optional signup recovery, th
   page,
 }, testInfo) => {
   await page.goto("/#start");
+  await page
+    .getByRole("button", { name: "I already have bookings", exact: true })
+    .click();
   await expect(
     page.getByText("Keep passports and bank records offline."),
   ).toBeVisible();
@@ -155,6 +158,7 @@ test("a mixed note gives the traveler two stays, focuses the missing date and cl
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { button, field } = await register(page);
+  await button("I already have bookings").click();
   await page.route("**/api/analyze", (route) =>
     route.request().method() === "POST"
       ? route.fulfill({
@@ -223,6 +227,7 @@ test("a separate voucher in the same batch as a multi-hotel note stays attached 
   page,
 }) => {
   const { button, field } = await register(page);
+  await button("I already have bookings").click();
   await page.route("**/api/analyze", (route) => {
     const req = route.request();
     if (req.method() !== "POST") return route.continue();
