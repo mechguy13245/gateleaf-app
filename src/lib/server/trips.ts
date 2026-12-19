@@ -163,19 +163,23 @@ function issueInvite(row: RecordRow) {
   return token;
 }
 
-function accept(user: User, token: string) {
+// A preview uses the same constraints as acceptance, but never consumes a
+// link. The signed-in recipient sees only the shared title and organizer alias.
+function invitationFor(user: User, token: string) {
   const key = digest("invite", token);
   const db = database();
   const invite = db
     .prepare(
       `
-    SELECT t.id, t.account, i.room, i.title FROM invitations i
+    SELECT t.id, t.account, i.room, i.title, u.name FROM invitations i
       JOIN trips t ON i.account=t.account AND i.room=t.room
+      JOIN users u ON u.id=t.account
     WHERE i.digest=? AND i.expires>? AND t.organizer=1
   `,
     )
     .get(key, Date.now()) as
-    { id: string; account: string; room: string; title: string } | undefined;
+    | { id: string; account: string; room: string; title: string; name: string }
+    | undefined;
   if (!invite)
     throw new StoreError(
       404,
@@ -186,10 +190,21 @@ function accept(user: User, token: string) {
   }
   if (roomSize(invite.room) >= 5)
     throw new StoreError(409, "This group already has five accounts.");
+  return {
+    id: invite.id,
+    key,
+    room: invite.room,
+    title: decrypt("invite/" + key, invite.title),
+    organizer: decrypt("user/" + invite.account, invite.name),
+  };
+}
+
+function accept(user: User, token: string) {
+  const invite = invitationFor(user, token);
   const personal: Trip = {
     id: invite.id,
     version: 1,
-    title: decrypt("invite/" + key, invite.title),
+    title: invite.title,
     people: [
       {
         id: randomUUID(),
@@ -210,7 +225,7 @@ function accept(user: User, token: string) {
     scopeConfirmed: false,
   };
   insertTrip(user, personal, invite.room, false);
-  db.prepare("DELETE FROM invitations WHERE digest=?").run(key);
+  database().prepare("DELETE FROM invitations WHERE digest=?").run(invite.key);
 }
 
 // Deleting an organizer's account or trip disconnects companions. Each companion
@@ -298,6 +313,9 @@ export function mutate(user: User, action: Mutation): Reply {
     let token: string | undefined;
     if (action.action === "save") {
       save(user, action.trip);
+    } else if (action.action === "previewInvite") {
+      const { title, organizer } = invitationFor(user, action.token);
+      return { ...workspace(user), invitation: { title, organizer } };
     } else if (action.action === "accept") {
       accept(user, action.token);
     } else {

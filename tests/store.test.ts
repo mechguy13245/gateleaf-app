@@ -268,11 +268,25 @@ test("private group membership, single-use codes, rotation, revocation and organ
   const invite = () => request(owner, { action: "invite", tripId });
   const revoked = await invite();
   await request(owner, { action: "revoke", tripId });
+  await request(guest, { action: "previewInvite", token: revoked.token }, 404);
   await request(guest, { action: "accept", token: revoked.token }, 404);
   const rotated = await invite();
   const current = await invite();
+  await request(guest, { action: "previewInvite", token: rotated.token }, 404);
   await request(guest, { action: "accept", token: rotated.token }, 404);
   await request(owner, { action: "accept", token: current.token }, 409);
+  const preview = { action: "previewInvite", token: current.token };
+  await request({ cookie: "" }, preview, 401);
+  await request(owner, preview, 409);
+  const brief = await request(guest, preview);
+  assert.deepEqual(brief, {
+    user: { username: "GroupCompanion" },
+    trips: [],
+    members: {},
+    invitation: { title: saved.title, organizer: "GroupOwner" },
+  });
+  assert.deepEqual(await request(guest, preview), brief);
+  assert.equal((await request(owner)).members[tripId].length, 1);
   const joined = await request(guest, {
     action: "accept",
     token: current.token,
@@ -282,6 +296,7 @@ test("private group membership, single-use codes, rotation, revocation and organ
   assert.equal(joined.trips[0].people[0].name, "GroupCompanion");
   assert.equal(joined.trips[0].filings.length, 0);
   assert.doesNotMatch(JSON.stringify(joined), /Private|Filed document/);
+  await request(outsider, preview, 404);
   await request(outsider, { action: "accept", token: current.token }, 404);
   await request(guest, { action: "invite", tripId }, 403);
   await request(guest, { action: "revoke", tripId }, 403);
@@ -316,6 +331,7 @@ test("member departure, expiry and authenticated account erasure", async () => {
   const invite = () => request(owner, { action: "invite", tripId });
   const expired = await invite();
   database().prepare("UPDATE invitations SET expires=0").run();
+  await request(guest, { action: "previewInvite", token: expired.token }, 404);
   await request(guest, { action: "accept", token: expired.token }, 404);
   await request(guest, { action: "accept", token: (await invite()).token });
   await request(guest, { action: "delete", tripId, version: 1 });
@@ -413,7 +429,10 @@ test("invitation checks are rate-limited per account", async () => {
   const session = await register("SpacedRequests");
   const other = await register("OtherRequests");
   const action = { action: "accept", token: "unknown" };
-  for (let i = 0; i < 20; i++) await request(session, action, 404);
+  for (let i = 0; i < 10; i++) {
+    await request(session, action, 404);
+    await request(session, { action: "previewInvite", token: "unknown" }, 404);
+  }
   await request(session, action, 429);
   await request(other, action, 404);
 });

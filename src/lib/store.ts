@@ -44,7 +44,10 @@ const bodySchema = z.discriminatedUnion("action", [
     tripId,
     version: z.number().int().optional(),
   }),
-  z.object({ action: z.literal("accept"), token: z.string().min(1).max(128) }),
+  z.object({
+    action: z.enum(["accept", "previewInvite"]),
+    token: z.string().min(1).max(128),
+  }),
   z.object({ action: z.literal("status"), tripId, done: z.boolean() }),
 ]);
 
@@ -130,7 +133,11 @@ export async function handleWorkspace(req: Request) {
       eraseAccount(user);
       return json(workspace(null), 200, signOut(req));
     }
-    if (input.action === "accept" || input.action === "invite") {
+    if (
+      input.action === "accept" ||
+      input.action === "invite" ||
+      input.action === "previewInvite"
+    ) {
       rateLimit("invitation/" + user.id, 20, 5 * 60_000);
     }
     return json(mutate(user, input));
