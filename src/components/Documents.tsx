@@ -84,6 +84,7 @@ function Confirm({
   app,
   cancel,
   retry,
+  remainingNotes,
 }: {
   active: boolean;
   saved: () => void;
@@ -91,6 +92,7 @@ function Confirm({
   sources: Source[];
   app: App;
   cancel: () => void;
+  remainingNotes: string;
 }) {
   const { trip } = app;
   const messages = requestSources(sources);
@@ -206,8 +208,16 @@ function Confirm({
           }
         : undefined,
     );
+    // Commit confirmed evidence and the remaining intake together. A second
+    // draft write in the success callback could race the new saved revision.
+    next.intake = {
+      ...trip.intake,
+      notes: remainingNotes,
+      reviewRequested: false,
+    };
     if (
-      !trip.version &&
+      trip.title === "Japan" &&
+      !trip.sources.length &&
       sources.some((s) => s.name === "Example itinerary.pdf")
     )
       next.title = "Sample Japan trip";
@@ -531,6 +541,7 @@ export default function Documents({
   onPendingNotesChange,
   reviewRequested,
   onReviewRequestedChange,
+  storageAvailable = true,
 }: {
   app: App;
   active?: boolean;
@@ -541,6 +552,7 @@ export default function Documents({
   onPendingNotesChange?: (notes: string) => void;
   reviewRequested?: boolean;
   onReviewRequestedChange?: (requested: boolean) => void;
+  storageAvailable?: boolean;
 }) {
   const { trip, workspace } = app;
   const [manual, setManual] = useState(false),
@@ -585,11 +597,14 @@ export default function Documents({
     // Authentication can finish while its modal is still closing. Wait one
     // frame, then focus only our own visible continuation control.
     const frame = requestAnimationFrame(() => {
-      reviewButton.current?.focus({ preventScroll: true });
-      resumeFocusedFor.current = username;
+      if (document.querySelector("dialog[open]")) return;
+      const button = reviewButton.current;
+      button?.focus({ preventScroll: true });
+      if (button && document.activeElement === button)
+        resumeFocusedFor.current = username;
     });
     return () => cancelAnimationFrame(frame);
-  }, [active, awaitingReview, workspace.user]);
+  });
   useEffect(() => {
     fetch("/api/analyze")
       .then((r) => r.json())
@@ -758,13 +773,18 @@ export default function Documents({
             ])}
             active={active}
             saved={() => {
-              setNotes("");
+              setLocalNotes("");
               setFiles([]);
               setReview(null);
               pendingInput(false);
             }}
             app={app}
             sources={review.sources}
+            remainingNotes={
+              review.failed.some((item) => typeof item === "string")
+                ? notes
+                : ""
+            }
             cancel={() => setReview(null)}
             retry={
               review.failed.length
@@ -775,7 +795,7 @@ export default function Documents({
                         (item): item is File => typeof item !== "string",
                       ),
                     );
-                    setNotes(
+                    setLocalNotes(
                       review.failed.some((item) => typeof item === "string")
                         ? notes
                         : "",
@@ -907,16 +927,19 @@ export default function Documents({
                     </div>
                   </div>
                 )}
-                {!started && !hasInput && (
-                  <div className="sampletip">
-                    {workspace.user
-                      ? "Try the AI reader."
-                      : "Try the AI reader after sign-in."}{" "}
-                    <button className="link" onClick={loadExample}>
-                      Load sample files
-                    </button>
-                  </div>
-                )}
+                {!hasInput &&
+                  !trip.sources.length &&
+                  !trip.days.length &&
+                  !Object.keys(trip.facts).length && (
+                    <div className="sampletip">
+                      {workspace.user
+                        ? "Try the AI reader."
+                        : "Try the AI reader after sign-in."}{" "}
+                      <button className="link" onClick={loadExample}>
+                        Load sample files
+                      </button>
+                    </div>
+                  )}
                 {!!files.length && (
                   <div>
                     {files.map((f, i) => (
@@ -960,6 +983,7 @@ export default function Documents({
                     disabled={!!progress}
                     maxLength={16000}
                     rows={3}
+                    aria-describedby="document-notes-storage"
                     value={notes}
                     onChange={(e) => {
                       setOriginalNote(undefined);
@@ -969,6 +993,17 @@ export default function Documents({
                     placeholder="Paste confirmed travel dates, hotel details or a request from the filing office…"
                   />
                 </label>
+                <p id="document-notes-storage" className="fine">
+                  {pendingNotes === undefined
+                    ? "Unconfirmed notes stay in this page until you leave or reload."
+                    : workspace.user
+                      ? "Unconfirmed notes save to your private workspace."
+                      : storageAvailable
+                        ? "Unconfirmed notes stay in this browser tab for up to 24 hours, including after reload. Sign in to save across devices."
+                        : "Browser draft recovery is unavailable. Keep this tab open or copy your notes before leaving."}{" "}
+                  Selected files must be chosen again after reload; raw files
+                  aren’t saved.
+                </p>
                 {planning && (
                   <Notice>
                     This looks like a planning request. Start with your idea;
@@ -1086,7 +1121,7 @@ export default function Documents({
                       </strong>
                       <p>
                         {workspace.user
-                          ? "Check the notes and file list, then choose Continue review to send them. If you left this page to sign in, reselect any missing files. Nothing is sent automatically."
+                          ? "Check the notes and file list, then choose Continue review to send them. If you left this page to sign in, reselect any missing files. Nothing is sent to the AI reader automatically."
                           : "Your input is still here. After signing in, you’ll confirm before sending it to the AI reader."}
                       </p>
                     </div>

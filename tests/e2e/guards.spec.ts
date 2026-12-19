@@ -23,6 +23,9 @@ test("analysis requires a signed-in owner, rejects malformed data and offers man
     .getByRole("button", { name: "Create account", exact: true })
     .click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Review documents", exact: true })
+    .click();
   expect((await make()).status()).toBe(409);
   const headers = { origin, "X-Gateleaf-User": username };
   const malformed = await page.request.post("/api/analyze", {
@@ -47,15 +50,27 @@ test("analysis requires a signed-in owner, rejects malformed data and offers man
     mimeType: "text/plain",
     buffer: Buffer.from("Sample"),
   });
-  await expect(page.locator(".problem")).toContainText("Choose a PDF");
-  await page.locator("textarea").fill("Passport number: Z0000000");
+  await expect(
+    page.getByRole("status").filter({ hasText: "bad.txt" }),
+  ).toContainText("Paste this file’s travel text");
+  await page
+    .getByLabel(/Notes or document text/)
+    .fill("Passport number: Z0000000");
   await page.getByRole("button", { name: "Review with AI" }).click();
-  await expect(page.locator(".problem")).toContainText(
-    "redacted travel document",
-  );
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({ hasText: "These items weren’t reviewed yet" }),
+  ).toContainText("redacted travel document");
+  const workspace = await (await page.request.get("/api/workspace")).json();
   expect(
-    (await (await page.request.get("/api/workspace")).json()).trips,
-  ).toHaveLength(0);
+    workspace.trips.flatMap((trip: { sources: unknown[] }) => trip.sources),
+  ).toEqual([]);
+  expect(
+    workspace.trips.every(
+      (trip: { facts: object }) => !Object.keys(trip.facts).length,
+    ),
+  ).toBe(true);
   await page.getByRole("button", { name: "Enter manually" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
 });
@@ -71,6 +86,7 @@ test("conflicting newly supplied confirmations require a deliberate source choic
   await page.getByLabel("Password").fill(randomUUID());
   await btn("Create account").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await btn("Review documents").click();
   await page.route("**/api/analyze", (r) =>
     r.request().method() === "POST"
       ? r.fulfill({
@@ -88,7 +104,9 @@ test("conflicting newly supplied confirmations require a deliberate source choic
         })
       : r.continue(),
   );
-  await page.locator("textarea").fill("Two versions of one confirmation");
+  await page
+    .getByLabel(/Notes or document text/)
+    .fill("Two versions of one confirmation");
   await btn("Review with AI").click();
   await expect(page.getByLabel("I checked the details")).toBeDisabled();
   await page.getByText("Arrive Tokyo 2027-03-12").click();
@@ -104,6 +122,7 @@ test("a failed voucher can be retried without resending a successful ticket and 
 }) => {
   const btn = (name: string) => page.getByRole("button", { name, exact: true });
   await page.goto("/");
+  await btn("Review documents").click();
   await btn("Load sample files").click();
   await btn("Sign in to review").click();
   await btn("New here? Create account").click();
@@ -138,11 +157,11 @@ test("a failed voucher can be retried without resending a successful ticket and 
       },
     });
   });
-  await btn("Review with AI").click();
+  await btn("Continue review").click();
   await page.getByLabel("I checked the details").check();
   await btn("Save and review remaining items").click();
   await expect(page.getByText(/Confirmed items saved/)).toBeVisible();
-  await expect(page.locator("textarea")).toHaveValue("");
+  await expect(page.getByLabel(/Notes or document text/)).toHaveValue("");
   await expect(btn("Remove Example stay.png")).toBeVisible();
   await btn("Review with AI").click();
   await page.getByLabel("I checked the details").check();

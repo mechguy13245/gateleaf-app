@@ -86,7 +86,10 @@ export function Manual({
       ? reconcileDates(adjusted)
       : undefined;
   const draft = trim && update ? { ...adjusted, days: update.days } : adjusted;
-  const noDetails = !Object.keys(draft.facts).length && !trip.version;
+  const noDetails =
+    !Object.keys(draft.facts).length &&
+    !Object.keys(trip.facts).length &&
+    !trip.days.length;
   async function submit() {
     if (conflict) {
       focusField(factId("deadline"));

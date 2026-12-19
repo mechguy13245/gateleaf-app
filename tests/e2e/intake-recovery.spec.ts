@@ -70,6 +70,10 @@ test("sign-in returns to a focused explicit review; failure and retry preserve t
   await expect(button(page, "Continue review")).toBeFocused();
   await expect(notes).toHaveValue(prompt);
   expect(submitted).toEqual([]);
+  await page.reload();
+  await expect(notes).toHaveValue(prompt);
+  await expect(button(page, "Continue review")).toBeFocused();
+  expect(submitted).toEqual([]);
   await button(page, "Continue review").click();
   const failure = page
     .getByRole("alert")
@@ -114,19 +118,9 @@ test("unknown manual details offer planning with the original request and never 
   ).toBeVisible();
   await button(page, "Plan without dates").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect
-    .poll(() =>
-      page
-        .locator("textarea:visible")
-        .evaluateAll(
-          (fields, expected) =>
-            fields.some(
-              (field) => (field as HTMLTextAreaElement).value === expected,
-            ),
-          prompt,
-        ),
-    )
-    .toBe(true);
+  await expect(
+    page.getByLabel("What would you like to do in Japan?", { exact: true }),
+  ).toHaveValue(prompt);
   expect(submissions).toBe(0);
   await expect(
     page.getByText("Enter at least one detail.", { exact: true }),
@@ -150,18 +144,106 @@ test("a planning prompt in document notes routes away from extraction before sig
   await page.getByLabel(/Notes or document text/).fill(prompt);
   await button(page, "Start planning").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(
+    page.getByLabel("What would you like to do in Japan?", { exact: true }),
+  ).toHaveValue(prompt);
+  expect(submissions).toBe(0);
+});
+
+async function createAccount(page: Page) {
+  await button(page, "New here? Create account").click();
+  await page
+    .getByLabel("Username", { exact: true })
+    .fill("draft_" + randomUUID().slice(0, 8));
+  await page.getByLabel("Password", { exact: true }).fill(randomUUID());
+  await button(page, "Create account").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+}
+
+test("signed-in unconfirmed notes reload from saved draft while raw files are never restored", async ({
+  page,
+}) => {
+  let submissions = 0;
+  await page.route("**/api/analyze", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    submissions++;
+    await route.fulfill({
+      status: 422,
+      json: { error: "Unexpected automatic review." },
+    });
+  });
+  await documents(page);
+  await button(page, "Sign in").click();
+  await createAccount(page);
+  const note = "Arrive Tokyo 14 June 2027. Hotel not chosen yet.";
+  await page.getByLabel(/Notes or document text/).fill(note);
+  await page.getByLabel("Travel documents").setInputFiles({
+    name: "do-not-store-this.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("raw-file-sentinel"),
+  });
+  await expect(button(page, "Remove do-not-store-this.png")).toBeVisible();
   await expect
-    .poll(() =>
-      page
-        .locator("textarea:visible")
-        .evaluateAll(
-          (fields, expected) =>
-            fields.some(
-              (field) => (field as HTMLTextAreaElement).value === expected,
-            ),
-          prompt,
-        ),
-    )
-    .toBe(true);
+    .poll(async () => {
+      const workspace = await (await page.request.get("/api/workspace")).json();
+      return workspace.trips.find(
+        (trip: { intake?: { notes: string } }) => trip.intake?.notes === note,
+      )?.intake?.notes;
+    })
+    .toBe(note);
+  const persisted = await page.evaluate(() => JSON.stringify(sessionStorage));
+  expect(persisted).not.toContain("do-not-store-this.png");
+  expect(persisted).not.toContain("raw-file-sentinel");
+  await page.reload();
+  await expect(page.getByLabel(/Notes or document text/)).toHaveValue(note);
+  await expect(button(page, "Remove do-not-store-this.png")).toHaveCount(0);
+  await expect(
+    page.getByText(/Selected files must be chosen again after reload/),
+  ).toBeVisible();
+  await button(page, "Enter manually").click();
+  await button(page, "Plan without dates").click();
+  await expect(
+    page.getByLabel("What would you like to do in Japan?", { exact: true }),
+  ).toHaveValue(note);
+  expect(submissions).toBe(0);
+});
+
+test("a file-only review survives sign-in and reload as an explicit reselection action", async ({
+  page,
+}) => {
+  let submissions = 0;
+  await page.route("**/api/analyze", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    submissions++;
+    await route.fulfill({
+      status: 422,
+      json: { error: "Unexpected automatic upload." },
+    });
+  });
+  await documents(page);
+  await page.getByLabel("Travel documents").setInputFiles({
+    name: "reselect-stay.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("synthetic file"),
+  });
+  await button(page, "Sign in to review").click();
+  await createAccount(page);
+  await expect(button(page, "Continue review")).toBeFocused();
+  await page.reload();
+  await expect(button(page, "Choose files to continue review")).toBeFocused();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Signed in — continue review" }),
+  ).toContainText("reselect any missing files");
+  await expect(button(page, "Remove reselect-stay.png")).toHaveCount(0);
+  const chooser = page.waitForEvent("filechooser");
+  await button(page, "Choose files to continue review").click();
+  await (
+    await chooser
+  ).setFiles({
+    name: "reselect-stay.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("synthetic file"),
+  });
+  await expect(button(page, "Continue review")).toBeVisible();
   expect(submissions).toBe(0);
 });
