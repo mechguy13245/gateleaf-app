@@ -98,9 +98,21 @@ test("masking notes and a photo sends only the edited copies after review", asyn
   expect(String(submitted[1].get("text")).replaceAll("\r\n", "\n")).toBe(
     "[hidden]\nCheck-in 14 June 2027",
   );
+  const workspace = await (await page.request.get("/api/workspace")).json();
+  // A safe, unconfirmed note can now autosave independently of evidence.
+  // Failed review must never confirm source facts or persist unmasked IDs.
   expect(
-    (await (await page.request.get("/api/workspace")).json()).trips,
-  ).toHaveLength(0);
+    workspace.trips.flatMap((trip: { sources: unknown[] }) => trip.sources),
+  ).toEqual([]);
+  expect(
+    workspace.trips.every(
+      (trip: { facts: object }) => !Object.keys(trip.facts).length,
+    ),
+  ).toBe(true);
+  expect(JSON.stringify(workspace)).not.toContain("Z0000000");
+  expect(
+    await page.evaluate(() => JSON.stringify(sessionStorage)),
+  ).not.toContain("Z0000000");
 });
 
 test("expired reader pauses the queue, keeps files through manual entry and retries on request", async ({
