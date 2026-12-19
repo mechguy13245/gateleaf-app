@@ -132,17 +132,26 @@ function initialize() {
 // before it existed were promised status-only sharing, so they start off.
 // `kept` protects a Keep longer date; NULL marks a row saved under the
 // earlier 30-day rule, which trips.ts upgrades without shortening.
+// `invitations.disclosed` marks links issued with the sharing disclosure.
 function addSharingAndRetention(db: DatabaseSync) {
-  const columns = () =>
+  const columns = (table = "trips") =>
     new Set(
       db
-        .prepare("PRAGMA table_info(trips)")
+        .prepare("PRAGMA table_info(" + table + ")")
         .all()
         .map((column) => String(column.name)),
     );
-  if (columns().has("shared") && columns().has("kept")) return;
+  const done = () =>
+    columns().has("shared") &&
+    columns().has("kept") &&
+    columns("invitations").has("disclosed");
+  if (done()) return;
   db.exec("BEGIN IMMEDIATE");
   try {
+    if (!columns("invitations").has("disclosed"))
+      db.exec(
+        "ALTER TABLE invitations ADD COLUMN disclosed INTEGER NOT NULL DEFAULT 0",
+      );
     const existing = columns();
     if (!existing.has("shared")) {
       db.exec(

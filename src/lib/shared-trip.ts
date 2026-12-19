@@ -16,12 +16,13 @@ import {
 // requests, notes, planning prompts and answers, source references, insurance
 // dates and draft dates all stay with the organizer.
 function clean(value: string | undefined, max = 500) {
-  const text = (value ?? "").normalize("NFKC").trim().slice(0, max);
+  const text = (value ?? "").normalize("NFKC").trim();
   if (!text) return "";
   // Booking references, identity numbers and financial records never leave
-  // the organizer's account, even when typed into a shared field.
+  // the organizer's account, even when typed into a shared field. Mask the
+  // whole value before shortening it, so no identifier is cut in half.
   const checked = checkPrivacy(text);
-  return checked.removeRecord ? "" : checked.masked;
+  return checked.removeRecord ? "" : checked.masked.slice(0, max);
 }
 
 export function shareTrip(trip: Trip, from: string): SharedTrip {
@@ -36,12 +37,11 @@ export function shareTrip(trip: Trip, from: string): SharedTrip {
     title: clean(trip.title, 120),
     ...(plan
       ? {
+          // The outline only. The summary and assumptions restate the
+          // organizer's planning answers (party, budget, departure), which
+          // stay private.
           plan: {
             title: clean(plan.title, 120),
-            summary: clean(plan.summary, 1200),
-            assumptions: plan.assumptions
-              .map((a) => clean(a, 240))
-              .filter(Boolean),
             days: plan.days.map((d) => ({
               day: d.day,
               place: clean(d.place, 120),

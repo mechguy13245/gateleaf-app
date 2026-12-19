@@ -152,7 +152,10 @@ export async function handleWorkspace(req: Request) {
       !req.headers.has("X-Gateleaf-User") &&
       !(await currentUser(req))
     ) {
-      await rateLimit("invitation-preview", 120, 60000);
+      // Per link, so guessing at other links cannot lock out a real
+      // invitee, plus a high ceiling for the whole service.
+      await rateLimit("invitation-preview/" + input.token, 30, 60000);
+      await rateLimit("invitation-preview", 1200, 60000);
       return json({
         ...(await workspace(null)),
         invitation: await previewInvitation(null, input.token),

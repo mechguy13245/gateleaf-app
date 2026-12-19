@@ -137,7 +137,6 @@ function Plan({ shared, open }: { shared: Shared; open: boolean }) {
           Suggestions, not bookings. Check times, prices and opening days
           yourself.
         </p>
-        {plan.summary && <p>{plan.summary}</p>}
         <ol className={styles.days}>
           {plan.days.map((d) => (
             <li key={d.day}>
@@ -162,16 +161,6 @@ function Plan({ shared, open }: { shared: Shared; open: boolean }) {
               <li key={tip}>{tip}</li>
             ))}
           </ul>
-        )}
-        {!!plan.assumptions.length && (
-          <details>
-            <summary>What this plan assumes</summary>
-            <ul className={styles.tips}>
-              {plan.assumptions.map((a) => (
-                <li key={a}>{a}</li>
-              ))}
-            </ul>
-          </details>
         )}
       </div>
     </details>

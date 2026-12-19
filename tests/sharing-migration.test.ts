@@ -166,6 +166,13 @@ test("opening a legacy database adds sharing and keep-until columns, leaving ear
   );
   assert.equal(shared("room-pending", users.pending.id)?.shared, 0);
   assert.equal(shared("room-solo", users.solo.id)?.shared, 1);
+  // Links issued before this release carried the status-only promise.
+  assert.deepEqual(
+    {
+      ...db.prepare("SELECT room, disclosed FROM invitations").get(),
+    },
+    { room: "room-pending", disclosed: 0 },
+  );
   assert.equal(shared("room-chosen", users.chooser.id)?.shared, 1);
   // Opening the database again changes nothing.
   const query =

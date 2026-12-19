@@ -200,8 +200,6 @@ export type SharedStay = Pick<
 >;
 export type SharedPlan = {
   title: string;
-  summary: string;
-  assumptions: string[];
   days: { day: number; place: string; activity: string; base?: string }[];
   transport?: string;
   tips?: string[];

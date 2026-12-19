@@ -6,6 +6,8 @@ import styles from "./AuthDialog.module.css";
 // GL-043: why the dialog opened decides its title and default form. Only an
 // explicit sign-in says "Welcome back"; everyone else starts with an account.
 export type AuthContext = "signin" | "save" | "join" | "account";
+// Listed when tab recovery cannot keep the guest's draft (GL-022).
+export const unfinishedDraft = "your unfinished plan and notes";
 export type JoinPreview = {
   token: string;
   invitation?: Invitation;
@@ -152,36 +154,48 @@ export default function AuthDialog({
   const formVisible = !google.enabled || !register || usernameForm;
   const expired =
     !!join?.error && /expired|already been used/i.test(join.error);
-  if (joining && join?.error)
+  // Only a link that can no longer work replaces the form. A busy or offline
+  // check still lets the visitor create an account; joining checks again.
+  if (joining && expired)
     return (
       <Modal title={title} close={close}>
         <div className="problem" role="alert">
-          <span>{join.error}</span>
+          <span>{join!.error}</span>
         </div>
         <p>
-          {expired
-            ? "Invitation links work once, for 24 hours. Ask the person who invited you for a new link."
-            : "Check your connection and try again."}{" "}
-          You can still plan your own trip.
+          Invitation links work once, for 24 hours. Ask the person who invited
+          you for a new link. You can still plan your own trip.
         </p>
-        {!expired && (
-          <button className="border-btn" disabled={busy} onClick={retryJoin}>
-            Try again
-          </button>
-        )}
         <button className="primary" onClick={close}>
           Plan my own trip
         </button>
       </Modal>
     );
+  const draftLost = !!google.losing?.includes(unfinishedDraft);
   return (
     <Modal title={title} close={close}>
       <p>{intro}</p>
       {joining && join?.invitation && (
         <JoinSummary invitation={join.invitation} />
       )}
-      {joining && !join?.invitation && (
+      {joining && !join?.invitation && !join?.error && (
         <p role="status">Checking the invitation…</p>
+      )}
+      {joining && join?.error && (
+        <div className="problem" role="alert">
+          <span>
+            We couldn’t check the invitation just now. You can still create your
+            account; joining checks the link again.
+          </span>
+          <button
+            type="button"
+            className="link"
+            disabled={busy}
+            onClick={retryJoin}
+          >
+            Try again
+          </button>
+        </div>
       )}
       {context === "save" && (
         <p className="muted">
@@ -204,8 +218,11 @@ export default function AuthDialog({
             <div className={styles.redirect} role="alert">
               <strong>Google opens in this tab.</strong>
               <p>
-                Your plan and notes come back after you sign in. These stay only
-                in this tab and would be lost: {google.losing.join(", ")}.
+                {draftLost
+                  ? "Nothing in this tab is kept while you are away. "
+                  : "Your plan and notes come back after you sign in. "}
+                These stay only in this tab and would be lost:{" "}
+                {google.losing.join(", ")}.
               </p>
               <div className="row wrap">
                 <button
@@ -322,7 +339,11 @@ export default function AuthDialog({
           )}
           <button
             className="primary"
-            disabled={busy || google.pending || (joining && !join?.invitation)}
+            disabled={
+              busy ||
+              google.pending ||
+              (joining && !join?.invitation && !join?.error)
+            }
           >
             {busy && spin}
             {register

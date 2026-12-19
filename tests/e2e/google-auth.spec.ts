@@ -394,9 +394,24 @@ test.describe("inside an in-app browser", () => {
     await expect(dialog.getByRole("alert")).toContainText(
       "the dates and hotels you entered",
     );
+    await expect(dialog.getByLabel("Username")).toHaveCount(0);
     await button(page, "Use a username instead").click();
     await expect(dialog.getByLabel("Username")).toBeVisible();
+    await button(page, "Close").click();
+    // Notes the privacy check flags are not kept by tab recovery, so the
+    // choice names them too.
+    await button(page, "Documents").click();
+    await page
+      .getByLabel(/Notes or document text/)
+      .fill("Hotel booking PNR ABC1234 for 3 April");
+    await button(page, "Save trip").click();
     await button(page, "Continue with Google").click();
+    await expect(dialog.getByRole("alert")).toContainText(
+      "Nothing in this tab is kept while you are away.",
+    );
+    await expect(dialog.getByRole("alert")).toContainText(
+      "your unfinished plan and notes",
+    );
     await button(page, "Continue to Google").click();
     await page.waitForURL("https://accounts.google.invalid/**");
     // No popup window was opened; Google ran in the same tab.

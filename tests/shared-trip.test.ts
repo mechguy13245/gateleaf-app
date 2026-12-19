@@ -148,8 +148,6 @@ test("only the whitelisted plan, flights, stays and itinerary cross accounts", (
     title: "Kyoto spring",
     plan: {
       title: "Tokyo and Kyoto in spring",
-      summary: "Eleven relaxed days.",
-      assumptions: ["You land at Narita"],
       days: [
         {
           day: 1,
@@ -198,7 +196,7 @@ test("only the whitelisted plan, flights, stays and itinerary cross accounts", (
   const text = JSON.stringify(shared);
   assert.doesNotMatch(
     text,
-    /SECRET|Z1234567|estimateInr|2027-04-30|2027-03-01/,
+    /SECRET|Z1234567|estimateInr|2027-04-30|2027-03-01|Eleven relaxed|Narita/,
   );
   assert.equal(hasSharedDetails(shared), true);
   assert.equal(hasSharedDetails(shareTrip(newTrip(), "ishita")), false);
@@ -279,4 +277,12 @@ test("copying never clears a section the organizer has not filled in", () => {
       ["2027-04-05", ""],
     ],
   );
+});
+
+test("identifiers are masked before a shared value is shortened", () => {
+  const trip = organizer();
+  trip.title = "x".repeat(104) + " Passport K1234567";
+  const shared = shareTrip(trip, "ishita");
+  assert.doesNotMatch(shared.title, /K1234/);
+  assert.ok(shared.title.length <= 120);
 });

@@ -9,6 +9,25 @@ ALTER TABLE gateleaf.trips ADD COLUMN IF NOT EXISTS shared integer NOT NULL DEFA
 -- A date the owner chose with Keep longer, which a recomputed date never
 -- shortens. NULL marks a row saved under the earlier 30-day rule.
 ALTER TABLE gateleaf.trips ADD COLUMN IF NOT EXISTS kept bigint;
+-- 1 when a link was issued under the GL-041 disclosure of what joining
+-- shares. The earlier release never sets it, so its links stay 0.
+ALTER TABLE gateleaf.invitations ADD COLUMN IF NOT EXISTS disclosed integer NOT NULL DEFAULT 0;
+
+-- The earlier release keeps serving between this migration and the deploy
+-- that reads these columns. A link it issues promised status-only sharing,
+-- so the organizer's room is kept unshared until the organizer opts in.
+CREATE OR REPLACE FUNCTION gateleaf.keep_status_only_invitation_unshared()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  UPDATE gateleaf.trips SET shared = 0 WHERE room = NEW.room AND organizer = 1;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION gateleaf.keep_status_only_invitation_unshared() FROM PUBLIC;
+DROP TRIGGER IF EXISTS status_only_invitation ON gateleaf.invitations;
+CREATE TRIGGER status_only_invitation
+  AFTER INSERT OR UPDATE ON gateleaf.invitations
+  FOR EACH ROW WHEN (NEW.disclosed = 0)
+  EXECUTE FUNCTION gateleaf.keep_status_only_invitation_unshared();
 
 DO $$
 BEGIN

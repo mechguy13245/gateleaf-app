@@ -161,8 +161,8 @@ async function issueInvite(row: RecordRow) {
   await store()
     .prepare(
       `
-    INSERT INTO invitations(digest,room,account,title,expires) VALUES (?,?,?,?,?)
-    ON CONFLICT(room) DO UPDATE SET digest=excluded.digest,title=excluded.title,expires=excluded.expires
+    INSERT INTO invitations(digest,room,account,title,expires,disclosed) VALUES (?,?,?,?,?,1)
+    ON CONFLICT(room) DO UPDATE SET digest=excluded.digest,title=excluded.title,expires=excluded.expires,disclosed=1
   `,
     )
     .run(

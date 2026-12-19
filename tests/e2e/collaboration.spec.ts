@@ -275,6 +275,54 @@ test("a used invitation link explains itself and offers a plan of your own", asy
   }
 });
 
+test("closing an invitation and signing up later never joins the trip", async ({
+  page: owner,
+  baseURL,
+}) => {
+  const browser = owner.context().browser()!;
+  const visitorContext = await browser.newContext({ baseURL });
+  const suffix = randomUUID().slice(0, 12);
+  const password = randomUUID();
+  try {
+    await owner.goto("/");
+    await register(owner, "decline_host_" + suffix, password);
+    await enterPrivateTrip(owner, "Declined Inn " + suffix);
+    await button(owner, "Travelers").click();
+    await button(owner, "Share private link").click();
+    const url = await owner.getByLabel("Invitation link").inputValue();
+    const visitor = await visitorContext.newPage();
+    await visitor.goto(url);
+    await expect(
+      visitor.getByRole("dialog", { name: /^Join decline_host_/ }),
+    ).toBeVisible();
+    await button(visitor, "Close").click();
+    // Later the visitor saves their own trip with a new account.
+    await button(visitor, "Enter manually").click();
+    await visitor
+      .getByLabel("Accommodation", { exact: true })
+      .fill("Visitor's own inn");
+    await button(visitor, "Check details").click();
+    await button(visitor, "Save trip").click();
+    const save = visitor.getByRole("dialog", { name: "Save your trip" });
+    await save.getByLabel("Username").fill("decline_guest_" + suffix);
+    await save.getByLabel("Password").fill(password);
+    await button(visitor, "Create account").click();
+    await expect(save).toBeHidden();
+    await expect(visitor.getByRole("dialog")).toHaveCount(0);
+    const mine = await state(visitor);
+    expect(mine.trips).toHaveLength(1);
+    expect(mine.trips[0].facts.hotel).toBe("Visitor's own inn");
+    expect(mine.shared).toBeUndefined();
+    expect(Object.values(mine.members)[0]).toEqual([
+      { username: "decline_guest_" + suffix, owner: true, done: false },
+    ]);
+    const host = await state(owner);
+    expect(host.members[host.trips[0].id]).toHaveLength(1);
+  } finally {
+    await visitorContext.close();
+  }
+});
+
 test("a password is required to erase an account and an erased account can no longer sign in", async ({
   page,
 }) => {

@@ -66,6 +66,7 @@ import {
 } from "./Retention";
 import AuthDialog, {
   joinTitle,
+  unfinishedDraft,
   type AuthContext,
   type JoinPreview,
 } from "./AuthDialog";
@@ -416,6 +417,17 @@ export default function Gateleaf() {
     }, 10 * 60_000);
     return () => clearTimeout(timeout);
   }, [googlePending]);
+  useEffect(() => {
+    // Coming back from Google's page through the back button restores this
+    // page as it was; it is no longer leaving for a redirect.
+    const restored = (event: PageTransitionEvent) => {
+      if (!event.persisted || !redirecting.current) return;
+      redirecting.current = false;
+      setGooglePending(false);
+    };
+    window.addEventListener("pageshow", restored);
+    return () => window.removeEventListener("pageshow", restored);
+  }, []);
   useEffect(() => {
     const flush = () => {
       if (writer.current?.pending) void writer.current.flush();
@@ -951,7 +963,7 @@ export default function Gateleaf() {
       setDialog("erase");
       return;
     }
-    if (pending.invite) {
+    if (pending.invite && pending.context === "join") {
       setInvite(pending.invite);
       setAuthContext("join");
       await joinInvite(pending.invite, user.username, workspace.trips);
@@ -1023,8 +1035,14 @@ export default function Gateleaf() {
   // facts, schedules, checklists and selected files deliberately do not.
   function redirectLoses(t: Trip | null) {
     const items: string[] = [];
-    if (pendingInput.current) items.push("selected files");
+    // Unsent notes come back with tab recovery; selected files never do.
+    if (pendingInput.current)
+      items.push(
+        t?.intake?.notes ? "any files you selected" : "selected files",
+      );
     if (!t || demo || t.version) return items;
+    // Tab recovery refuses text the privacy check flags (GL-022).
+    if (privateDraft(t)) items.push(unfinishedDraft);
     if (Object.keys(t.facts).length || t.additionalStays?.length)
       items.push("the dates and hotels you entered");
     if (t.days.length) items.push("your Schedule of Stay");
@@ -1045,7 +1063,8 @@ export default function Gateleaf() {
     if (busy) return;
     const t = latest.current ?? selected;
     const losing = redirectLoses(t);
-    if (!confirmed && losing.length) {
+    // Deleting an account needs no warning about tab-only work.
+    if (!confirmed && dialog !== "erase" && losing.length) {
       setGoogleLosing(losing);
       return;
     }
@@ -1087,7 +1106,9 @@ export default function Gateleaf() {
         rememberGoogleReturn(sessionStorage, {
           flow: result.flow,
           context: dialog === "erase" ? "erase" : authContext,
-          ...(invite ? { invite } : {}),
+          ...(invite && authContext === "join" && dialog !== "erase"
+            ? { invite }
+            : {}),
         });
       } catch {
         void cancelGoogleFlow(result.flow).catch(() => {});
@@ -1647,6 +1668,12 @@ export default function Gateleaf() {
             if (googleCancelling) return;
             void cancelGoogle();
             setSaveAfterLogin(false);
+            // Closing the join dialog declines the invitation for now; a
+            // later sign-in must never join it without asking.
+            if (authContext === "join") {
+              setInvite("");
+              setJoinPreview(undefined);
+            }
             open(null);
           }}
         />
