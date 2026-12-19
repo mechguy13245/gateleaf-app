@@ -288,6 +288,29 @@ export const workflows: Workflow[] = [
       "A combined document cannot be silently flattened into one stay",
     );
   }),
+  dev("stays", "one-file-numbered-reservations", () => {
+    // The reader numbers each stay, so one source can supply both bookings
+    // without mixing their dates or contacts.
+    const merged = booking("bundle", kyoto());
+    merged.fields = [
+      ...merged.fields.map((f) => ({ ...f, stay: 2 })),
+      ...booking("other", tokyo()).fields.map((f) => ({ ...f, stay: 1 })),
+    ];
+    const stays = splitStays(empty(), [merged]);
+    assert.ok(stays, "Numbered stays in one file become separate stays");
+    assert.deepEqual(
+      stays.map((s) => [s.hotel, s.checkIn, s.checkOut, s.contact]),
+      [tokyo(), kyoto()].map((s) => [
+        s.hotel,
+        s.checkIn,
+        s.checkOut,
+        s.contact,
+      ]),
+      "Each stay keeps its own dates and contact",
+    );
+    const t = update(empty(), flights, stays, [merged]);
+    assert.equal(staySummary(staysFor(t), t.facts).gaps.length, 0);
+  }),
   dev("stays", "replacement-contact-after-source-removal", () => {
     const removed = removeSource(holiday(), "second");
     const updated = { ...kyoto(), contact: "new-desk@example.test" };

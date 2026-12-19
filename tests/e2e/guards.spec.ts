@@ -54,7 +54,7 @@ test("analysis requires a signed-in owner, rejects malformed data and offers man
     page.getByRole("status").filter({ hasText: "bad.txt" }),
   ).toContainText("Paste this file’s travel text");
   await page
-    .getByLabel(/Notes or document text/)
+    .getByLabel(/Paste booking text/)
     .fill("Passport number: Z0000000");
   await page.getByRole("button", { name: "Review with AI" }).click();
   await expect(
@@ -112,7 +112,7 @@ test("conflicting newly supplied confirmations require a deliberate source choic
       : r.continue(),
   );
   await page
-    .getByLabel(/Notes or document text/)
+    .getByLabel(/Paste booking text/)
     .fill("Two versions of one confirmation");
   await btn("Review with AI").click();
   await expect(page.getByLabel("I checked the details")).toBeDisabled();
@@ -168,7 +168,7 @@ test("a failed voucher can be retried without resending a successful ticket and 
   await page.getByLabel("I checked the details").check();
   await btn("Save and review remaining items").click();
   await expect(page.getByText(/Confirmed items saved/)).toBeVisible();
-  await expect(page.getByLabel(/Notes or document text/)).toHaveValue("");
+  await expect(page.getByLabel(/Paste booking text/)).toHaveValue("");
   await expect(btn("Remove Example stay.png")).toBeVisible();
   await btn("Review with AI").click();
   await page.getByLabel("I checked the details").check();

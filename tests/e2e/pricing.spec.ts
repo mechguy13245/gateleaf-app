@@ -9,7 +9,7 @@ for (const width of [1280, 390, 320]) {
     await page
       .getByRole("button", { name: "I already have bookings", exact: true })
       .click();
-    const notes = page.getByLabel(/Notes or document text/);
+    const notes = page.getByLabel(/Paste booking text/);
     await notes.fill("Arrive in Japan on 2 March 2027.");
     const writes: string[] = [];
     page.on("request", (request) => {

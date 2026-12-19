@@ -77,9 +77,13 @@ export async function POST(req: Request) {
       return json({ error: error.message }, error.status);
     if (error instanceof ExtractionError)
       return json({ error: error.message, code: error.code }, error.status);
+    // Reaching here is Gateleaf's failure; don't attribute it to the input.
     return json(
-      { error: "This document couldn’t be read. Enter the details manually." },
-      422,
+      {
+        error:
+          "Gateleaf couldn’t finish this review just now. Retry, or enter the details manually.",
+      },
+      503,
     );
   } finally {
     if (lease) await releaseAnalysis(lease).catch(() => {});

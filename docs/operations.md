@@ -39,7 +39,7 @@ Deployment uploads exclude local scripts and their evaluation fixtures. Type che
 
 ## Run one local instance
 
-Use Node 22.23.x, the full production dependencies, a durable volume, and a separate deployment directory for each build. Keep the active app’s `.next` intact until the replacement has passed checks. The app and decoder use the repository root as the working directory. Include `src/lib/ai/decode.mjs` in the runtime.
+Use Node 22.23.x, the full production dependencies, a durable volume, and a separate deployment directory for each build. Keep the active app’s `.next` intact until the replacement has passed checks. The app and decoder use the repository root as the working directory. Include `src/lib/ai/decode.mjs` in the runtime. A deployment folder may link `node_modules`, the decoder or the folder itself elsewhere; the decoder's read permissions follow the resolved paths (GL-031). If file reading fails anyway, travelers are told to paste the booking text and the server logs only `Gateleaf file decoder unavailable: <code>`.
 
 ```sh
 npm ci

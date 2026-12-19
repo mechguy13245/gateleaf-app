@@ -85,7 +85,7 @@ test("get a checklist before booking and preserve pending notes while switching 
     page.getByRole("button", { name, exact: true });
   await page.goto("/");
   await button("I already have bookings").click();
-  const notes = page.getByLabel(/Notes or document text/);
+  const notes = page.getByLabel(/Paste booking text/);
   await notes.fill("Tokyo, dates TBD");
   await button("Travelers").click();
   await expect(button("Travelers")).toHaveAttribute("aria-current", "page");

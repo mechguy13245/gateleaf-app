@@ -188,7 +188,7 @@ test("a mixed note gives the traveler two stays, focuses the missing date and cl
       : route.continue(),
   );
   await page
-    .getByLabel(/Notes or document text/)
+    .getByLabel(/Paste booking text/)
     .fill(
       "Depart 1 June 2028. Arrive 2 June 2028. Nara Test Stay then Tokyo Test Stay. Depart Japan June 4.",
     );
@@ -214,7 +214,7 @@ test("a mixed note gives the traveler two stays, focuses the missing date and cl
   await expect(button("Remove Pasted notes")).toBeVisible();
   await expect(
     page.getByText(
-      /includes more than one hotel stay|Depart Japan could not be verified/,
+      /lists more than one stay|includes more than one hotel stay|Depart Japan could not be verified/,
     ),
   ).toHaveCount(0);
   expect(
@@ -262,7 +262,7 @@ test("a separate voucher in the same batch as a multi-hotel note stays attached 
       buffer: Buffer.from("Fictional first hotel voucher"),
     });
   await page
-    .getByLabel(/Notes or document text/)
+    .getByLabel(/Paste booking text/)
     .fill("June 2-5, 2028. Nara then Kyoto.");
   await button("Review with AI").click();
   await button("Review stays").click();

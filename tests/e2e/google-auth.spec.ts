@@ -114,7 +114,7 @@ test("Google popup preserves a guest trip and unconfirmed notes through same-ori
     await page.getByLabel(label, { exact: true }).fill(value);
   await button(page, "Check details").click();
   await button(page, "Documents").click();
-  await page.getByLabel(/Notes or document text/).fill(pendingNote);
+  await page.getByLabel(/Paste booking text/).fill(pendingNote);
   await button(page, "Save trip").click();
   const popupPromise = page.waitForEvent("popup");
   await button(page, "Continue with Google").click();
@@ -132,7 +132,7 @@ test("Google popup preserves a guest trip and unconfirmed notes through same-ori
   });
   await expect(page.locator(".account")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByLabel(/Notes or document text/)).toHaveValue(
+  await expect(page.getByLabel(/Paste booking text/)).toHaveValue(
     pendingNote,
   );
   expect(state.saves).toHaveLength(1);
@@ -194,7 +194,7 @@ test("cancelling Google rejects a late callback and leaves the guest notes avail
   const state = await mockGoogle(context);
   await page.goto("/");
   await button(page, "I already have bookings").click();
-  await page.getByLabel(/Notes or document text/).fill("Unsaved travel notes");
+  await page.getByLabel(/Paste booking text/).fill("Unsaved travel notes");
   await button(page, "Sign in").click();
   const popupPromise = page.waitForEvent("popup");
   await button(page, "Continue with Google").click();
@@ -218,7 +218,7 @@ test("cancelling Google rejects a late callback and leaves the guest notes avail
   expect(state.completions).toEqual([false]);
   expect(state.saves).toHaveLength(0);
   await button(page, "Close").click();
-  await expect(page.getByLabel(/Notes or document text/)).toHaveValue(
+  await expect(page.getByLabel(/Paste booking text/)).toHaveValue(
     "Unsaved travel notes",
   );
   await late.close();
@@ -242,7 +242,7 @@ test("cancelling while Google starts revokes the flow returned after cancellatio
   await page.goto("/");
   await button(page, "I already have bookings").click();
   await page
-    .getByLabel(/Notes or document text/)
+    .getByLabel(/Paste booking text/)
     .fill("Guest notes before the provider opens");
   await button(page, "Sign in").click();
   await button(page, "Continue with Google").click();
@@ -252,7 +252,7 @@ test("cancelling while Google starts revokes the flow returned after cancellatio
   await expect.poll(() => state.cancellations).toEqual([flow]);
   expect(state.completions).toHaveLength(0);
   await button(page, "Close").click();
-  await expect(page.getByLabel(/Notes or document text/)).toHaveValue(
+  await expect(page.getByLabel(/Paste booking text/)).toHaveValue(
     "Guest notes before the provider opens",
   );
   await expect(page.locator(".account")).toHaveCount(0);

@@ -1,4 +1,4 @@
-import { contextualWarnings } from "./ai/grounding";
+import { contextualWarnings, legacyMultipleStays } from "./ai/grounding";
 import { labels, kinds, fmt } from "./trip";
 import { staySummary, staysFor } from "./stays";
 import { fieldKeys, type FieldKey, type Trip, type Source } from "./types";
@@ -12,12 +12,23 @@ export function unverifiedField(key: FieldKey) {
 export function fieldForWarning(message: string) {
   return fieldKeys.find((key) => unverifiedField(key) === message);
 }
+// Older saved sources say "upload each hotel confirmation separately". Treat
+// that wording as the same warning and show the current advice instead.
+export const isMultipleStaysWarning = (w: string) =>
+  w === contextualWarnings.multiple_stays || w === legacyMultipleStays;
 export const needsSeparateStays = (s: Source) =>
-  s.warnings.includes(contextualWarnings.multiple_stays);
+  s.warnings.some(isMultipleStaysWarning);
 
 export function activeWarnings(trip: Trip, source: Source) {
-  return source.warnings.filter((w) => {
-    if (w === contextualWarnings.multiple_stays) {
+  return source.warnings
+    .filter(activeWarning(trip, source))
+    .map((w) =>
+      isMultipleStaysWarning(w) ? contextualWarnings.multiple_stays : w,
+    );
+}
+function activeWarning(trip: Trip, source: Source) {
+  return (w: string) => {
+    if (isMultipleStaysWarning(w)) {
       const list = staysFor(trip);
       const { nights, covered } = staySummary(list, trip.facts);
       return (
@@ -36,7 +47,7 @@ export function activeWarnings(trip: Trip, source: Source) {
       !trip.origins[field] ||
       trip.origins[field] === source.id
     );
-  });
+  };
 }
 
 export function sourceLabel(source: Source, all: Source[]) {

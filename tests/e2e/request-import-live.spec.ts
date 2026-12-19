@@ -112,7 +112,7 @@ test(
 
     await button("Import message").click();
     await page
-      .getByLabel(/Notes or document text/)
+      .getByLabel(/Paste booking text/)
       .fill(
         "Visa application centre. Additional documents requested. " +
           correction,

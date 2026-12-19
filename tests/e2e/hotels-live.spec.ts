@@ -109,7 +109,7 @@ test(
         await voucher("tokyo.pdf", tokyo),
       ]);
     await page
-      .getByLabel(/Notes or document text/)
+      .getByLabel(/Paste booking text/)
       .fill(
         "Confirmed flight itinerary\nDepart Delhi 11 January 2027 at 22:00\nArrive Tokyo 12 January 2027 at 08:30\nDepart Osaka 16 January 2027 at 10:00",
       );

@@ -22,7 +22,11 @@ function SourceNotes({ stay, sources }: { stay: Stay; sources: Source[] }) {
       <summary>{matches.map((m) => m.name).join(", ")}</summary>
       {matches.map((s) =>
         s.fields
-          .filter((f) => stay.origins[f.key as keyof Stay["origins"]] === s.id)
+          // One source can list several stays: show only this stay's excerpts.
+          .filter((f) => {
+            const key = f.key as keyof Stay["origins"];
+            return stay.origins[key] === s.id && stay[key] === f.value;
+          })
           .map((f, i) => (
             <p key={s.id + i}>
               {s.name} · p. {f.page} · {f.evidence}
