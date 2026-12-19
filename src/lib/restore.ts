@@ -23,7 +23,14 @@ export function recoverTrip(json: string): Trip {
     reviewed: false,
     hotelExceptions: undefined,
   };
-  if (new TextEncoder().encode(JSON.stringify(result)).length > 1024 * 1024)
-    throw new Error("Trip too large");
+  const size = () => new TextEncoder().encode(JSON.stringify(result)).length;
+  const limit = 1024 * 1024;
+  if (size() > limit) {
+    // A full-size saved trip has no room for the title prefix. Resetting
+    // reviewed from true to false may need one more byte, too.
+    result.title = t.title.trim().slice(0, 90);
+    result.id = result.id.replaceAll("-", "");
+    if (size() > limit) throw new Error("Trip too large");
+  }
   return result;
 }
