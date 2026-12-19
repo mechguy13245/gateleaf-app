@@ -756,6 +756,18 @@ test("an invited traveler sees the organizer's whitelisted details read-only and
   assert.equal(view.shared, undefined);
 });
 
+test("an unreadable organizer record never blocks the companion's own trip", async () => {
+  const { owner, guest, joined, tripId } = await group("Broken");
+  const organizer = await requireUser(new Request(url, { headers: owner }));
+  database()
+    .prepare("UPDATE trips SET data='corrupt' WHERE account=? AND id=?")
+    .run(organizer.id, tripId);
+  const view = await request(guest);
+  assert.deepEqual(view.trips, joined.trips);
+  assert.equal(view.shared, undefined);
+  assert.equal(view.sharing?.[tripId], false);
+});
+
 test("stopping sharing hides the organizer's details and keeps the companion's copy", async () => {
   const { owner, guest, joined, tripId } = await group("Stop");
   const copy = copySharedTrip(

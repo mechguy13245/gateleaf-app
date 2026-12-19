@@ -369,11 +369,17 @@ export async function workspace(user: User | null): Promise<Reply> {
         (RecordRow & { name: string }) | undefined;
       if (!lead) continue;
       (data.sharing ??= {})[row.id] = Boolean(lead.shared);
-      if (lead.shared)
-        (data.shared ??= {})[row.id] = shareTrip(
+      if (!lead.shared) continue;
+      // An unreadable organizer record never blocks the companion's own trip.
+      try {
+        const view = shareTrip(
           readTrip(lead),
           decrypt("user/" + lead.account, lead.name),
         );
+        (data.shared ??= {})[row.id] = view;
+      } catch {
+        data.sharing[row.id] = false;
+      }
     }
     return data;
   });
