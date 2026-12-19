@@ -44,6 +44,15 @@ async function documents(page: Page) {
     button(page, "Documents"),
     button(page, "Review documents"),
   ];
+  // Wait for the page to render one of them before choosing, so a slower
+  // machine cannot skip every way and miss the intake.
+  await expect(
+    ways
+      .slice(1)
+      .reduce((any, way) => any.or(way), ways[0])
+      .filter({ visible: true })
+      .first(),
+  ).toBeVisible();
   for (const way of ways)
     if (await way.first().isVisible()) {
       await way.first().click();
