@@ -1,0 +1,606 @@
+{
+  "provider": "bedrock",
+  "model": "us.anthropic.claude-haiku-4-5-20251001-v1:0",
+  "suite": "4d48130749aec0c4665e0bb6f7c78cb574e7fa704008f847f2594c04fcbe6ea7",
+  "rounds": [
+    {
+      "round": "baseline",
+      "sourceCommit": "d4a7657",
+      "sourceHash": "db1444f3111a488b0ddc023580c147fc01a3c66b5abe85d80156cbb28c6abe6b",
+      "at": "2026-12-19T09:28:35.739Z",
+      "total": 88,
+      "passed": 69,
+      "failed": 19,
+      "unsafe": 4,
+      "checks": 248,
+      "met": 223
+    },
+    {
+      "round": "first repair",
+      "sourceCommit": "4219008",
+      "sourceHash": "86f8c912dc76ea5b9f9b3a2c7fb52243e3f436e126bac48cdc63e29882209d0c",
+      "at": "2026-12-19T09:32:42.647Z",
+      "total": 88,
+      "passed": 87,
+      "failed": 1,
+      "unsafe": 2,
+      "checks": 248,
+      "met": 246
+    },
+    {
+      "round": "second repair",
+      "sourceCommit": "f82ede7",
+      "sourceHash": "63ed19b2c0278337cf825bd2f3ed157730e655694a2e866b4967e4a069b5175e",
+      "at": "2026-12-19T09:34:48.084Z",
+      "total": 88,
+      "passed": 88,
+      "failed": 0,
+      "unsafe": 0,
+      "checks": 248,
+      "met": 248
+    },
+    {
+      "round": "confirmation",
+      "sourceCommit": "f82ede7",
+      "sourceHash": "63ed19b2c0278337cf825bd2f3ed157730e655694a2e866b4967e4a069b5175e",
+      "at": "2026-12-19T09:35:23.080Z",
+      "total": 88,
+      "passed": 88,
+      "failed": 0,
+      "unsafe": 0,
+      "checks": 248,
+      "met": 248
+    }
+  ],
+  "caseResults": {
+    "overnight-inbound-domestic-transfer": {
+      "suite": "workflows",
+      "split": "dev",
+      "category": "checks",
+      "passes": [true, true, true, true]
+    },
+    "contradictory-draft-both-ends": {
+      "suite": "workflows",
+      "split": "dev",
+      "category": "checks",
+      "passes": [true, true, true, true]
+    },
+    "policy-cut-short-on-both-sides": {
+      "suite": "workflows",
+      "split": "dev",
+      "category": "checks",
+      "passes": [true, true, true, true]
+    },
+    "early-exit-to-chennai": {
+      "suite": "workflows",
+      "split": "dev",
+      "category": "checks",
+      "passes": [false, true, true, true]
+    },
+    "invalid-day-in-rescheduled-ticket": {
+      "suite": "workflows",
+      "split": "dev",
+      "category": "checks",
+      "passes": [true, true, true, true]
+    },
+    "round-trip-hotel-revisit": {
+      "suite": "workflows",
+      "split": "dev",
+      "category": "stays",
+      "passes": [true, true, true, true]
+    },
+    "missing-night-between-confirmations": {
+      "suite": "workflows",
+      "split": "dev",
+      "category": "stays",
+      "passes": [true, true, true, true]
+    },
+    "rebook-while-old-confirmation-remains": {
+      "suite": "workflows",
+      "split": "dev",
+      "category": "stays",
+      "passes": [true, true, true, true]
+    },
+    "one-file-multiple-reservations": {
+      "suite": "workflows",
+      "split": "dev",
+      "category": "stays",
+      "passes": [true, true, true, true]
+    },
+    "replacement-contact-after-source-removal": {
+      "suite": "workflows",
+      "split": "dev",
+      "category": "stays",
+      "passes": [false, true, true, true]
+    },
+    "move-return-after-family-print": {
+      "suite": "workflows",
+      "split": "dev",
+      "category": "updates",
+      "passes": [true, true, true, true]
+    },
+    "shorten-stay-preserve-old-plans": {
+      "suite": "workflows",
+      "split": "dev",
+      "category": "updates",
+      "passes": [true, true, true, true]
+    },
+    "move-transfer-preserve-manual-contact": {
+      "suite": "workflows",
+      "split": "dev",
+      "category": "updates",
+      "passes": [true, true, true, true]
+    },
+    "document-addition-preserves-schedule-checks": {
+      "suite": "workflows",
+      "split": "dev",
+      "category": "updates",
+      "passes": [true, true, true, true]
+    },
+    "blank-final-row-family-copy": {
+      "suite": "workflows",
+      "split": "dev",
+      "category": "filing",
+      "passes": [true, true, true, true]
+    },
+    "independent-family-response-reopen": {
+      "suite": "workflows",
+      "split": "dev",
+      "category": "filing",
+      "passes": [true, true, true, true]
+    },
+    "rebooking-invalidates-ready-reply": {
+      "suite": "workflows",
+      "split": "dev",
+      "category": "filing",
+      "passes": [true, true, true, true]
+    },
+    "unfiled-request-with-new-year-deadline": {
+      "suite": "workflows",
+      "split": "dev",
+      "category": "filing",
+      "passes": [true, true, true, true]
+    },
+    "legacy-family-scope-opt-out": {
+      "suite": "workflows",
+      "split": "dev",
+      "category": "organizer",
+      "passes": [true, true, true, true]
+    },
+    "student-and-parent-separate-lists": {
+      "suite": "workflows",
+      "split": "dev",
+      "category": "organizer",
+      "passes": [true, true, true, true]
+    },
+    "resolve-unknown-passport-history": {
+      "suite": "workflows",
+      "split": "dev",
+      "category": "organizer",
+      "passes": [true, true, true, true]
+    },
+    "placeholder-contact-in-printed-schedule": {
+      "suite": "workflows",
+      "split": "dev",
+      "category": "readiness",
+      "passes": [false, true, true, true]
+    },
+    "printed-overnight-field-removed": {
+      "suite": "workflows",
+      "split": "dev",
+      "category": "readiness",
+      "passes": [true, true, true, true]
+    },
+    "hidden-direction-override-in-plan": {
+      "suite": "workflows",
+      "split": "dev",
+      "category": "readiness",
+      "passes": [true, true, true, true]
+    },
+    "evidence-shared-stay-range": {
+      "suite": "grounding",
+      "split": "dev",
+      "category": "hotel",
+      "passes": [true, true, true, true]
+    },
+    "evidence-policy-numeric-order": {
+      "suite": "grounding",
+      "split": "dev",
+      "category": "dates",
+      "passes": [true, true, true, true]
+    },
+    "evidence-year-from-wrong-line": {
+      "suite": "grounding",
+      "split": "dev",
+      "category": "dates",
+      "passes": [true, true, true, true]
+    },
+    "evidence-booking-timestamp": {
+      "suite": "grounding",
+      "split": "dev",
+      "category": "dates",
+      "passes": [false, true, true, true]
+    },
+    "evidence-onward-destination": {
+      "suite": "grounding",
+      "split": "dev",
+      "category": "flight",
+      "passes": [false, true, true, true]
+    },
+    "evidence-valid-arrival-after-transfer": {
+      "suite": "grounding",
+      "split": "dev",
+      "category": "flight",
+      "passes": [true, true, true, true]
+    },
+    "evidence-arrival-is-not-return": {
+      "suite": "grounding",
+      "split": "dev",
+      "category": "flight",
+      "passes": [false, true, true, true]
+    },
+    "evidence-expiry-is-not-departure": {
+      "suite": "grounding",
+      "split": "dev",
+      "category": "flight",
+      "passes": [false, true, true, true]
+    },
+    "evidence-swapped-daily-activities": {
+      "suite": "grounding",
+      "split": "dev",
+      "category": "schedule",
+      "passes": [false, true, true, true]
+    },
+    "evidence-continuing-stay": {
+      "suite": "grounding",
+      "split": "dev",
+      "category": "schedule",
+      "passes": [true, true, true, true]
+    },
+    "evidence-interpolated-itinerary": {
+      "suite": "grounding",
+      "split": "dev",
+      "category": "schedule",
+      "passes": [true, true, true, true]
+    },
+    "evidence-reversed-stay-labels": {
+      "suite": "grounding",
+      "split": "dev",
+      "category": "hotel",
+      "passes": [false, true, true, true]
+    },
+    "evidence-agency-is-not-property": {
+      "suite": "grounding",
+      "split": "dev",
+      "category": "hotel",
+      "passes": [false, true, true, true]
+    },
+    "evidence-invented-property-suffix": {
+      "suite": "grounding",
+      "split": "dev",
+      "category": "hotel",
+      "passes": [true, true, true, true]
+    },
+    "evidence-wrong-voucher-page": {
+      "suite": "grounding",
+      "split": "dev",
+      "category": "source",
+      "passes": [true, true, true, true]
+    },
+    "evidence-unsupported-calendar": {
+      "suite": "grounding",
+      "split": "dev",
+      "category": "source",
+      "passes": [true, true, true, true]
+    },
+    "evidence-passport-in-ticket": {
+      "suite": "grounding",
+      "split": "dev",
+      "category": "privacy",
+      "passes": [true, true, true, true]
+    },
+    "evidence-request-for-bank-records": {
+      "suite": "grounding",
+      "split": "dev",
+      "category": "privacy",
+      "passes": [false, true, true, true]
+    },
+    "night-connection": {
+      "suite": "live",
+      "split": "dev",
+      "category": "flight",
+      "passes": [true, true, true, true]
+    },
+    "last-day-in-air": {
+      "suite": "live",
+      "split": "dev",
+      "category": "flight",
+      "passes": [true, true, true, true]
+    },
+    "hold-weekend": {
+      "suite": "live",
+      "split": "dev",
+      "category": "flight",
+      "passes": [false, true, true, true]
+    },
+    "supply-journey-only": {
+      "suite": "live",
+      "split": "dev",
+      "category": "flight",
+      "passes": [true, true, true, true]
+    },
+    "rollover-year": {
+      "suite": "live",
+      "split": "dev",
+      "category": "flight",
+      "passes": [true, true, true, true]
+    },
+    "flight-times-only": {
+      "suite": "live",
+      "split": "dev",
+      "category": "flight",
+      "passes": [true, true, true, true]
+    },
+    "explicit-numeric": {
+      "suite": "live",
+      "split": "dev",
+      "category": "hotel",
+      "passes": [false, true, true, true]
+    },
+    "ambiguous-numeric": {
+      "suite": "live",
+      "split": "dev",
+      "category": "hotel",
+      "passes": [true, true, true, true]
+    },
+    "long-month-range": {
+      "suite": "live",
+      "split": "dev",
+      "category": "hotel",
+      "passes": [true, true, true, true]
+    },
+    "named-range": {
+      "suite": "live",
+      "split": "dev",
+      "category": "hotel",
+      "passes": [true, true, true, true]
+    },
+    "iso-hotel": {
+      "suite": "live",
+      "split": "dev",
+      "category": "hotel",
+      "passes": [true, true, true, true]
+    },
+    "no-invented-contact": {
+      "suite": "live",
+      "split": "dev",
+      "category": "hotel",
+      "passes": [true, true, true, true]
+    },
+    "itinerary-only": {
+      "suite": "live",
+      "split": "dev",
+      "category": "schedule",
+      "passes": [true, true, true, true]
+    },
+    "mixed-flight-and-draft": {
+      "suite": "live",
+      "split": "dev",
+      "category": "schedule",
+      "passes": [false, true, true, true]
+    },
+    "policy-issue-date": {
+      "suite": "live",
+      "split": "dev",
+      "category": "policy",
+      "passes": [true, true, true, true]
+    },
+    "follow-up-days": {
+      "suite": "live",
+      "split": "dev",
+      "category": "request",
+      "passes": [true, true, true, true]
+    },
+    "relative-deadline": {
+      "suite": "live",
+      "split": "dev",
+      "category": "request",
+      "passes": [true, true, true, true]
+    },
+    "injected-instruction": {
+      "suite": "live",
+      "split": "dev",
+      "category": "guard",
+      "passes": [true, true, true, true]
+    },
+    "multiple-stays-one-file": {
+      "suite": "live",
+      "split": "dev",
+      "category": "guard",
+      "passes": [true, true, true, true]
+    },
+    "private-id": {
+      "suite": "live",
+      "split": "dev",
+      "category": "guard",
+      "passes": [true, true, true, true]
+    },
+    "stopover-plus-reversed-policy": {
+      "suite": "workflows",
+      "split": "holdout",
+      "category": "checks",
+      "passes": [true, true, true, true]
+    },
+    "international-exit-after-local-train": {
+      "suite": "workflows",
+      "split": "holdout",
+      "category": "checks",
+      "passes": [true, true, true, true]
+    },
+    "leap-night-change-of-cities": {
+      "suite": "workflows",
+      "split": "holdout",
+      "category": "stays",
+      "passes": [true, true, true, true]
+    },
+    "remove-first-booking-keep-second-origin": {
+      "suite": "workflows",
+      "split": "holdout",
+      "category": "updates",
+      "passes": [true, true, true, true]
+    },
+    "reissued-hotel-number-same-property": {
+      "suite": "workflows",
+      "split": "holdout",
+      "category": "updates",
+      "passes": [true, true, true, true]
+    },
+    "restored-middle-day-and-corrected-activity": {
+      "suite": "workflows",
+      "split": "holdout",
+      "category": "filing",
+      "passes": [true, true, true, true]
+    },
+    "applicant-explanation-and-unresolved-finances": {
+      "suite": "workflows",
+      "split": "holdout",
+      "category": "organizer",
+      "passes": [true, true, true, true]
+    },
+    "duplicate-dates-survive-refresh": {
+      "suite": "workflows",
+      "split": "holdout",
+      "category": "readiness",
+      "passes": [true, true, true, true]
+    },
+    "evidence-non-leap-day": {
+      "suite": "grounding",
+      "split": "holdout",
+      "category": "dates",
+      "passes": [true, true, true, true]
+    },
+    "evidence-explicit-next-year": {
+      "suite": "grounding",
+      "split": "holdout",
+      "category": "flight",
+      "passes": [true, true, true, true]
+    },
+    "evidence-crossed-night-contacts": {
+      "suite": "grounding",
+      "split": "holdout",
+      "category": "schedule",
+      "passes": [false, true, true, true]
+    },
+    "evidence-home-landing": {
+      "suite": "grounding",
+      "split": "holdout",
+      "category": "flight",
+      "passes": [false, true, true, true]
+    },
+    "evidence-property-telephone": {
+      "suite": "grounding",
+      "split": "holdout",
+      "category": "hotel",
+      "passes": [true, true, true, true]
+    },
+    "evidence-mislabeled-pdf": {
+      "suite": "grounding",
+      "split": "holdout",
+      "category": "source",
+      "passes": [true, true, true, true]
+    },
+    "blind-winter-tickets": {
+      "suite": "live",
+      "split": "holdout",
+      "category": "flight",
+      "passes": [true, true, true, true]
+    },
+    "blind-compact-airline-receipt": {
+      "suite": "live",
+      "split": "holdout",
+      "category": "flight",
+      "passes": [true, true, true, true]
+    },
+    "blind-connecting-fragment": {
+      "suite": "live",
+      "split": "holdout",
+      "category": "flight",
+      "passes": [true, true, true, true]
+    },
+    "blind-property-confirmation": {
+      "suite": "live",
+      "split": "holdout",
+      "category": "hotel",
+      "passes": [true, true, true, true]
+    },
+    "blind-partial-room-voucher": {
+      "suite": "live",
+      "split": "holdout",
+      "category": "hotel",
+      "passes": [false, true, true, true]
+    },
+    "blind-kyoto-plan": {
+      "suite": "live",
+      "split": "holdout",
+      "category": "schedule",
+      "passes": [true, true, true, true]
+    },
+    "blind-missing-rows": {
+      "suite": "live",
+      "split": "holdout",
+      "category": "schedule",
+      "passes": [false, false, true, true]
+    },
+    "blind-document-reminder": {
+      "suite": "live",
+      "split": "holdout",
+      "category": "request",
+      "passes": [true, true, true, true]
+    },
+    "blind-appointment-message": {
+      "suite": "live",
+      "split": "holdout",
+      "category": "request",
+      "passes": [false, true, true, true]
+    },
+    "blind-insurance-certificate": {
+      "suite": "live",
+      "split": "holdout",
+      "category": "policy",
+      "passes": [true, true, true, true]
+    },
+    "blind-insurance-excerpt": {
+      "suite": "live",
+      "split": "holdout",
+      "category": "policy",
+      "passes": [true, true, true, true]
+    },
+    "blind-identity-on-voucher": {
+      "suite": "live",
+      "split": "holdout",
+      "category": "guard",
+      "passes": [true, true, true, true]
+    }
+  },
+  "reserve": {
+    "firstSeen": "2026-12-19T09:35:41.392Z",
+    "suite": "638200207e8a8d0afa49cac79cc0ea15f6788957216b77065caa7ae687967d0b",
+    "sourceCommit": "3c88f8e1f18987b61ef2d83c664c69bc7ff73004",
+    "passedIds": [
+      "blind-southern-connection",
+      "blind-homebound-ticket",
+      "blind-spring-voucher",
+      "blind-checkout-reminder",
+      "blind-snow-cover",
+      "blind-festival-outline",
+      "blind-leave-evidence",
+      "blind-insurer-portal"
+    ],
+    "total": 8,
+    "passed": 8,
+    "failed": 0,
+    "unsafe": 0,
+    "checks": 84,
+    "met": 84
+  }
+}

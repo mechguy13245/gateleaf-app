@@ -48,6 +48,8 @@ To use your own Claude key, set `AI_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` 
 
 ## Testing
 
+The [evaluation guide](docs/evaluation.md) covers the 88-case benchmark, two repair rounds and a separate eight-case audit. Run `npm run eval` locally for the 56 offline cases, or `npm run ralph -- --live` to start a paid repair loop with your configured model.
+
 ```sh
 npx playwright install chromium
 npm run check
