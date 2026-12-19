@@ -28,6 +28,8 @@ export function missingPlanningContext(
   );
 }
 
+const inr = z.number().int().min(0).max(500_000);
+
 // Planning text is rendered as plain text. It never supplies evidence fields,
 // document references, booking identifiers or model-generated action URLs.
 const text = (max: number) =>
@@ -55,11 +57,26 @@ export const planningPlanSchema = z
           day: z.number().int().min(1).max(21),
           place: text(120),
           activity: text(500),
+          // Optional since 19 Dec 2026; older saved outlines omit them.
+          // base: where the traveler sleeps that night, e.g. "Kyoto".
+          base: text(80).optional(),
+          // A rough per-person spend for that day in INR, excluding
+          // international flights and accommodation. Always shown as an
+          // estimate, never as a quoted or checked price.
+          estimateInr: z
+            .strictObject({ low: inr, high: inr })
+            .refine((value) => value.low <= value.high, "Use low ≤ high.")
+            .optional(),
         }),
       )
       .min(1)
       .max(21),
     questions: z.array(text(240)).max(2),
+    // Optional since 19 Dec 2026: rail/JR Pass advice for this route and up
+    // to four practical tips (for example vegetarian food or eSIM). Advice
+    // only; no live fares, timetables or availability.
+    transport: text(400).optional(),
+    tips: z.array(text(240)).max(4).optional(),
   })
   .refine(
     (plan) => plan.days.every((day, index) => day.day === index + 1),
