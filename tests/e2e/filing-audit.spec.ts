@@ -31,13 +31,15 @@ test("the selected traveler, both request deadlines and completed replies surviv
   await expect(follow.getByRole("status")).toContainText("Completed");
   await button("Record a submission").click();
   const selectedTraveler = modal
-    .getByLabel("Traveler", { exact: true })
+    .getByRole("combobox", { name: "Traveler", exact: true })
     .locator("option:checked");
   await expect(selectedTraveler).toHaveText("Dev");
   await modal.getByLabel("I submitted this version").check();
   await button("Save submitted copy").click();
   await expect(
-    follow.getByLabel("Related submission").locator("option:checked"),
+    follow
+      .getByRole("combobox", { name: "Related submission" })
+      .locator("option:checked"),
   ).toHaveText(/Dev .*Copy 2/);
   await expect(response).toHaveValue("");
   await button("Edit request").click();
