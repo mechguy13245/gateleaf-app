@@ -83,7 +83,7 @@ test("get a checklist before booking and preserve pending notes while switching 
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   await page.goto("/");
-  const notes = page.getByLabel(/Notes or document text/);
+  const notes = page.getByLabel(/Paste booking text/);
   await notes.fill("Tokyo, dates TBD");
   await button("Build my checklist").click();
   await expect(button("Travelers")).toHaveAttribute("aria-current", "page");

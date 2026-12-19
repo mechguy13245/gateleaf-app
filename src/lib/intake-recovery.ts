@@ -18,7 +18,7 @@ export function selectTravelFiles<T extends IntakeFile>(
     let reason = "";
     if (!["application/pdf", "image/jpeg", "image/png"].includes(file.type)) {
       reason = /\.(?:txt|md|csv)$/i.test(file.name)
-        ? "Paste this file’s travel text into Notes or document text below. Text files cannot be uploaded."
+        ? "Paste this file’s travel text into Paste booking text instead. Text files cannot be uploaded."
         : "Choose a PDF, JPG or PNG copy of this file.";
     } else if (!file.size) {
       reason = "This file is empty. Choose a copy that contains your document.";

@@ -1,0 +1,219 @@
+/* Two equal ways in: paste the booking text or choose the files. */
+.intake {
+  container-type: inline-size;
+}
+.choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+@container (max-width: 540px) {
+  .choices {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.paste {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border: 1.5px solid #cbd9ce;
+  border-radius: 14px;
+  background: #fbfcf8;
+}
+.paste:focus-within {
+  border-color: #27553f;
+}
+.head {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+}
+.head label {
+  font-size: 15px;
+  font-weight: 680;
+  color: var(--ink);
+}
+.head small {
+  display: block;
+  margin-top: 3px;
+  line-height: 1.45;
+}
+.badge {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #e2eee3;
+  color: var(--green);
+}
+.badge svg {
+  width: 19px;
+  height: 19px;
+}
+.paste textarea {
+  flex: 1;
+  min-height: 118px;
+}
+.drop {
+  height: 100%;
+  padding: 16px;
+  text-align: center;
+}
+.drop small {
+  line-height: 1.45;
+}
+/* Phones and tablets choose files; there is nothing to drop onto. */
+@media (hover: none) and (pointer: coarse) {
+  .dragHint {
+    display: none;
+  }
+}
+
+/* Selected files: name, size and actions on one centred line. */
+.files {
+  border-top: 1px solid var(--border);
+}
+.file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+}
+.file > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+}
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.size {
+  flex: none;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.redact {
+  align-self: center;
+  flex: none;
+  padding: 6px 4px;
+}
+
+/* A visible, truthful account of each item while a review runs. */
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid #cbd9ce;
+  border-radius: 14px;
+  background: #f7faf5;
+  scroll-margin: 20px;
+}
+.progressHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.progressHead strong {
+  display: block;
+  font-size: 15px;
+}
+.elapsed {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.queue {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.queue li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+}
+.queue li:first-child {
+  border-top: 0;
+}
+.queue li > svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
+.state {
+  flex: none;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.reading .state {
+  color: var(--green);
+  font-weight: 620;
+}
+.done > svg {
+  color: #2f7a53;
+}
+.failed > svg,
+.failed .state {
+  color: #9a2e12;
+}
+.queued > svg,
+.skipped > svg,
+.stopped > svg {
+  color: #8b9b93;
+}
+.hint {
+  margin: 0;
+}
+.found:focus {
+  outline: none;
+}
+.groups {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+.groups li + li {
+  margin-top: 6px;
+}
+.groups b {
+  overflow-wrap: anywhere;
+}
+.live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+@media (max-width: 580px) {
+  .paste,
+  .drop {
+    padding: 13px;
+  }
+  .progress {
+    padding: 14px;
+  }
+  .paste textarea {
+    min-height: 104px;
+  }
+}

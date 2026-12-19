@@ -93,7 +93,7 @@ test(
     const config = await (await page.request.get("/api/analyze")).json();
     expect(config.provider).toBe(process.env.AI_PROVIDER || "bedrock");
     if (live) expect(config.configured).toBe(true);
-    const notes = page.getByLabel(/Notes or document text/);
+    const notes = page.getByLabel(/Paste booking text/);
     await btn("Load sample files").click();
     await expect(notes).toHaveValue(/Schedule of Stay/);
     await btn("Sign in to review").click();
