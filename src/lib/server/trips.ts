@@ -258,6 +258,7 @@ export function purgeExpired() {
   transaction((db) => {
     db.prepare("DELETE FROM sessions WHERE expires<=?").run(now);
     db.prepare("DELETE FROM invitations WHERE expires<=?").run(now);
+    db.prepare("DELETE FROM limits WHERE expires<=?").run(now);
     for (const trip of db
       .prepare("SELECT room FROM trips WHERE expires<=? AND organizer=1")
       .all(now)) {
@@ -269,7 +270,7 @@ export function purgeExpired() {
 
 export function workspace(user: User | null): Reply {
   const data: Reply = {
-    user: user ? { username: user.username } : null,
+    user: user ? { username: user.username, provider: user.provider } : null,
     trips: [],
     members: {},
   };

@@ -64,6 +64,10 @@ function initialize() {
       salt TEXT NOT NULL,
       verifier TEXT NOT NULL
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS google_identities (
+      account TEXT PRIMARY KEY REFERENCES users ON DELETE CASCADE,
+      identity TEXT UNIQUE NOT NULL
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS recovery (
       account TEXT PRIMARY KEY REFERENCES users ON DELETE CASCADE,
       code TEXT UNIQUE NOT NULL

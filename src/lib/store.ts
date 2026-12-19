@@ -3,6 +3,7 @@ import { tripSchema } from "./types";
 import {
   authenticate,
   currentUser,
+  requireRecentGoogleSignIn,
   requireUser,
   sameOrigin,
   signOut,
@@ -12,6 +13,7 @@ import {
 } from "./server/auth";
 import { rateLimit, StoreError } from "./server/db";
 import { eraseAccount, mutate, purgeExpired, workspace } from "./server/trips";
+import { googleConfiguration } from "./server/google";
 
 export { requireUser, sameOrigin, rateLimit, StoreError };
 
@@ -28,7 +30,11 @@ const bodySchema = z.discriminatedUnion("action", [
     password,
   }),
   z.object({ action: z.literal("logout") }),
-  z.object({ action: z.literal("erase"), password }),
+  z.object({
+    action: z.literal("erase"),
+    password: password.optional(),
+    confirmation: z.literal("DELETE").optional(),
+  }),
   z.object({ action: z.literal("recoveryCode"), password }),
   z.object({
     action: z.literal("reset"),
@@ -90,6 +96,13 @@ async function readAction(req: Request) {
 }
 
 function json(data: unknown, status = 200, cookie?: string) {
+  if (
+    data &&
+    typeof data === "object" &&
+    "trips" in data &&
+    googleConfiguration()
+  )
+    data = { ...data, googleSignIn: true };
   return Response.json(data, {
     status,
     headers: {
@@ -140,7 +153,18 @@ export async function handleWorkspace(req: Request) {
       });
     }
     if (input.action === "erase") {
-      await verifyPassword(req, user, input.password);
+      if (user.provider === "google") {
+        if (!req.headers.has("X-Gateleaf-User") || !input.confirmation)
+          throw new StoreError(
+            400,
+            "Confirm deletion of your Gateleaf account.",
+          );
+        requireRecentGoogleSignIn(req, user);
+      } else {
+        if (input.password === undefined)
+          throw new StoreError(400, "Enter your Gateleaf password.");
+        await verifyPassword(req, user, input.password);
+      }
       eraseAccount(user);
       return json(workspace(null), 200, signOut(req));
     }

@@ -163,7 +163,8 @@ export type Trip = z.infer<typeof tripSchema>;
 
 export type Member = { username: string; done: boolean; owner: boolean };
 export type Workspace = {
-  user: { username: string } | null;
+  user: { username: string; provider?: "google" } | null;
+  googleSignIn?: boolean;
   trips: Trip[];
   members: Record<string, Member[]>;
   expires?: Record<string, number>;
@@ -179,6 +180,7 @@ export type Action =
   | { action: "recoveryCode"; password: string }
   | { action: "reset"; username: string; code: string; password: string }
   | { action: "erase"; password: string }
+  | { action: "erase"; confirmation: "DELETE" }
   | { action: "save"; trip: Trip }
   | { action: "extend"; tripId: string; previous: number; expires: number }
   | { action: "delete" | "invite" | "revoke"; tripId: string; version?: number }
