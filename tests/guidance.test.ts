@@ -200,7 +200,7 @@ test("personal print list respects the scope, applicant, previous passport, and 
   assert.match(printList(trip, p)[0].detail, /Draft only/);
 });
 
-test("completed follow-ups reopen on changed schedules and stay details while earlier text and submitted copies remain intact", () => {
+test("external completions survive changed schedules and stays while earlier text and submitted copies remain intact", () => {
   const before = sample();
   assert.equal(nextStep(before).editor, "correction");
   before.facts.request = "Please update the schedule";
@@ -219,8 +219,8 @@ test("completed follow-ups reopen on changed schedules and stay details while ea
   const change = structuredClone(before);
   change.days[2].activity = "Visit a garden";
   const reopened = reopenTasks(before, change);
-  assert.equal(reopened.requestDone, false);
-  assert.equal(reopened.otherReplies![0].done, false);
+  assert.equal(reopened.requestDone, true);
+  assert.equal(reopened.otherReplies![0].done, true);
   assert.equal(reopened.response, before.response);
   assert.deepEqual(reopened.filings, before.filings);
   assert.equal(
@@ -232,7 +232,7 @@ test("completed follow-ups reopen on changed schedules and stay details while ea
       ...before,
       facts: { ...before.facts, contact: "New" },
     }).requestDone,
-    false,
+    true,
   );
 });
 

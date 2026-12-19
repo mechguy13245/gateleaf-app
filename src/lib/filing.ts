@@ -1,5 +1,14 @@
 import type { Day, Filing, Trip } from "./types";
-import { fmt } from "./trip";
+import { fmt, isoToday } from "./trip";
+import { defaultFiling, recordReply, requestFor } from "./requests";
+export {
+  defaultFiling,
+  requestFor,
+  replyFor,
+  requestCutoff,
+  pendingReply,
+  setRequest,
+} from "./requests";
 import { validDate } from "./rules";
 
 const columns = {
@@ -92,17 +101,62 @@ export function deadlineLabel(deadline: string, today: string) {
   return days + " days left";
 }
 
-// No automatic applicant names, contact values, handwritten notes, or
-// unrelated attachments in correspondence. Let the traveler sign it.
-export function prepareReply(t: Trip, filing?: Filing) {
-  const request = t.facts.request?.trim();
+export function duplicateSubmission(
+  trip: Trip,
+  personId: string,
+  submittedAt: string,
+  days: Day[],
+) {
+  return trip.filings.findIndex(
+    (f) =>
+      f.personId === personId &&
+      f.submittedAt === submittedAt &&
+      f.days.length === days.length &&
+      f.days.every((d, i) =>
+        (["date", "activity", "accommodation", "contact"] as const).every(
+          (key) => d[key].trim() === days[i][key].trim(),
+        ),
+      ),
+  );
+}
+
+// Only include explicitly supplied wording. Never infer an attachment,
+// personal details or a schedule amendment from an unrelated request.
+export function prepareReply(
+  t: Trip,
+  filing?: Filing,
+  providing = "",
+  filingId = filing?.id ?? defaultFiling(t),
+) {
+  const request = requestFor(t, filingId).request?.trim();
   const lines = ["Dear Sir or Madam,", ""];
   if (request)
     lines.push(
       "I am following up on your request for additional documents.",
       "You requested “" + request + "”",
     );
-  if (filing) {
+  const scheduleRequest =
+    !request ||
+    /\b(?:schedule of stay|revised schedule|updated schedule|itinerary|travel dates|arrival date|departure date|return date)\b/i.test(
+      request,
+    );
+  if (providing.trim()) {
+    lines.push("", providing.trim());
+  } else if (request) {
+    if (
+      /\b(?:bank statements?|financial records?|bank records?|proof of funds)\b/i.test(
+        request,
+      )
+    )
+      lines.push(
+        "Could you confirm the preferred way to provide the requested financial records securely?",
+      );
+    if (/\b(?:flight|reservation|ticket|booking)\b/i.test(request))
+      lines.push(
+        "Please let me know how to provide the updated booking confirmation.",
+      );
+  }
+  if (filing && scheduleRequest) {
     lines.push(
       "I submitted a Schedule of Stay on " + fmt(filing.submittedAt) + ".",
     );
@@ -150,13 +204,15 @@ export function prepareReply(t: Trip, filing?: Filing) {
 export function responseBasis(t: Trip, filingId: string) {
   const f = t.filings.find((copy) => copy.id === filingId);
   const facts = t.facts;
+  const { request, deadline, cutoff } = requestFor(t, filingId);
   return JSON.stringify([
     filingId,
     f?.submittedAt,
     f?.personId,
     f?.days.map((d) => [d.date, d.activity, d.contact, d.accommodation]),
-    facts.request,
-    facts.deadline,
+    request,
+    deadline,
+    ...(cutoff ? [cutoff] : []),
     facts.arrival,
     facts.returnDate,
     facts.hotel,
@@ -183,22 +239,6 @@ export async function basisSignature(basis: string) {
   ).join("");
 }
 
-// The latest response uses the original trip fields so older saved trips
-// continue to load. Other copies have an independent response and status.
-export function defaultFiling(t: Trip) {
-  if (t.responseContext) return t.responseContext.filingId;
-  return t.filings.length === 1 ? t.filings[0].id : "";
-}
-export function replyFor(t: Trip, filingId: string) {
-  if (defaultFiling(t) === filingId)
-    return {
-      filingId,
-      signature: t.responseContext?.signature ?? "",
-      text: t.response,
-      done: t.requestDone,
-    };
-  return t.otherReplies?.find((r) => r.filingId === filingId);
-}
 export function saveReply(
   t: Trip,
   filingId: string,
@@ -206,17 +246,5 @@ export function saveReply(
   text: string,
   done: boolean,
 ): Trip {
-  const prior = replyFor(t, defaultFiling(t));
-  const otherReplies = (t.otherReplies ?? []).filter(
-    (r) => r.filingId !== filingId,
-  );
-  if (prior && prior.filingId !== filingId && (prior.text || prior.done))
-    otherReplies.push(prior);
-  return {
-    ...t,
-    responseContext: { filingId, signature },
-    response: text,
-    requestDone: done,
-    otherReplies,
-  };
+  return recordReply(t, { filingId, signature, text, done }, isoToday());
 }

@@ -7,6 +7,13 @@ import {
   primaryStay,
 } from "./stays";
 import type { Stay } from "./types";
+import { withScheduleReviews } from "./schedule-review";
+import {
+  defaultFiling,
+  requestCutoff,
+  setRequest,
+  type RequestUpdate,
+} from "./requests";
 import type { Day, Facts, FieldKey, Person, Source, Trip } from "./types";
 
 export const uid = () => crypto.randomUUID();
@@ -121,8 +128,8 @@ export function mergeDays(current: Day[], extra: Day[], replace: boolean) {
     a.date.localeCompare(b.date),
   );
 }
-// Preserve edits linked to a specific filing. The previous signature will
-// require a fresh review before another download. Reset every completion.
+// Legacy callers that explicitly replace a shared trip-wide request still
+// invalidate replies. All request editors record a copy-specific change.
 export function reopenRequest(t: Trip) {
   return {
     requestDone: false,
@@ -137,7 +144,8 @@ export function applyEvidence(
   sources: Source[],
   overwrite = false,
   additionalStays: Stay[] = trip.additionalStays ?? [],
-) {
+  update?: RequestUpdate,
+): Trip {
   // Refill just the cells that still match the old stay. Traveler edits stay visible.
   const oldStays = staysFor(trip),
     newStays = [primaryStay(facts), ...additionalStays];
@@ -165,19 +173,48 @@ export function applyEvidence(
     makeDays(facts, combined, false, additionalStays),
     false,
   );
-  const reset =
+  let scoped = trip;
+  const changed =
     trip.facts.request !== facts.request ||
     trip.facts.deadline !== facts.deadline;
-  return {
-    ...trip,
+  if (update || (changed && (sources.length || trip.requests))) {
+    const filingId =
+      update?.filingId ?? trip.requests?.[0]?.filingId ?? defaultFiling(trip);
+    const record = {
+      filingId,
+      request: facts.request,
+      deadline: facts.deadline,
+      cutoff: update?.cutoff ?? requestCutoff(facts.request ?? ""),
+    };
+    scoped = setRequest(trip, record, update?.mode ?? "new", isoToday());
+    // The viewer mirrors only the latest active pair. Deleting it can reveal
+    // an older request, which must not adopt the deleted source's citation.
+    if (!record.request && !record.deadline) {
+      facts = { ...facts };
+      origins = { ...origins };
+      for (const field of ["request", "deadline"] as const) {
+        const value = scoped.facts[field];
+        if (value) {
+          facts[field] = value;
+          origins[field] = "manual";
+        } else {
+          delete facts[field];
+          delete origins[field];
+        }
+      }
+    }
+  } else if (changed) {
+    scoped = { ...trip, ...reopenRequest(trip) };
+  }
+  return withScheduleReviews(trip, {
+    ...scoped,
     facts,
     origins,
     additionalStays,
     days,
     sources: [...trip.sources, ...sources],
     reviewed: false,
-    ...(reset ? reopenRequest(trip) : {}),
-  };
+  });
 }
 export function removeSource(trip: Trip, id: string): Trip {
   const facts = { ...trip.facts },
@@ -204,9 +241,20 @@ export function removeSource(trip: Trip, id: string): Trip {
       }),
     ),
     reviewed: false,
-    ...(trip.facts.request !== facts.request ||
-    trip.facts.deadline !== facts.deadline
-      ? reopenRequest(trip)
+    // Removing evidence cannot undo an action recorded outside Gateleaf.
+    // Keep the request in Filing while clearing its document citation.
+    ...(!trip.requests &&
+    (trip.facts.request !== facts.request ||
+      trip.facts.deadline !== facts.deadline)
+      ? {
+          requests: [
+            {
+              filingId: defaultFiling(trip),
+              request: trip.facts.request,
+              deadline: trip.facts.deadline,
+            },
+          ],
+        }
       : {}),
   };
 }
@@ -335,28 +383,8 @@ export function reopenTasks(before: Trip, next: Trip): Trip {
     before.facts.returnDate !== next.facts.returnDate;
   const scheduleChanged =
     JSON.stringify(before.days) !== JSON.stringify(next.days);
-  const replyChanged =
-    scheduleChanged ||
-    before.facts.arrival !== next.facts.arrival ||
-    before.facts.returnDate !== next.facts.returnDate ||
-    before.facts.hotel !== next.facts.hotel ||
-    before.facts.contact !== next.facts.contact ||
-    before.facts.checkIn !== next.facts.checkIn ||
-    before.facts.checkOut !== next.facts.checkOut ||
-    JSON.stringify(before.additionalStays ?? []) !==
-      JSON.stringify(next.additionalStays ?? []);
-  if (
-    replyChanged &&
-    (next.requestDone || next.otherReplies?.some((r) => r.done))
-  ) {
-    // Preserve the wording and old signature so a changed basis must be
-    // reviewed even when the user leaves Filing and opens it again later.
-    next = {
-      ...next,
-      requestDone: false,
-      otherReplies: next.otherReplies?.map((r) => ({ ...r, done: false })),
-    };
-  }
+  // Reply signatures independently prevent stale downloads. An edit to a
+  // booking, hotel, or schedule cannot reverse an external completion.
   if (!travelChanged && !scheduleChanged) return next;
   return {
     ...next,
