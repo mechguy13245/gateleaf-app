@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { confirmNewDelhiRoute } from "./scope";
 import { randomUUID } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
 import { readFile } from "node:fs/promises";
@@ -163,7 +164,7 @@ test(
       "PK",
     );
     await btn("Travelers").click();
-    await page.getByLabel("Everyone on this checklist").check();
+    await confirmNewDelhiRoute(page);
     await page.locator("select").selectOption("yes");
     await expect(
       page.getByRole("checkbox", { name: /Previous passports/ }),

@@ -53,15 +53,24 @@ test("an organizer handles a first passport, a student and another filing office
   ).toBeVisible();
   await alias.fill("Pari");
   await button("Save traveler").click();
-  await expect(checkbox(/^Pari is a self-funded/)).not.toBeChecked();
-  await expect(
-    page.getByRole("link", { name: "consulate directory" }),
-  ).toHaveAttribute("href", /in.emb-japan.go.jp/);
+  // A new traveler starts with where they live, not a checklist.
+  const residence = page.getByRole("combobox", { name: /does Pari live in/ });
+  await expect(residence).toHaveValue("");
   await expect(
     page.getByRole("button", { name: /^Download .*checklist/ }),
   ).toHaveCount(0);
-  await checkbox(/^Pari is a self-funded/).check();
-  await checkbox(/^Pari is a self-funded/).uncheck();
+  await residence.fill("Bangalore");
+  await page.keyboard.press("Enter");
+  await expect(residence).toHaveValue("Karnataka");
+  await expect(page.locator("#scope-links")).toContainText(
+    "Pari applies through the Consulate-General of Japan in Bengaluru",
+  );
+  await expect(
+    page.getByRole("link", { name: /Bengaluru consulate visa page/ }),
+  ).toHaveAttribute("href", /bengaluru\.in\.emb-japan\.go\.jp/);
+  await expect(
+    page.getByRole("button", { name: /^Download .*checklist/ }),
+  ).toHaveCount(0);
   await button("Meera").click();
   await expect(checkbox(/^Student consent/)).toBeChecked();
   await expect(checkbox(/^Six months of bank statements/)).toBeChecked();

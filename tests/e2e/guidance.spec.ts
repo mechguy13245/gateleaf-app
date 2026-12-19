@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { confirmNewDelhiRoute } from "./scope";
 
 function controls(page: Page) {
   return {
@@ -77,6 +78,7 @@ test("print lists are scoped to the selected traveler and changing answers chang
   await page.goto("/");
   await button("Build my checklist").click();
   await expect(page.getByText(/See what to print for/)).toHaveCount(0);
+  await confirmNewDelhiRoute(page);
   await page.getByText("Student or graduate? Compare the two lists").click();
   await expect(
     page.getByRole("link", { name: "university requirements" }),
@@ -84,7 +86,6 @@ test("print lists are scoped to the selected traveler and changing answers chang
   await expect(
     page.getByRole("link", { name: "official student checklist" }),
   ).toHaveAttribute("href", /document-checklist-single-entry\.pdf/);
-  await page.getByLabel("Everyone on this checklist").check();
   await expect(
     page.getByText("Schedule missing", { exact: true }),
   ).toBeVisible();

@@ -1,4 +1,5 @@
 import { expect, test, type Dialog, type Page } from "@playwright/test";
+import { confirmNewDelhiRoute } from "./scope";
 
 // Each pair combines two different traveler decisions, in a fresh browser context.
 // Mobile and desktop sizes vary separately and do not contribute extra cases.
@@ -69,8 +70,7 @@ for (const [profile, passport, tax, qualifier, item] of profiles)
     journey("Checklist / " + profile + " / " + next, async (page) => {
       const { button, box } = controls(page);
       await button("Build my checklist").click();
-      const scope = box(/^Everyone on this checklist/);
-      await scope.check();
+      await confirmNewDelhiRoute(page);
       const history = page.getByRole("combobox", { name: /previous passport/ });
       await history.selectOption(passport);
       await button(tax).click();
@@ -89,19 +89,29 @@ for (const [profile, passport, tax, qualifier, item] of profiles)
         }
         await alias.fill("Isha");
         await button("Save traveler").click();
-        await expect(box(/^Isha is a self-funded/)).not.toBeChecked();
-        await box(/^Isha is a self-funded/).check();
+        await expect(
+          page.getByRole("combobox", { name: /does Isha live in/ }),
+        ).toHaveValue("");
+        await confirmNewDelhiRoute(page);
         await expect(box(/^Current passport/)).not.toBeChecked();
         await button("Traveler 1").click();
       } else if (next === "revisit scope") {
-        await scope.uncheck();
+        const holiday = (choice: "Yes" | "No") =>
+          page
+            .getByRole("group", { name: /for a holiday/ })
+            .getByRole("button", { name: choice, exact: true });
+        await button("Change answers").click();
+        await holiday("No").click();
         await expect(
           button("Download Traveler 1’s checklist (PDF)"),
         ).toHaveCount(0);
         await button("Documents").click();
         await button("Travelers").click();
-        await expect(scope).not.toBeChecked();
-        await scope.check();
+        await expect(holiday("No")).toHaveAttribute("aria-pressed", "true");
+        await holiday("Yes").click();
+        await expect(
+          page.getByText("Applying through VFS New Delhi"),
+        ).toBeVisible();
       } else if (next === "correct answer") {
         if (qualifier) {
           await box(qualifier).uncheck();

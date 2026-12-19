@@ -1,0 +1,243 @@
+.route {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  border-radius: 14px;
+  background: var(--soft);
+  border: 1px solid #e3e7dc;
+}
+.route h3 {
+  font-size: 17px;
+}
+.lede {
+  margin-top: 3px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.same {
+  justify-self: start;
+  max-width: 100%;
+  background: #fff;
+}
+.picker {
+  position: relative;
+}
+.picker > label {
+  margin-bottom: 7px;
+}
+.field {
+  position: relative;
+}
+.field > svg {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+.field > svg:first-child {
+  left: 13px;
+}
+.chevron {
+  right: 13px;
+}
+.field input {
+  margin: 0;
+  min-height: 48px;
+  padding-inline: 40px;
+  font-weight: 520;
+}
+.options {
+  position: absolute;
+  z-index: 6;
+  left: 0;
+  right: 0;
+  top: calc(100% + 6px);
+  max-height: min(320px, 46svh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: #fff;
+  border: 1px solid #ced7cb;
+  border-radius: 12px;
+  box-shadow: 0 14px 34px #0f2d2524;
+}
+.options li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 15px;
+  cursor: pointer;
+}
+.options li small {
+  flex-shrink: 0;
+  font-size: 12px;
+}
+.options li[aria-selected="true"] {
+  background: #edf5ee;
+  color: var(--green);
+}
+.options li[data-chosen] {
+  font-weight: 650;
+}
+.options .none {
+  cursor: default;
+  color: var(--muted);
+}
+.office {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 11px;
+  background: #edf5ee;
+  color: #24503f;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.office svg,
+.summary > svg {
+  margin-top: 2px;
+  color: #1f7355;
+}
+.questions {
+  display: grid;
+  gap: 0;
+  border-top: 0;
+  padding: 0;
+}
+.questions legend {
+  font-size: 15px;
+  font-weight: 650;
+  padding: 0 0 6px;
+}
+.question {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.ask {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.ask strong {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 620;
+  line-height: 1.4;
+}
+.ask small {
+  display: block;
+  margin-top: 2px;
+}
+.choices {
+  display: flex;
+  gap: 8px;
+}
+.choices :global(.pill) {
+  min-width: 64px;
+}
+.choices :global(.pill[aria-pressed="true"]:hover:not(:disabled)) {
+  color: white;
+  background: var(--green);
+  border-color: var(--green);
+}
+.exit {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 12px;
+  background: #fff;
+  border: 1px solid #eed4b5;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.exit > strong {
+  font-size: 15.5px;
+  line-height: 1.35;
+}
+.exit ul {
+  margin: 0;
+  padding-left: 1.2em;
+  display: grid;
+  gap: 4px;
+}
+.exit p,
+.exit li {
+  color: #4a5f57;
+}
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+.links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 620;
+}
+.links svg {
+  width: 15px;
+  height: 15px;
+}
+.still {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #edf5ee;
+  border: 1px solid #cadfce;
+}
+.summary strong {
+  display: block;
+  font-size: 15px;
+}
+.summary small {
+  display: block;
+  margin-top: 2px;
+  color: #3e5a4f;
+}
+.summary :global(.link) {
+  flex-shrink: 0;
+}
+@media (max-width: 580px) {
+  .route {
+    padding: 15px 14px;
+  }
+  .question {
+    padding: 11px 0;
+  }
+  .choices {
+    width: 100%;
+  }
+  .choices :global(.pill) {
+    flex: 1;
+  }
+  .summary {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .summary > :global(.grow) {
+    flex-basis: calc(100% - 40px);
+  }
+  .summary :global(.link) {
+    margin-left: 29px;
+  }
+}

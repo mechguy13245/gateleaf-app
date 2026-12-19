@@ -153,6 +153,7 @@ function hasWork(t: Trip) {
     t.people.some(
       (p) =>
         p.scopeConfirmed !== undefined ||
+        p.residence !== undefined ||
         p.checked.length ||
         p.name !== "Traveler 1",
     ) ||

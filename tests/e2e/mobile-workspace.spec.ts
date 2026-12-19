@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { confirmNewDelhiRoute } from "./scope";
 
 test.use({ viewport: { width: 375, height: 812 } });
 
@@ -9,7 +10,7 @@ test("the selected empty Schedule offers dates instead of an unrelated passport 
   await page
     .getByRole("button", { name: "Build my checklist", exact: true })
     .click();
-  await page.getByLabel("Everyone on this checklist").check();
+  await confirmNewDelhiRoute(page);
   await expect(page.getByRole("region", { name: "Next step" })).toContainText(
     "previous passport",
   );

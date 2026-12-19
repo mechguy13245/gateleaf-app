@@ -7,6 +7,7 @@ import {
 } from "./filing";
 import { incompleteContact } from "./schedule-review";
 import { unsafeText } from "./packet/layout";
+import { routedElsewhere, scopeStatus } from "./eligibility";
 import {
   bookingContactForReview,
   blocksReview,
@@ -262,12 +263,24 @@ function checklistStep(trip: Trip, person: Person): Step | undefined {
     personId: person.id,
   });
   if (!confirmedFor(trip, person)) {
-    if (person.scopeConfirmed === false) return;
-    return step(
-      "Check which paperwork list applies to " + person.name + ".",
-      "Check filing details",
-      "traveler-scope",
-    );
+    const status = scopeStatus(trip, person);
+    if (status.kind === "residence")
+      return step(
+        "Choose where " +
+          person.name +
+          " lives to find the right visa office and paperwork list.",
+        "Choose state",
+        "traveler-scope",
+      );
+    if (status.kind === "questions")
+      return step(
+        "Answer a few quick questions about " +
+          person.name +
+          "’s visa application.",
+        "Answer for " + person.name,
+        "scope-" + status.next,
+      );
+    return;
   }
   if (person.previousPassport === "unknown")
     return step(
@@ -382,15 +395,32 @@ export function nextStep(trip: Trip, travelerId?: string): Step {
   if (selected) {
     const personal = checklistStep(trip, selected);
     if (personal) return personal;
-    if (!confirmedFor(trip, selected))
+    if (!confirmedFor(trip, selected)) {
+      const status = scopeStatus(trip, selected);
       return {
         section: "Travelers",
         personId: selected.id,
         message:
-          "Check which filing guidance applies to " + selected.name + ".",
+          status.kind === "elsewhere"
+            ? selected.name +
+              " applies through the " +
+              status.office.mission +
+              ". Use its official list."
+            : status.kind === "abroad"
+              ? "Apply at the Japanese embassy or consulate where " +
+                selected.name +
+                " lives."
+              : status.kind === "outside"
+                ? "Gateleaf’s checklist doesn’t fit " +
+                  selected.name +
+                  "’s application. Use the official VFS list."
+                : "Check which filing guidance applies to " +
+                  selected.name +
+                  ".",
         action: "Find official guidance",
-        focus: "traveler-scope",
+        focus: routedElsewhere(status) ? "scope-links" : "traveler-scope",
       };
+    }
   }
   // A checklist can be started before any flight or stay has been booked.
   if (!days.length && !Object.keys(facts).length && !trip.sources.length) {
@@ -583,3 +613,4 @@ export function alignChangedStays(
   }
   return changed ? { ...proposed, days } : undefined;
 }
+

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { confirmNewDelhiRoute } from "./scope";
 
 test("usage counters only send anonymous, bodyless events in an enabled build", async ({
   page,
@@ -19,7 +20,7 @@ test("usage counters only send anonymous, bodyless events in an enabled build", 
   });
   await page.goto("/");
   await page.getByRole("button", { name: "Build my checklist" }).click();
-  await page.getByLabel("Everyone on this checklist").check();
+  await confirmNewDelhiRoute(page);
   if (process.env.NEXT_PUBLIC_GATELEAF_METRICS === "1") {
     await expect
       .poll(() => events.slice().sort())

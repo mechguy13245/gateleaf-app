@@ -18,6 +18,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { type App, Modal, Notice, PanelTitle, download } from "./shared";
+import { FilingRoute } from "./FilingRoute";
 import {
   checklist,
   sources,
@@ -110,31 +111,6 @@ export function InvitationPreview({
         Accept invitation
       </button>
     </>
-  );
-}
-
-function ScopeHelp() {
-  return (
-    <div className="subtle stack small">
-      <strong>Unsure which list to use?</strong>
-      <p>
-        For another region, use the{" "}
-        <a href={sources.consulates} target="_blank" rel="noreferrer">
-          consulate directory
-        </a>
-        . Confirm your filing office based on where you live.
-      </p>
-      <p>
-        For a parent-funded trip, a guarantor or another application type, check
-        with{" "}
-        <a href={sources.embassy} target="_blank" rel="noreferrer">
-          VFS or the embassy
-        </a>{" "}
-        about consent, relationship documents and whose financial evidence to
-        provide.
-      </p>
-      <p>You can still check dates and prepare your Schedule of Stay here.</p>
-    </div>
   );
 }
 
@@ -448,54 +424,12 @@ export function People({ app }: { app: App }) {
                 )}
             </div>
           </div>
-          <details className="subtle">
-            <summary>Student or graduate? Compare the two lists</summary>
-            <div className="stack small">
-              <p>
-                <strong>Standard tourism.</strong> This app uses the{" "}
-                <a href={sources.checklist} target="_blank" rel="noreferrer">
-                  Delhi tourism checklist
-                </a>
-                . If it fits your situation, confirm below and select the
-                student option if applicable.
-              </p>
-              <p>
-                <strong>Indian university students and graduates.</strong> VFS
-                lists a{" "}
-                <a href={sources.guidance} target="_blank" rel="noreferrer">
-                  separate category
-                </a>
-                . Check the{" "}
-                <a
-                  href={sources.universityRequirements}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  university requirements
-                </a>
-                . If you apply through that route, leave the box below unchecked
-                and use its{" "}
-                <a href={sources.students} target="_blank" rel="noreferrer">
-                  official student checklist
-                </a>
-                .
-              </p>
-            </div>
-          </details>
-          <label className="check subtle">
-            <input
-              id="traveler-scope"
-              type="checkbox"
-              disabled={busy}
-              checked={inScope}
-              onChange={(e) => patch({ scopeConfirmed: e.target.checked })}
-            />
-            {trip.people.length === 1
-              ? "Everyone on this checklist"
-              : current.name}{" "}
-            is a self-funded adult with an ordinary Indian passport applying for
-            Japan tourism under New Delhi jurisdiction, without a guarantor.
-          </label>
+          <FilingRoute
+            key={current.id}
+            app={app}
+            person={current}
+            patch={patch}
+          />
           {inScope ? (
             <>
               <label>
@@ -690,9 +624,7 @@ export function People({ app }: { app: App }) {
                 Download {current.name}’s checklist (PDF)
               </button>
             </>
-          ) : (
-            <ScopeHelp />
-          )}
+          ) : null}
           {trip.people.length > 1 && (
             <button
               className="link"
