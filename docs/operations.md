@@ -10,7 +10,7 @@ Set these values in the app project's production environment before deployment:
 - `GATELEAF_DATABASE_SSL_CA`: the trusted database certificate authority, as PEM. TLS certificate validation stays enabled.
 - `GATELEAF_ENCRYPTION_KEY`: a stable, separately backed-up 32-byte base64 key. Changing it without migrating the encrypted records makes existing data unreadable.
 - `GATELEAF_ORIGIN=https://gateleaf-app.vercel.app`, `GATELEAF_GOOGLE_ENABLED=1`, `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` for the exact production callback.
-- `AI_PROVIDER=anthropic`, `ANTHROPIC_MODEL_ID=claude-haiku-4-5-20251001` and the server-only `ANTHROPIC_API_KEY` for the production document reader. Provider selection is explicit; requests never fall back to another processor.
+- `AI_PROVIDER=anthropic`, `ANTHROPIC_MODEL_ID=claude-haiku-4-5-20251001` and the server-only `ANTHROPIC_API_KEY` for the production document reader. Provider selection is explicit; requests never fall back to another processor. Trip plans use the same model unless `ANTHROPIC_PLANNING_MODEL_ID` is set; see [the trip planner](#trip-planner-model-and-streaming).
 
 Apply the versioned migration under `supabase/migrations` using deployment administration access. The runtime role can access only Gateleaf's application tables and read its migration ledger. Transactions protect account changes, revisions, one-use authentication actions and analysis admission across instances. Saved trip contents remain encrypted. Production starts with its own accounts and data; local personal SQLite data is never uploaded automatically.
 
@@ -44,6 +44,20 @@ A healthy probe returns HTTP 200 with a single ready status. An unavailable data
 For a self-hosted SQLite pilot, run a single unprivileged replica on a persistent disk with a stable, separately managed 32-byte base64 key, and set `GATELEAF_ORIGIN` to the exact HTTPS origin. Use a TLS reverse proxy with request limits and timeouts. Monitor the probe externally, disk capacity, restore success, server errors and provider availability. Do not log cookies, headers, query strings, forms, extracted documents, keys or response bodies. Configure no caching on private routes. Keep the supervisor and decoder in a constrained service with OS memory, CPU and process limits. Native codecs need additional OS-level isolation. The short-lived Node child and its JS permission restrictions alone are insufficient to sandbox hostile native code.
 
 No public deployment or external security audit is implied by these checks. Before real paperwork, review the filing guidance, data processors, host security, independent upload isolation, secret rotation, deletion procedures and alert ownership.
+
+## Trip planner model and streaming
+
+Itineraries and their repair use a planning model; the brief step and the document reader keep the reader model (GL-036).
+
+| Provider | Planning model setting | Default |
+| --- | --- | --- |
+| Bedrock | `BEDROCK_PLANNING_MODEL_ID` | `us.anthropic.claude-sonnet-4-6` |
+| Anthropic | `ANTHROPIC_PLANNING_MODEL_ID` | the configured `ANTHROPIC_MODEL_ID` |
+
+- The credential must be allowed to call the planning model. There is no fallback to another model or provider: an unavailable planning model shows the planner's "temporarily unavailable" recovery. Production is unchanged until `ANTHROPIC_PLANNING_MODEL_ID` is set; confirm the production key can call the chosen model (for example `claude-sonnet-4-6`) and repeat a hosted build before relying on it.
+- Each plan request makes one draft call, at most one automatic retry and at most one repair call, inside an 80-second budget. `/api/plan` declares `maxDuration = 90`. Vercel documents a 300-second Hobby limit with Fluid compute, which it enables by default; check the project's Functions setting before lowering it. Active-CPU billing pauses while the function waits for the provider.
+- Clients that send `Accept: application/x-ndjson` receive one JSON event per line: the real stage (`drafting`, `finishing`, `checking`, `repairing`, `retrying`), each completed `day`, then the final `plan` or an `error`. The response uses `Cache-Control: no-transform` so compression and proxies don't hold it back; keep any reverse proxy from buffering it. Bedrock streaming sends Anthropic's fine-grained tool streaming header; without it every day arrives at once at the end. The Anthropic adapter and older clients get the single JSON response.
+- `scripts/planning-live.ts` runs the live pipeline on synthetic ICP briefs and reports success, latency, first streamed day and the issues the check found. It makes billed provider calls; set `BEDROCK_PLANNING_MODEL_ID` to compare models.
 
 ## Save, recovery and deletion
 
