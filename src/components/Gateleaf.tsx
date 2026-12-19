@@ -791,16 +791,20 @@ export default function Gateleaf() {
               />
             </label>
             {dialog === "register" && (
-              <label className="check">
-                <input type="checkbox" name="offerRecovery" />
-                <span>
+              <div className="stack tiny">
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    name="offerRecovery"
+                    aria-describedby="recovery-note"
+                  />
                   Show my one-time recovery code after sign-up
-                  <small className="muted">
-                    You can get it later in Account. Without a code, a forgotten
-                    password means losing your saved trips.
-                  </small>
-                </span>
-              </label>
+                </label>
+                <small className="muted" id="recovery-note">
+                  You can get it later in Account. Without a code, a forgotten
+                  password means losing your saved trips.
+                </small>
+              </div>
             )}
             <button className="primary" disabled={busy}>
               {busy && spin}

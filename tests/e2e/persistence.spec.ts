@@ -101,7 +101,9 @@ test("a slow PDF export waits for the same reviewed draft and preserves its prin
   await page.getByLabel("I reviewed the dates").check();
   const file = page.waitForEvent("download", { timeout: 15000 });
   await btn(page, "Download PDF").click();
-  expect((await file).suggestedFilename()).toBe("Gateleaf-Schedule.pdf");
+  expect((await file).suggestedFilename()).toMatch(
+    /^Gateleaf-Schedule-2028-06-02-2028-06-03-[a-z0-9]+\.pdf$/,
+  );
   const trip = (await (await page.request.get("/api/workspace")).json())
     .trips[0];
   expect(trip.lastPrint).toEqual(trip.days);

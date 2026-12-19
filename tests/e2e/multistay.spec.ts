@@ -70,7 +70,9 @@ test("phone itinerary with an overnight flight, a missing night, two hotel chang
   const file = page.waitForEvent("download");
   await button("Download PDF").click();
   const pdf = await file;
-  expect(pdf.suggestedFilename()).toBe("Gateleaf-Schedule.pdf");
+  expect(pdf.suggestedFilename()).toMatch(
+    /^Gateleaf-Schedule-2027-02-10-2027-02-18-[a-z0-9]+\.pdf$/,
+  );
   expect(
     (await PDFDocument.load(await readFile(await pdf.path()))).getPageCount(),
   ).toBeGreaterThanOrEqual(1);
