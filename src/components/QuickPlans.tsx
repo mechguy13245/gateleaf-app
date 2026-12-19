@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Day } from "@/lib/types";
 import { fmt } from "@/lib/trip";
+import { conflictingPlan, matchByDate } from "@/lib/schedule-review";
 import { Modal, Notice } from "./shared";
 
 export function QuickPlans({
@@ -18,17 +19,20 @@ export function QuickPlans({
     .trimEnd()
     .split(/\r?\n/)
     .map((s) => s.trim());
+  const invalid =
+    lines.length > days.length || lines.some((s) => s.length > 500);
   const preview = days.map((day, i) => {
     const proposed = lines[i] || "";
     const conflict =
       !!day.activity.trim() && day.activity !== proposed && !!proposed;
     const write =
       !!proposed && proposed !== day.activity && (!conflict || replace);
-    return { day, conflict, proposed, write };
+    const mismatch = conflictingPlan({ ...day, activity: proposed });
+    return { day, conflict, proposed, write, mismatch };
   });
   const n = preview.filter((row) => row.write).length;
-  const invalid =
-    lines.length > days.length || lines.some((s) => s.length > 500);
+  const mismatch = preview.some((row) => row.mismatch);
+  const matched = mismatch && !invalid ? matchByDate(lines, days) : undefined;
   return (
     <Modal close={close} title="Paste daily plans" wide>
       <p>
@@ -55,6 +59,29 @@ export function QuickPlans({
           day.
         </Notice>
       )}
+      {mismatch && (
+        <Notice>
+          <strong>Check the dates in your plans.</strong>{" "}
+          {matched ? (
+            <>
+              Some lines are out of order. Review the matched preview before
+              applying.{" "}
+              <button
+                className="link"
+                type="button"
+                onClick={() => {
+                  set(matched.join("\n"));
+                  allow(false);
+                }}
+              >
+                Match written dates
+              </button>
+            </>
+          ) : (
+            "Check the highlighted lines. Spell out months, use one plan per day, and put each line on its schedule date."
+          )}
+        </Notice>
+      )}
       {preview.some((p) => p.conflict) && (
         <label className="check">
           <input
@@ -66,18 +93,30 @@ export function QuickPlans({
         </label>
       )}
       <div className="plans-preview">
-        {preview.map(({ day, write, conflict, proposed }, i) => (
+        {preview.map(({ day, write, conflict, proposed, mismatch }, i) => (
           <div key={i}>
             <b>{fmt(day.date)}</b>
             <span>
-              {write ? proposed : day.activity || "Unfilled"}
+              {mismatch ? (
+                <mark>{proposed}</mark>
+              ) : write ? (
+                proposed
+              ) : (
+                day.activity || "Unfilled"
+              )}
+              {mismatch && (
+                <small>
+                  {" "}
+                  · {mismatch.ambiguous ? "Unclear date" : "Different date"}
+                </small>
+              )}
               {conflict && !write && <small> · Existing plan kept</small>}
             </span>
           </div>
         ))}
       </div>
       <button
-        disabled={!n || invalid}
+        disabled={!n || invalid || mismatch}
         className="primary"
         onClick={() =>
           apply(

@@ -13,11 +13,23 @@ import {
   Plus,
   RotateCcw,
 } from "lucide-react";
-import type { Day } from "@/lib/types";
+import type { Day, Trip } from "@/lib/types";
+import {
+  acceptHotel,
+  confirmOldHotel,
+  conflictingPlan,
+  incompleteContact,
+  oldHotel,
+  scheduleFilename,
+  scheduleRevision,
+} from "@/lib/schedule-review";
+import { stepForFinding } from "@/lib/guidance";
 import { type App, download, Modal, Notice, PanelTitle } from "./shared";
 import {
   bookingContactForReview,
-  daysComplete,
+  blocksReview,
+  conflictedHotel,
+  readyForReview,
   findings,
   pageDiff,
   sources,
@@ -25,7 +37,7 @@ import {
   validDate,
 } from "@/lib/rules";
 import { fmt, makeDays } from "@/lib/trip";
-import { Manual } from "./Documents";
+import { Manual } from "./Manual";
 
 export function useDirty(dirty: boolean) {
   useEffect(() => {
@@ -91,55 +103,79 @@ export default function Schedule({ app }: { app: App }) {
   // Guest changes stay in the tab so Save trip captures the field being
   // edited. Only the fictional example keeps a separate local scratch copy.
   const automatic = !app.demo;
-  const { preview } = useGuide();
+  const { preview, visit } = useGuide();
   useEffect(() => () => preview(null), [preview]);
-  const [localDays, setDays] = useState<Day[]>(trip.days);
-  const [localChecked, check] = useState(trip.reviewed);
+  const [local, setLocal] = useState(trip);
   const [rebuild, confirmRebuild] = useState(false);
-  const [undo, remember] = useState<Day[] | null>(null);
-  const days = automatic ? trip.days : localDays;
-  const checked = automatic ? trip.reviewed : localChecked;
+  const working = automatic
+    ? trip
+    : {
+        ...trip,
+        days: local.days,
+        reviewed: local.reviewed,
+        activityReview: local.activityReview,
+        hotelExceptions: local.hotelExceptions,
+      };
+  const { days, reviewed: checked } = working;
+  const undo =
+    app.scheduleUndo?.tripId === trip.id &&
+    JSON.stringify(app.scheduleUndo.after) === JSON.stringify(days)
+      ? app.scheduleUndo.before
+      : null;
   const [loading, setLoading] = useState("");
+  const [exportError, setExportError] = useState("");
   const dirty =
     JSON.stringify(days) !== JSON.stringify(trip.days) ||
+    JSON.stringify(working.hotelExceptions) !==
+      JSON.stringify(trip.hotelExceptions) ||
+    JSON.stringify(working.activityReview) !==
+      JSON.stringify(trip.activityReview) ||
     checked !== trip.reviewed;
   useDirty(dirty);
-  const checks = findings({ ...trip, days });
-  const issues = checks.filter((f) => f.level === "issue");
+  const checks = findings(working);
+  const issues = checks.filter(blocksReview);
   const exitWarning = checks.find((f) => f.id === "row-departure");
   const places = staysFor(trip);
   const contacts = days.map((d) =>
     bookingContactForReview(d, places, trip.facts.returnDate),
   );
-  const ready =
-    daysComplete(days) &&
-    !issues.length &&
-    !!trip.facts.arrival &&
-    !!trip.facts.returnDate;
+  const ready = readyForReview(working, checks);
   const draft = !(ready && checked);
-  function update(next: Day[], reversible = false) {
-    remember(reversible ? days : null);
-    if (automatic) app.autosave({ ...trip, days: next, reviewed: false });
+  const hotels = days.map((day) => conflictedHotel(working, day, places));
+  const changed =
+    !!trip.lastPrint.length && pageDiff(trip.lastPrint, days).pages.length > 0;
+  function change(next: Trip) {
+    setExportError("");
+    if (automatic) app.autosave(next);
     else {
-      setDays(next);
-      check(false);
-      preview({ ...trip, days: next, reviewed: false });
+      setLocal(next);
+      preview(next);
     }
   }
+  function update(next: Day[], reversible = false) {
+    app.setScheduleUndo(
+      reversible ? { tripId: trip.id, before: days, after: next } : null,
+    );
+    change({
+      ...working,
+      days: next,
+      reviewed: false,
+      hotelExceptions: working.hotelExceptions?.filter((h) =>
+        next.some(
+          (row) => row.date === h.date && row.accommodation === h.actual,
+        ),
+      ),
+    });
+  }
   function review(value: boolean) {
-    remember(null);
-    if (automatic) app.autosave({ ...trip, reviewed: value });
-    else {
-      check(value);
-      preview({ ...trip, days, reviewed: value });
-    }
+    change({ ...working, reviewed: value && ready });
   }
   function edit(index: number, key: keyof Day, value: string) {
     update(days.map((d, i) => (i === index ? { ...d, [key]: value } : d)));
   }
   async function save() {
     const saved = await app.save(
-      { ...trip, days, reviewed: !draft },
+      { ...working, reviewed: !draft },
       undefined,
       "Schedule saved",
     );
@@ -151,6 +187,7 @@ export default function Schedule({ app }: { app: App }) {
   }
   async function exportFile(type: "pdf" | "docx") {
     setLoading(type);
+    setExportError("");
     try {
       const lib = await import("@/lib/export");
       const bytes =
@@ -160,23 +197,24 @@ export default function Schedule({ app }: { app: App }) {
       if (
         !(await app.save(
           {
-            ...trip,
-            days,
+            ...working,
             reviewed: !draft,
             ...(type === "pdf" && !draft ? { lastPrint: days } : {}),
           },
           undefined,
           "Saved and prepared " + type.toUpperCase(),
         ))
-      )
+      ) {
+        setExportError(
+          "The schedule could not be saved. Check your connection and review the latest draft before trying again.",
+        );
         return;
+      }
       preview(null);
-      download(
-        "Gateleaf-Schedule" + (draft ? "-Draft" : "") + "." + type,
-        bytes,
-      );
+      download(scheduleFilename(days, draft, type), bytes);
+      app.setScheduleUndo(null);
     } catch (e) {
-      app.error(
+      setExportError(
         e instanceof Error ? e.message : "Couldn’t download. Try again.",
       );
     } finally {
@@ -185,7 +223,12 @@ export default function Schedule({ app }: { app: App }) {
   }
   const incomplete = days.flatMap((day, i) => {
     const fields = validDate(day.date)
-      ? missing(day, i === days.length - 1)
+      ? missing(
+          day,
+          i === days.length - 1 ||
+            (validDate(trip.facts.returnDate) &&
+              day.date >= trip.facts.returnDate),
+        )
       : ["date"];
     return fields.length ? [{ i, field: fields[0] }] : [];
   });
@@ -222,7 +265,7 @@ export default function Schedule({ app }: { app: App }) {
         )}
         {!!issues.length && (
           <Notice>
-            {issues[0].title}.{" "}
+            {issues[0].title}{" "}
             <button
               className="link"
               onClick={() => {
@@ -232,6 +275,12 @@ export default function Schedule({ app }: { app: App }) {
             >
               Review checks
             </button>
+            {issues.some((issue) => issue.id === "row-dates") &&
+              template.length > 0 && (
+                <button className="link" onClick={() => confirmRebuild(true)}>
+                  Preview updated dates
+                </button>
+              )}
           </Notice>
         )}
         <div className="row split wrap">
@@ -336,6 +385,13 @@ export default function Schedule({ app }: { app: App }) {
                         : undefined;
                   const properties = staysAt(places, d.date);
                   const stay = properties.length === 1 ? properties[0] : null;
+                  const mismatch =
+                    k === "activity" ? conflictingPlan(d) : undefined;
+                  const previous =
+                    k === "activity" ? oldHotel(working, d) : undefined;
+                  const invalidContact =
+                    k === "contact" && incompleteContact(d.contact);
+                  const differentHotel = k === "accommodation" && hotels[i];
                   const source =
                     trip.sources.find((s) =>
                       s.days.some(
@@ -366,6 +422,14 @@ export default function Schedule({ app }: { app: App }) {
                           aria-label={heading + " " + (i + 1)}
                           rows={2}
                           maxLength={500}
+                          aria-invalid={
+                            !!(
+                              mismatch ||
+                              previous ||
+                              invalidContact ||
+                              differentHotel
+                            ) || undefined
+                          }
                           value={d[k]}
                           onChange={(e) => edit(i, k, e.target.value)}
                           placeholder={
@@ -378,6 +442,26 @@ export default function Schedule({ app }: { app: App }) {
                         />
                       )}
                       {source && <small>{source.name}</small>}
+                      {mismatch && (
+                        <small>
+                          Check “{mismatch.label}” against {fmt(d.date)}.
+                        </small>
+                      )}
+                      {previous && (
+                        <small>
+                          This plan mentions the previous hotel, {previous}.
+                          Review it before exporting.
+                        </small>
+                      )}
+                      {invalidContact && (
+                        <small>Check the full phone number or email.</small>
+                      )}
+                      {differentHotel && (
+                        <small>
+                          The booking lists {differentHotel.hotel}. Choose the
+                          right hotel before exporting.
+                        </small>
+                      )}
                     </label>
                   );
                 })}
@@ -448,6 +532,120 @@ export default function Schedule({ app }: { app: App }) {
             separate step in Filing.
           </PanelTitle>
           <Changes before={trip.lastPrint} after={days} />
+          {issues
+            .filter(
+              (f) => f.id !== "row-hotel" && f.id !== "row-activity-hotel",
+            )
+            .map((issue) => {
+              const step = stepForFinding(working, issue);
+              return (
+                <Notice key={issue.id}>
+                  <strong>{issue.title}</strong> {issue.detail}{" "}
+                  <button
+                    className="link"
+                    disabled={app.busy || !!loading}
+                    onClick={async () => {
+                      if (step.section === "Schedule") focusField(step.focus);
+                      else if (!dirty || (await save())) visit(step);
+                    }}
+                  >
+                    {step.section === "Schedule"
+                      ? "Edit affected row"
+                      : "Review the details"}
+                  </button>
+                </Notice>
+              );
+            })}
+          {days.map((day, i) => {
+            const hotel = hotels[i];
+            const previous = oldHotel(working, day);
+            const source =
+              hotel && trip.sources.find((s) => s.id === hotel.origins.hotel);
+            if (!hotel && !previous) return null;
+            return (
+              <div
+                key={i}
+                className="stack small"
+                inert={app.busy || !!loading}
+              >
+                {hotel && (
+                  <Notice>
+                    <strong>
+                      {fmt(day.date)} · Choose the correct accommodation
+                    </strong>
+                    <p>Schedule · {day.accommodation}</p>
+                    <p>
+                      Booking{source ? " (" + source.name + ")" : ""} ·{" "}
+                      {hotel.hotel}
+                    </p>
+                    <p>
+                      Check that the contact also belongs to your chosen stay.
+                    </p>
+                    <div className="row wrap">
+                      <button
+                        className="link"
+                        aria-label={"Use booking hotel for " + fmt(day.date)}
+                        onClick={() => edit(i, "accommodation", hotel.hotel)}
+                      >
+                        Use booking hotel
+                      </button>
+                      <button
+                        className="link"
+                        aria-label={
+                          "Keep my accommodation for " + fmt(day.date)
+                        }
+                        onClick={() => change(acceptHotel(working, day, hotel))}
+                      >
+                        Keep my accommodation
+                      </button>
+                      <button
+                        className="link"
+                        onClick={() =>
+                          focusField("schedule-accommodation-" + i)
+                        }
+                      >
+                        Edit this row
+                      </button>
+                    </div>
+                  </Notice>
+                )}
+                {previous && (
+                  <Notice>
+                    <strong>{fmt(day.date)} · Previous hotel</strong>
+                    <p>Does the plan still include “{previous}”?</p>
+                    <p>{day.activity}</p>
+                    <div className="row wrap">
+                      <button
+                        className="link"
+                        onClick={() => focusField("schedule-activity-" + i)}
+                      >
+                        Edit activity
+                      </button>
+                      <button
+                        className="link"
+                        onClick={() => change(confirmOldHotel(working, day))}
+                      >
+                        I still plan to visit
+                      </button>
+                    </div>
+                  </Notice>
+                )}
+              </div>
+            );
+          })}
+          {checks
+            .filter((f) => f.id === "row-contact" || f.id === "row-departure")
+            .map((f) => (
+              <Notice key={f.id}>
+                {f.detail}{" "}
+                <button
+                  className="link"
+                  onClick={() => focusField(stepForFinding(working, f).focus)}
+                >
+                  Review entry
+                </button>
+              </Notice>
+            ))}
           {ready ? (
             <label className="check">
               <input
@@ -464,6 +662,11 @@ export default function Schedule({ app }: { app: App }) {
               Draft only. Complete the dates and daily plans, add lodging and
               contacts for each night, and resolve conflicts for a reviewed PDF.
             </Notice>
+          )}
+          {exportError && (
+            <div role="alert">
+              <Notice>{exportError}</Notice>
+            </div>
           )}
           <div className="row wrap">
             <button
@@ -487,10 +690,23 @@ export default function Schedule({ app }: { app: App }) {
               <FileDown />
               Editable DOCX
             </button>
-            {!!trip.lastPrint.length && (
+            {!!trip.lastPrint.length && !exportError && (
               <span className="fine row">
                 <Download />
-                Reviewed PDF saved
+                <span>
+                  <b>
+                    {changed
+                      ? "Previous PDF is out of date"
+                      : draft
+                        ? "Last PDF · review needed"
+                        : "Last reviewed PDF"}
+                  </b>
+                  {" · "}
+                  {fmt(trip.lastPrint[0].date)} –{" "}
+                  {fmt(trip.lastPrint.at(-1)?.date)}
+                  {" · "}
+                  {scheduleRevision(trip.lastPrint)}
+                </span>
               </span>
             )}
           </div>

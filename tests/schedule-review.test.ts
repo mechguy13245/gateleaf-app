@@ -9,6 +9,7 @@ import {
   hotelConfirmed,
   acceptHotel,
   reconcileDates,
+  scheduleFilename,
 } from "../src/lib/schedule-review";
 import { staysFor } from "../src/lib/stays";
 import {
@@ -197,4 +198,25 @@ test("editing a stay alerts the traveler to the old hotel mentioned in a plan", 
   assert.equal(readyForReview(edited), false);
   edited.days[1].activity = "Leave bags at Moon Hotel";
   assert.ok(readyForReview(edited));
+});
+
+test("schedule file names distinguish draft, reviewed, and updated copies without including traveler details", () => {
+  const t = make();
+  const original = scheduleFilename(t.days, false, "pdf");
+  assert.match(
+    original,
+    /^Gateleaf-Schedule-2027-04-12-2027-04-16-[a-z0-9]+\.pdf$/,
+  );
+  assert.match(
+    scheduleFilename(t.days, true, "docx"),
+    /^Gateleaf-Schedule-Draft-.*\.docx$/,
+  );
+  assert.equal(
+    original,
+    scheduleFilename(structuredClone(t.days), false, "pdf"),
+  );
+  t.days[0].accommodation = "Apricot Hotel Osaka";
+  assert.notEqual(scheduleFilename(t.days, false, "pdf"), original);
+  t.days[0].date = "../secret";
+  assert.ok(!scheduleFilename(t.days, true, "pdf").includes("secret"));
 });
