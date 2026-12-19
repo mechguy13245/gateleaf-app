@@ -55,6 +55,7 @@ test(
     await field("Password").fill(password);
     await button("Create account").click();
     await expect(page.locator(".account")).toBeVisible();
+    await button("I already have bookings").click();
     await button("Enter manually").click();
     for (const [key, value] of [
       ["Depart India", "2027-01-11"],

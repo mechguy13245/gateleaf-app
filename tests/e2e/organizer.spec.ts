@@ -13,7 +13,10 @@ test("an organizer handles a first passport, a student and another filing office
     return (await download).suggestedFilename();
   };
   await page.goto("/");
-  await page.getByText("Explore an example").click();
+  await page.getByRole("button", { name: "My trips", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Explore example trip", exact: true })
+    .click();
   await button("Travelers").click();
   await page.getByRole("combobox").selectOption("no");
   await expect(checkbox(/^Previous passports/)).toHaveCount(0);

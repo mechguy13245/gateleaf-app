@@ -157,6 +157,13 @@ for (const width of [320, 375, 1280])
       ).toBeVisible();
       await expect(
         page.getByText(outline.questions[0], { exact: true }),
+      ).toBeHidden();
+      await planner(page)
+        .locator("summary")
+        .filter({ hasText: "Details" })
+        .click();
+      await expect(
+        page.getByText(outline.questions[0], { exact: true }),
       ).toBeVisible();
       await expect(
         page.getByText("Day 1 · Tokyo", { exact: true }),
@@ -244,7 +251,7 @@ test("refinement uses the visible outline; downloads and schedules remain provis
   expect(submitted[2].prompt).toContain("Dates unknown");
   await expect(page.getByLabel(/Your answers or changes/)).toHaveValue("");
   await expect(btn(page, "Update my plan")).toBeDisabled();
-  await expect(btn(page, "Rework my plan")).toBeEnabled();
+  await expect(btn(page, "Edit request")).toBeEnabled();
   const downloadPending = page.waitForEvent("download");
   await btn(page, "Download plan").click();
   const download = await downloadPending;
@@ -278,8 +285,12 @@ test("reworking a refined request retains its previously supplied trip context",
   await finishFlexiblePlan(page);
   await page.getByLabel(/Your answers or changes/).fill("Tokyo only, please.");
   await btn(page, "Update my plan").click();
-  await expect(btn(page, "Rework my plan")).toBeEnabled();
-  await expect(requestInput(page)).toHaveValue(/Tokyo only, please\./);
+  await expect(btn(page, "Edit request")).toBeEnabled();
+  await expect(requestInput(page)).toHaveValue(
+    `${prompt}\n\nTokyo only, please.`,
+  );
+  await expect(planner(page)).not.toContainText("My preferences");
+  await btn(page, "Edit request").click();
   await btn(page, "Rework my plan").click();
   await expect(review(page)).toBeVisible();
   await expect(review(page)).toContainText("Flexible");
@@ -298,12 +309,14 @@ test("reworking a refined request retains its previously supplied trip context",
   });
   expect(submitted[3]).toEqual({
     mode: "brief",
-    prompt:
-      "Japan trip changes:\nMy preferences / answers: Tokyo only, please.",
+    prompt: "Japan trip changes:\nTokyo only, please.",
   });
   await btn(page, "Build my Japan plan").click();
   await expect(heading(page, outline.title)).toBeVisible();
-  await expect(btn(page, "Rework my plan")).toBeEnabled();
+  await expect(btn(page, "Edit request")).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
   expect(submitted[4]).toEqual({
     mode: "plan",
     prompt: submitted[2].prompt,
@@ -333,10 +346,6 @@ test("private identifiers added to trip context remain unsent and uncached", asy
   await page.goto("/");
   await beginBrief(page, detailedPrompt);
   await expect(review(page)).toBeVisible();
-  await review(page)
-    .locator("summary")
-    .filter({ hasText: "Make it more personal" })
-    .click();
   await page
     .getByLabel("What are you looking forward to?")
     .fill("Passport number A1234567.");
@@ -355,7 +364,8 @@ test("fictional plan edits work and saves explicitly remain in the example", asy
 }) => {
   await mockPlan(page);
   await page.goto("/");
-  await page.getByText("Explore an example", { exact: true }).click();
+  await btn(page, "My trips").click();
+  await btn(page, "Explore example trip").click();
   await btn(page, "Plan").click();
   await beginBrief(page);
   await finishFlexiblePlan(page);
@@ -430,15 +440,14 @@ test("a detailed prompt goes straight to an editable review without redundant qu
   await expect(review(page)).toContainText("April 2027");
   await expect(review(page)).toContainText("2 days");
   await expect(review(page)).toContainText("Partner");
-  await review(page)
-    .locator("summary")
-    .filter({ hasText: "Make it more personal" })
-    .click();
   await expect(page.getByLabel("Where are you starting from?")).toHaveValue(
     "Pune",
   );
-  await expect(page.getByLabel("How do you like to travel?")).toHaveValue(
-    "Relaxed",
+  await expect(
+    review(page).getByRole("button", { name: "Relaxed", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByLabel("What are you looking forward to?")).toHaveValue(
+    "Food and quiet gardens",
   );
   expect(submitted).toEqual([{ mode: "brief", prompt: detailedPrompt }]);
   await btn(page, "Edit when").click();
@@ -745,14 +754,14 @@ test("a corrected companion choice survives refinement without old prompt text w
   await expect(heading(page, outline.title)).toBeVisible();
   await page.getByLabel(/Your answers or changes/).fill("Tokyo only, please.");
   await btn(page, "Update my plan").click();
-  await expect(btn(page, "Rework my plan")).toBeEnabled();
+  await expect(btn(page, "Edit request")).toBeEnabled();
+  await btn(page, "Edit request").click();
   await btn(page, "Rework my plan").click();
   await expect(review(page)).toContainText("Partner");
   await expect(review(page)).not.toContainText("Solo");
   expect(submitted[3]).toEqual({
     mode: "brief",
-    prompt:
-      "Japan trip changes:\nMy preferences / answers: Tokyo only, please.",
+    prompt: "Japan trip changes:\nTokyo only, please.",
   });
   await btn(page, "Build my Japan plan").click();
   await expect(heading(page, outline.title)).toBeVisible();

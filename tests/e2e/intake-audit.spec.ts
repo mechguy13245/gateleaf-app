@@ -42,6 +42,7 @@ test("the landing links lead to intake guidance and optional signup recovery, th
   await page.goto("/");
   await page.reload();
   const { button, field } = await register(page, true);
+  await button("I already have bookings").click();
   await button("Enter manually").click();
   for (const [name, value] of [
     ["Depart India", "2028-06-01"],

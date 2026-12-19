@@ -70,11 +70,11 @@ for (const unavailable of [false, true]) {
     await dialog.getByRole("button", { name: "Continue to workspace" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(
-      page.getByRole("button", { name: "Enter manually", exact: true }),
+      page.getByRole("button", { name: "Plan my trip", exact: true }),
     ).toBeVisible();
     await page.reload();
     await expect(
-      page.getByRole("button", { name: "Enter manually", exact: true }),
+      page.getByRole("button", { name: "Plan my trip", exact: true }),
     ).toBeVisible();
     await expect(dialog).toHaveCount(0);
   });

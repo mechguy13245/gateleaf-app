@@ -18,7 +18,8 @@ test("usage counters only send anonymous, bodyless events in an enabled build", 
       invalid.push("Unexpected payload or status " + response.status());
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Build my checklist" }).click();
+  await page.getByRole("button", { name: "I already have bookings" }).click();
+  await page.getByRole("button", { name: "Travelers", exact: true }).click();
   await page.getByLabel("Everyone on this checklist").check();
   if (process.env.NEXT_PUBLIC_GATELEAF_METRICS === "1") {
     await expect

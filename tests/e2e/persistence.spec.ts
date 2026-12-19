@@ -18,6 +18,7 @@ async function create(page: Page) {
 }
 async function schedule(page: Page) {
   await create(page);
+  await btn(page, "I already have bookings").click();
   await btn(page, "Enter manually").click();
   for (const [key, value] of [
     ["Depart India", "2028-06-01"],

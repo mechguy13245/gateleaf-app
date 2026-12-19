@@ -14,6 +14,7 @@ test("one tap fixes a second stay, advances to the missing activity, and preview
   await page.setViewportSize({ width: 360, height: 815 });
   const { button, field, next } = controls(page);
   await page.goto("/");
+  await button("I already have bookings").click();
   await button("Enter manually").click();
   await field("Arrive in Japan").fill("2028-02-28");
   await field("Depart Japan").fill("2028-03-02");
@@ -52,7 +53,10 @@ test("guided draft correction leaves the original filed copy intact and supports
 }) => {
   const { button, field, next } = controls(page);
   await page.goto("/");
-  await page.getByText("Explore an example").click();
+  await page.getByRole("button", { name: "My trips", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Explore example trip", exact: true })
+    .click();
   await expect(next).toContainText("14 Jan 2027");
   await button("Preview fix").click();
   await page.getByLabel("Activity on 14 Jan 2027").fill("Visit the museum");
@@ -75,7 +79,8 @@ test("print lists are scoped to the selected traveler and changing answers chang
 }) => {
   const { button } = controls(page);
   await page.goto("/");
-  await button("Build my checklist").click();
+  await button("I already have bookings").click();
+  await button("Travelers").click();
   await expect(page.getByText(/See what to print for/)).toHaveCount(0);
   await page.getByText("Student or graduate? Compare the two lists").click();
   await expect(
@@ -111,6 +116,7 @@ test("a guest can save directly from the current schedule field without losing t
   const password = crypto.randomUUID();
   const username = "draft_" + crypto.randomUUID().slice(0, 12);
   await page.goto("/");
+  await button("I already have bookings").click();
   await button("Enter manually").click();
   await field("Arrive in Japan").fill("2028-03-01");
   await field("Depart Japan").fill("2028-03-03");

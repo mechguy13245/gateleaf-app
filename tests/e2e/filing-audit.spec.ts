@@ -11,7 +11,10 @@ test("the selected traveler, both request deadlines and completed replies surviv
   const response = follow.getByLabel("Your response");
   const modal = page.getByRole("dialog");
   await page.goto("/");
-  await page.getByText("Explore an example").click();
+  await page.getByRole("button", { name: "My trips", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Explore example trip", exact: true })
+    .click();
   await button("Travelers").click();
   await button("Dev").click();
   await button("Filing").click();

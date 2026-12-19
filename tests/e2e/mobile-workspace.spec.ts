@@ -7,8 +7,9 @@ test("the selected empty Schedule offers dates instead of an unrelated passport 
 }) => {
   await page.goto("/");
   await page
-    .getByRole("button", { name: "Build my checklist", exact: true })
+    .getByRole("button", { name: "I already have bookings", exact: true })
     .click();
+  await page.getByRole("button", { name: "Travelers", exact: true }).click();
   await page.getByLabel("Everyone on this checklist").check();
   await expect(page.getByRole("region", { name: "Next step" })).toContainText(
     "previous passport",
@@ -32,7 +33,10 @@ test("mobile day navigation reaches missing work and PDF status uses readable da
   page,
 }) => {
   await page.goto("/");
-  await page.getByText("Explore an example", { exact: true }).click();
+  await page.getByRole("button", { name: "My trips", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Explore example trip", exact: true })
+    .click();
   await page.getByRole("button", { name: "Schedule", exact: true }).click();
   await page.evaluate(() => window.scrollTo(0, 0));
   const first = page.getByLabel("Date 1", { exact: true });
@@ -67,6 +71,9 @@ test("a long mobile dialog keeps Close and its primary action available with nat
   page,
 }) => {
   await page.goto("/");
+  await page
+    .getByRole("button", { name: "I already have bookings", exact: true })
+    .click();
   const open = page.getByRole("button", {
     name: "Enter manually",
     exact: true,
