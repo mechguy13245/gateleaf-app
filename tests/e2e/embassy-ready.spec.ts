@@ -72,8 +72,10 @@ test("embassy-ready previews AI lines and stay fills, applies only accepted chan
   await expect(
     page.getByText("5 of 5 days planned · 4 of 4 nights have a hotel"),
   ).toBeVisible();
-  await expect(page.getByText(/4 days read like notes/)).toBeVisible();
-  await button("Make it embassy-ready").click();
+  await expect(page.locator("#export")).toContainText(
+    /4 days read like notes · 1 night can take its hotel from your stays/,
+  );
+  await page.locator("#schedule-embassy-link").click();
   const dialog = page.getByRole("dialog", { name: "Make it embassy-ready" });
   await expect(dialog).toContainText("3 activities rewritten");
   await expect(dialog).toContainText("Amazon Bedrock");
@@ -131,7 +133,7 @@ test("when the rewrite is unavailable, a basic clean-up is offered and hotels st
     });
   });
   const { button, field } = await start(page);
-  await button("Make it embassy-ready").click();
+  await page.locator("#schedule-embassy").click();
   const dialog = page.getByRole("dialog", { name: "Make it embassy-ready" });
   await expect(dialog).toContainText("The itinerary rewrite is busy");
   await expect(dialog).toContainText(
@@ -169,7 +171,7 @@ test("sensitive activity text is never sent", async ({ page }) => {
   });
   const { button, field } = await start(page);
   await field("Activity 3").fill("Train to Kyoto. Booking reference: QX7Y2Z9");
-  await button("Make it embassy-ready").click();
+  await page.locator("#schedule-embassy").click();
   const dialog = page.getByRole("dialog", { name: "Make it embassy-ready" });
   await expect(dialog).toContainText("Nothing was sent to AI");
   await expect(dialog).toContainText("14 Apr 2027");

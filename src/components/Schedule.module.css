@@ -1,4 +1,11 @@
-/* "Make it embassy-ready" callout above the daily rows. */
+/* "Japan visa itinerary (Schedule of Stay)" */
+.title span {
+  font-size: 0.62em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* "Make it embassy-ready" callout in Review & export. */
 .ready {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -140,6 +147,17 @@
   text-decoration: line-through;
   font-weight: 430;
 }
+/* Cover the dialog's bottom padding so rows don't show beneath the bar. */
+.actions.actions {
+  bottom: -28px;
+  padding-bottom: 22px;
+}
+.progress span {
+  white-space: nowrap;
+}
+.progress i {
+  font-style: normal;
+}
 .open {
   padding: 13px 16px;
   border-radius: 11px;
@@ -155,6 +173,13 @@
 }
 
 @media (max-width: 580px) {
+  /* Two clean lines instead of a stray "hotel" on a phone. */
+  .progress span {
+    display: block;
+  }
+  .progress i {
+    display: none;
+  }
   .ready {
     grid-template-columns: 1fr;
     padding: 14px;

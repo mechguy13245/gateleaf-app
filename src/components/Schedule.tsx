@@ -41,7 +41,6 @@ import {
 import { fmt, makeDays } from "@/lib/trip";
 import { itineraryProgress, progressLabel, stayFills } from "@/lib/itinerary";
 import { activityLimit, definite, tidy } from "@/lib/itinerary-text";
-import { itineraryTitle } from "@/lib/packet/layout";
 import { Manual } from "./Manual";
 
 export function useDirty(dirty: boolean) {
@@ -282,13 +281,29 @@ export default function Schedule({ app }: { app: App }) {
   return (
     <div className="stack">
       <section className="card pad stack" inert={app.busy || !!loading}>
-        <PanelTitle title={itineraryTitle} />
+        {/* The VFS name first; MOFA's "Schedule of Stay" stays recognisable. */}
+        <div className="panel-heading">
+          <h2 className={styles.title}>
+            Japan visa itinerary <span>(Schedule&nbsp;of&nbsp;Stay)</span>
+          </h2>
+        </div>
         <div className="row split wrap schedule-tools">
           <div className="row wrap">
             {days.length > 1 && (
               <button className="link" onClick={() => setBulk(true)}>
                 <ClipboardPaste />
                 Paste daily plans
+              </button>
+            )}
+            {days.length > 0 && (
+              <button
+                className="link"
+                id="schedule-embassy-link"
+                disabled={app.busy || !!loading}
+                onClick={() => setEmbassy({ trip: working, days })}
+              >
+                <Stamp />
+                Make it embassy-ready
               </button>
             )}
             {template.length > 0 && (
@@ -335,29 +350,18 @@ export default function Schedule({ app }: { app: App }) {
           </button>
         </div>
         {!!days.length && (
-          <div className={styles.ready}>
-            <h3>Make it embassy-ready</h3>
-            <p>
-              {hint ? <span className={styles.hint}>{hint}. </span> : null}
-              Rewrites each day as one or two definite lines with {provider},
-              and fills hotels and contacts from your confirmed stays, never
-              from AI. You review every change first.
-            </p>
-            <button
-              className={(hint ? "primary " : "border-btn ") + styles.action}
-              id="schedule-embassy"
-              disabled={app.busy || !!loading}
-              onClick={() => setEmbassy({ trip: working, days })}
-            >
-              <Stamp />
-              Make it embassy-ready
-            </button>
-          </div>
-        )}
-        {!!days.length && (
           <div className="daytable">
             <div className="row split wrap schedule-progress">
-              <b>{progressLabel(progress)}</b>
+              <b className={styles.progress}>
+                {progressLabel(progress)
+                  .split(" · ")
+                  .map((part, i) => (
+                    <span key={i}>
+                      {i ? <i aria-hidden> · </i> : null}
+                      {part}
+                    </span>
+                  ))}
+              </b>
               <button
                 className="border-btn"
                 onClick={save}
@@ -602,6 +606,24 @@ export default function Schedule({ app }: { app: App }) {
             Downloads include the schedule only. Recording a submission is a
             separate step in Filing.
           </PanelTitle>
+          <div className={styles.ready}>
+            <h3>Make it embassy-ready</h3>
+            <p>
+              {hint ? <span className={styles.hint}>{hint}. </span> : null}
+              Rewrites each day as one or two definite lines with {provider},
+              and fills hotels and contacts from your confirmed stays, never
+              from AI. You review every change first.
+            </p>
+            <button
+              className={(hint ? "primary " : "border-btn ") + styles.action}
+              id="schedule-embassy"
+              disabled={app.busy || !!loading}
+              onClick={() => setEmbassy({ trip: working, days })}
+            >
+              <Stamp />
+              Make it embassy-ready
+            </button>
+          </div>
           <Changes before={trip.lastPrint} after={days} />
           {issues
             .filter(

@@ -375,7 +375,7 @@ export function EmbassyReady({
         Your itinerary stays a draft until you review every day and tick the
         review box before downloading.
       </p>
-      <div className="modal-actions">
+      <div className={"modal-actions " + styles.actions}>
         <button
           className="primary"
           disabled={working || !accepted.size}
