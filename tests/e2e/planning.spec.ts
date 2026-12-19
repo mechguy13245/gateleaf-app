@@ -242,7 +242,9 @@ test("refinement uses the visible outline; downloads and schedules remain provis
   expect(submitted[2].previousPlan).toEqual(outline);
   expect(submitted[2].context).toEqual(flexibleContext);
   expect(submitted[2].prompt).toContain("Dates unknown");
-  await expect(btn(page, "Update my plan")).toBeEnabled();
+  await expect(page.getByLabel(/Your answers or changes/)).toHaveValue("");
+  await expect(btn(page, "Update my plan")).toBeDisabled();
+  await expect(btn(page, "Rework my plan")).toBeEnabled();
   const downloadPending = page.waitForEvent("download");
   await btn(page, "Download plan").click();
   const download = await downloadPending;
@@ -393,7 +395,9 @@ test("flexible and unsure are explicit answers, not silent itinerary defaults", 
   await btn(page, "Not sure yet").click();
   await btn(page, "Continue").click();
   await expect(
-    review(page).getByText("Not sure yet", { exact: true }),
+    review(page)
+      .getByRole("definition")
+      .getByText("Not sure yet", { exact: true }),
   ).toHaveCount(2);
   await expect(heading(page, outline.title)).toHaveCount(0);
   expect(submitted).toHaveLength(1);
