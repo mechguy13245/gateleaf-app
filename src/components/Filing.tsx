@@ -396,8 +396,10 @@ export function Filing({ app }: { app: App }) {
   const [edit, setEdit] = useState(false);
   const [manual, setManual] = useState(false);
   const guide = useGuide();
-  const [chosen, choose] = useState(
-    () => pendingFiling(trip) ?? defaultFiling(trip),
+  const [chosen, choose] = useState(() =>
+    trip.editing === "filing-response"
+      ? defaultFiling(trip)
+      : (pendingFiling(trip) ?? defaultFiling(trip)),
   );
   const selected = guide.target?.filingId ?? chosen;
   function select(id: string) {

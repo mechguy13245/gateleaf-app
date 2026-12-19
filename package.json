@@ -16,7 +16,7 @@
     "verify:ingestion": "tsx scripts/verify-ingestion.ts",
     "test:e2e": "playwright test",
     "test:live": "GATELEAF_LIVE_AI=1 playwright test live.spec.ts",
-    "check": "npm run lint && npm run typecheck && npm test && npm run eval && npm run build && npm run test:e2e",
+    "check": "npm run lint && npm run typecheck && npm test && npm run eval && npm run eval:extended && npm run build && npm run test:e2e && npm run eval:journeys",
     "samples": "tsx scripts/examples.ts",
     "eval": "tsx evals/run.ts",
     "eval:live": "tsx evals/run.ts --live",

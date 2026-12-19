@@ -1,15 +1,33 @@
 import { sections, type Section } from "./shared";
-import type { Trip } from "@/lib/types";
+import { draftField as fieldPattern, type Trip } from "@/lib/types";
 
 // Only navigation coordinates live in the tab, never document text or traveler data.
 const key = "gateleaf.position";
-const fieldPattern =
-  /^(?:schedule-(?:date|activity|contact|accommodation)-[0-9]{1,2}|filing-response)$/;
+export function editor(trip: Trip): Section | undefined {
+  if (trip.editing === "filing-response") return "Filing";
+  if (trip.editing?.startsWith("schedule-")) return "Schedule";
+}
+export function focusEditor(id?: string) {
+  if (!id || !fieldPattern.test(id)) return;
+  // Filing waits for the local comparison of the saved response with its source.
+  let frames = 60;
+  function focus() {
+    if (document.activeElement !== document.body) return;
+    const field = document.getElementById(id!);
+    if (field && !field.matches(":disabled")) field.focus();
+    else if (--frames > 0) requestAnimationFrame(focus);
+  }
+  requestAnimationFrame(focus);
+}
 export function position(trips: Trip[]) {
   try {
     const state = JSON.parse(sessionStorage.getItem(key) ?? "null");
     const trip = trips.find((t) => t.id === state?.trip);
-    if (trip && sections.includes(state.section))
+    if (
+      trip &&
+      trip.version === state.version &&
+      sections.includes(state.section)
+    )
       return {
         trip,
         section: state.section as Section,
@@ -26,6 +44,7 @@ export function remember(trip: Trip, section: Section, field = "") {
         key,
         JSON.stringify({
           trip: trip.id,
+          version: trip.version,
           section,
           field: fieldPattern.test(field) ? field : "",
         }),

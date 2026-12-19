@@ -49,6 +49,13 @@ test("an interrupted save keeps the latest edit and resumes the field after reco
   await page.reload();
   await expect(activity).toHaveValue("Depart Japan from Osaka");
   await expect(activity).toBeFocused();
+  const fresh = await page.context().newPage();
+  await fresh.goto("/");
+  await expect(field(fresh, "Activity 2")).toHaveValue(
+    "Depart Japan from Osaka",
+  );
+  await expect(field(fresh, "Activity 2")).toBeFocused();
+  await fresh.close();
   expect(
     await page.evaluate(() => JSON.stringify(sessionStorage)),
   ).not.toContain("Osaka");

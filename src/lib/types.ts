@@ -93,7 +93,12 @@ export const filingSchema = z.object({
   note: line,
 });
 export type Filing = z.infer<typeof filingSchema>;
+export const draftField =
+  /^(?:schedule-(?:date|activity|contact|accommodation)-[0-9]{1,2}|filing-response)$/;
 export const tripSchema = z.object({
+  // Only an unfinished editor is resumed across sessions. Other visits start
+  // at the highest-priority next action.
+  editing: z.string().regex(draftField).optional(),
   id,
   title: line,
   version: z.number().int().nonnegative(),

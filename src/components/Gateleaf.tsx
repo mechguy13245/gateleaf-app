@@ -33,7 +33,13 @@ import {
   tripDates,
   Notice,
 } from "./shared";
-import type { Trip, Action, Reply, Workspace } from "@/lib/types";
+import {
+  draftField,
+  type Trip,
+  type Action,
+  type Reply,
+  type Workspace,
+} from "@/lib/types";
 import { newTrip, sample, reopenTasks } from "@/lib/trip";
 import { findings } from "@/lib/rules";
 import Documents from "./Documents";
@@ -41,7 +47,13 @@ import { useMetrics, metricsEnabled } from "./useMetrics";
 import { Recovery } from "./Recovery";
 import { Retention, expiresOn, exportTrip } from "./Retention";
 import { DraftWriter, type SaveStatus } from "@/lib/drafts";
-import { position, remember, forgetPosition } from "./resume";
+import {
+  position,
+  remember,
+  forgetPosition,
+  editor,
+  focusEditor,
+} from "./resume";
 import Guidance from "./Guidance";
 import { nextStep } from "@/lib/guidance";
 import Checks from "./Checks";
@@ -152,6 +164,8 @@ export default function Gateleaf() {
   }
   function autosave(t: Trip) {
     if (demo || t.id !== selected?.id) return;
+    const field = document.activeElement?.id;
+    t = { ...t, editing: field && draftField.test(field) ? field : undefined };
     if (!active) {
       select(reopenTasks(selected, t));
       return;
@@ -192,7 +206,8 @@ export default function Gateleaf() {
     setDemo(fiction);
     setEntered(false);
     open(null);
-    go(tab ?? (t.version ? nextStep(t).section : "Documents"));
+    go(tab ?? editor(t) ?? (t.version ? nextStep(t).section : "Documents"));
+    if (!tab) focusEditor(t.editing);
     setInfo("");
   }
   useEffect(() => {
@@ -228,15 +243,10 @@ export default function Gateleaf() {
         select(initial);
         setSection(
           resume?.section ??
+            editor(initial) ??
             (initial.version ? nextStep(initial).section : "Documents"),
         );
-        if (resume?.field && !location.hash)
-          requestAnimationFrame(() =>
-            requestAnimationFrame(() => {
-              if (document.activeElement === document.body)
-                document.getElementById(resume.field)?.focus();
-            }),
-          );
+        if (!location.hash) focusEditor(resume?.field ?? initial.editing);
         const code = new URLSearchParams(location.hash.slice(1)).get("join");
         if (code) {
           setInvite(code);
@@ -343,7 +353,7 @@ export default function Gateleaf() {
       }
       t = { ...t, version: current.version };
     }
-    t = reopenTasks(current, t);
+    t = reopenTasks(current, { ...t, editing: undefined });
     let next = t;
     if (active && !demo) {
       if (lock.current) return false;
