@@ -21,16 +21,15 @@ for (const width of [1280, 390, 320]) {
     await pricing.click();
     const dialog = page.getByRole("dialog", { name: "Gateleaf pricing" });
     await expect(dialog).toBeVisible();
-    for (const [name, price] of [
-      ["Starter", "$99"],
-      ["Business", "$499"],
-      ["Enterprise", "$999"],
-    ]) {
-      const card = dialog
-        .getByRole("article")
-        .filter({ has: page.getByRole("heading", { name, exact: true }) });
-      await expect(card.getByText(price, { exact: true })).toBeVisible();
-    }
+    await expect(
+      dialog.getByRole("heading", { name: "Free during the pilot" }),
+    ).toBeVisible();
+    const planned = dialog.getByRole("article", { name: "Planned price" });
+    await expect(planned.getByText("₹799", { exact: true })).toBeVisible();
+    await expect(planned).toContainText("per trip · up to 4 travellers");
+    await expect(dialog).toContainText("Not charged today");
+    await expect(dialog).not.toContainText("$");
+    await expect(dialog).not.toContainText("/ month");
     await expect(
       dialog.getByText("Checkout is not available yet."),
     ).toBeVisible();

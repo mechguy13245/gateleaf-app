@@ -13,6 +13,7 @@ Read these documents before adopting or changing product behavior. This index se
 
 | Document | Purpose and limits |
 | --- | --- |
+| [ICP user test, 19 December](audits/2026-12-19-icp-user-test.md) | Findings from testing the served release as the ideal customer: a first-time North Indian couple filing at VFS New Delhi, on desktop and iPhone. Fixes are recorded from GL-031 onward. A finding stays open until its scenario is repeated on the served revision. |
 | [Context-first planning acceptance](context-first-planning-2026-12-19.md) | Completed local acceptance of the context, loader and personalization changes, with exact runtime/build identity, configured-provider walkthroughs and the verified localhost 3026 refresh. Records 79 unique browser cases passing across full/focused runs and the remaining hosted and output-verification limits. |
 | [13-issue acceptance report](ux-fixes-2026-12-19.md) | Coordinator-owned tested build, repeated user goals, final local results and remaining hosted verification. Check its current status before claiming acceptance or release. |
 | [Earlier 29-issue follow-up](traveler-audit.md) | Regression expectations for the first audit. Its “arrive without bookings” row checked guidance, not open-ended planning. It is not evidence that all first-use goals work. |

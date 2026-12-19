@@ -1,47 +1,57 @@
 import { Check } from "lucide-react";
-import { pilotFeatures, plans } from "@/lib/pricing";
+import {
+  formatInr,
+  pilotFeatures,
+  plannedTripPrice,
+  visaFeeContext,
+} from "@/lib/pricing";
 import { Modal } from "./shared";
+import styles from "./Pricing.module.css";
 
 export default function Pricing({ close }: { close: () => void }) {
   return (
-    <Modal title="Gateleaf pricing" close={close} wide>
-      <p className="muted">Planned monthly subscriptions · Prices in USD</p>
-      <div className="pricing-grid">
-        {plans.map((plan) => (
-          <article className="pricing-card" key={plan.name}>
-            <h3>{plan.name}</h3>
-            <p className="pricing-price">
-              <strong>${plan.monthlyPrice}</strong>
-              <span>/ month</span>
-            </p>
-            <p className="muted">Planned subscription</p>
-          </article>
-        ))}
+    <Modal title="Gateleaf pricing" close={close}>
+      <div className={styles.body}>
+        <div className={styles.hero}>
+          <span className={styles.kicker}>Pilot</span>
+          <h3>Free during the pilot</h3>
+          <p>
+            Plan your trip and prepare your visa papers at no cost while
+            Gateleaf is in its pilot.
+          </p>
+        </div>
+        <article className={styles.plan} aria-label="Planned price">
+          <span className={styles.planLabel}>After the pilot (planned)</span>
+          <p className={styles.price}>
+            <strong>{formatInr(plannedTripPrice.amountInr)}</strong>
+            <span>
+              per trip · up to {plannedTripPrice.travellers} travellers
+            </span>
+          </p>
+          <p className={styles.planNote}>
+            One payment per trip, not a subscription. Not charged today; we’ll
+            tell you before it starts.
+          </p>
+        </article>
+        <p className={styles.fees}>{visaFeeContext}</p>
+        <div className={styles.included}>
+          <h4>Included in the pilot</h4>
+          <ul>
+            {pilotFeatures.map((feature) => (
+              <li key={feature}>
+                <Check aria-hidden size={16} /> {feature}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className={styles.availability}>
+          <strong>Checkout is not available yet.</strong>
+          <p>You won’t be asked to pay during the pilot.</p>
+        </div>
+        <button className="primary" onClick={close}>
+          Continue to workspace
+        </button>
       </div>
-      <div className="pricing-availability">
-        <strong>Checkout is not available yet.</strong>
-        <p>
-          Paid plans cannot be activated. Current pilot access continues without
-          choosing a plan; plan inclusions will be confirmed before checkout
-          opens.
-        </p>
-      </div>
-      <div className="pricing-pilot">
-        <h3>Explore the current pilot</h3>
-        <ul>
-          {pilotFeatures.map((feature) => (
-            <li key={feature}>
-              <Check aria-hidden /> {feature}
-            </li>
-          ))}
-        </ul>
-        <p className="muted">
-          Start with a guest checklist. Sign in for AI review and saved trips.
-        </p>
-      </div>
-      <button className="primary" onClick={close}>
-        Continue to workspace
-      </button>
     </Modal>
   );
 }

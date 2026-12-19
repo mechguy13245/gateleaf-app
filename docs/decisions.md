@@ -163,6 +163,7 @@ When changing a decision, add a dated entry or amendment, identify its source an
 - **User consequence:** displayed prices must not imply that a working purchase or a paid planning capability already exists.
 - **Acceptance:** keep planned pricing and payment unavailability visible. New pricing entitlements or billing launch requires its own adopted decision and verification.
 - **Supersession:** none.
+- **Later amendment:** GL-054 replaces the planned USD tiers with free pilot access and a planned ₹799 per-trip price.
 
 ## 19 December 2026 implementation amendments
 
@@ -308,3 +309,25 @@ The following adopted changes respond to the user's later report that a general 
 Source: the user's instruction to fix every finding in the ICP user test run on the localhost 3026/3003 release, recorded in [the ICP user-test audit](audits/2026-12-19-icp-user-test.md). The test was run as a first-time North Indian couple planning an April trip and filing at VFS New Delhi, on desktop and iPhone, with synthetic data. Entries GL-031 onward are implementation decisions taken under that instruction. Each entry names what it supersedes. Acceptance is closed only by repeating the original scenario on the served revision, per the [UX acceptance gate](product-contract.md#ux-acceptance-gate).
 
 Reserved entry numbers for the parallel work streams: GL-031–GL-033 document upload and pasted bookings; GL-034–GL-037 planner engine and loader; GL-038–GL-040 planner screens; GL-041–GL-044 shared trips, retention and sign-in; GL-045–GL-047 app shell, wording and filing-office routing; GL-048–GL-050 visa itinerary and checklist exports; GL-051–GL-053 plan PDF and sharing; GL-054–GL-056 pricing and landing page; GL-057 onward coordinator acceptance.
+
+## GL-054 — Free pilot and a planned rupee price per trip
+
+- **Date/source:** 19 December 2026; ICP user-test finding 2 ("Pricing shows $99, $499 and $999 a month, in US dollars") and the user's instruction to fix every finding. Implementation: [pricing UI](../src/components/Pricing.tsx), [price constant](../src/lib/pricing.ts), [browser checks](../tests/e2e/pricing.spec.ts).
+- **Status:** accepted. **Implementation:** implemented in the app; checkout remains **not implemented**. The landing page carries the same figures under GL-055.
+- **Decision and rationale:**
+  - Replace the planned USD monthly subscriptions (Starter $99, Business $499, Enterprise $999) with "Free during the pilot" and one planned price: ₹799 per trip for up to four travellers. It is one payment per trip, not a subscription.
+  - The ICP plans one holiday at a time, thinks in rupees, and compares Gateleaf with visa agents. Atlys charges ₹2,990 per person on top of about ₹1,300 per person in visa and VFS charges. Monthly business-software tiers in dollars read as the wrong product.
+  - The amount follows the test report's recommendation, sitting below the agent alternative for a couple. It is a single constant that the user can change.
+- **User consequence:**
+  - Nobody is charged or asked to choose a plan.
+  - The dialog shows the planned price and says it is not charged today. It adds that visa fees are paid separately at VFS, about ₹1,300 per person, and that checkout is unavailable.
+- **Acceptance/evidence:**
+  - `tests/e2e/pricing.spec.ts` checks:
+    - the pilot heading;
+    - the ₹799 planned-price card;
+    - that no "$" or "/ month" appears;
+    - no horizontal overflow at 1280, 390 and 320 px;
+    - preserved guest input;
+    - deep-link behaviour with the workspace available and unavailable.
+  - Result: 5 passed on the coordinator checkout. Desktop and iPhone screenshots were reviewed.
+- **Supersession:** supersedes GL-016's planned USD tiers. Keeps GL-016's rule that a planned price must not imply a working purchase. A real checkout, entitlements or a price change needs its own decision.
