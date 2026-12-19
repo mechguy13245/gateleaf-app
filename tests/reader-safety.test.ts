@@ -184,3 +184,30 @@ test("reference labels consume the full identifier and leave instructions alone"
     0,
   );
 });
+
+test("guest counts on vouchers are allowed without exposing named guests or phone numbers", async () => {
+  for (const line of [
+    "Guests: 2 adults",
+    "Guests: 1",
+    "Passengers: 1 adult + 2 children",
+    "Travelers: 3 people",
+  ]) {
+    const note = "Hotel: Test Kyoto\n" + line;
+    assert.deepEqual(checkPrivacy(note), {
+      count: 0,
+      masked: note,
+      removeRecord: false,
+    });
+    assert.equal((await prepareDocument({ text: note })).text, note);
+  }
+  for (const line of [
+    "Guests: 2 adults, Test Person",
+    "Guest name: 22",
+    "Guests: 0300123456",
+    "Guests: 1 adult / Avery",
+    "Guest phone: 123456",
+  ]) {
+    assert.equal(checkPrivacy(line).masked, "[hidden]");
+    await assert.rejects(prepareDocument({ text: line }), /redacted/);
+  }
+});

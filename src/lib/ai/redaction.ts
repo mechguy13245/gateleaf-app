@@ -13,6 +13,11 @@ const reference =
 const personal =
   /\b(?:(?:passengers?|travell?ers?|guests?|applicants?)(?:[ \t]+(?:names?|email|(?:contact|phone)(?:[ \t]+(?:number|no\.?))?))?|date of birth|dob)[ \t]*:[ \t]*(?!\[hidden\])[^|;\r\n]+/gi;
 
+// Occupancy is a common voucher field. Exempt only an entire count-only
+// value, so a name or phone after a number still requires masking.
+const occupancy =
+  /^(?:guests?|passengers?|travell?ers?|applicants?)\s*:\s*\d{1,2}(?:\s+(?:adults?|guests?|people|persons?|pax)(?:\s*(?:,|\+|and)\s*\d{1,2}\s+(?:child(?:ren)?|infants?))?)?\s*$/i;
+
 export function checkPrivacy(text: string) {
   if (record.test(text)) return { removeRecord: true, count: 0, masked: text };
   let count = 0;
@@ -23,6 +28,6 @@ export function checkPrivacy(text: string) {
   const masked = text
     .replace(reference, hide)
     .replace(identifier, hide)
-    .replace(personal, hide);
+    .replace(personal, (value) => (occupancy.test(value) ? value : hide()));
   return { removeRecord: false, count, masked };
 }

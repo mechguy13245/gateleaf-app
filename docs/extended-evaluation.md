@@ -65,3 +65,5 @@ After calibrating the fixtures against adversarial readings, the first complete 
 The 100-journey suite exposed a separate issue where a previously completed response still looked complete after editing a schedule. On the rebuilt app all 100 journeys passed. The first 25-document Bedrock run found a dropped draft departure beside a conflicting ticket date. The reader now recovers unique border crossings from explicit, fully dated table rows and keeps the ticket dates separate.
 
 Two subsequent 25-document Bedrock runs passed 25 of 25 and all 180 assertions on each pass. The original 88-case regression also passed, including all 32 live reads. The other 275 new verifier cases have deterministic offline coverage only.
+
+The separate eight-document Bedrock reserve caught a privacy false positive. A guest count on a voucher had been treated as a personal name. After restricting the exemption to complete occupancy counts, all eight passed. The [redaction regression tests](../tests/reader-safety.test.ts) include a count followed by a person’s name, which must still be hidden.
