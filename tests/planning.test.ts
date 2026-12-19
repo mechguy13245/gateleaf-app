@@ -20,6 +20,7 @@ import {
   planningTool,
 } from "../src/lib/ai/planning";
 import { GET, POST } from "../src/app/api/plan/route";
+import { eSimTip } from "../src/lib/plan-check";
 import { database, digest } from "../src/lib/server/db";
 import {
   acquirePlanning,
@@ -55,7 +56,9 @@ after(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-function plan() {
+// A complete current outline: every day has its overnight base and the
+// vetted eVISA tip is present, so the engine returns it unchanged.
+function plan(): PlanningPlan {
   return {
     title: "A relaxed first visit to Japan",
     summary: "A provisional route through Tokyo and Kyoto, ready to adjust.",
@@ -69,11 +72,13 @@ function plan() {
         index === 0
           ? "Keep arrival day light with a neighborhood walk."
           : "Explore a neighborhood at an easy pace.",
+      base: index < 4 ? "Tokyo" : "Kyoto",
     })),
     questions: [
       "How long would you like to travel?",
       "What do you most enjoy on a trip?",
     ],
+    tips: [eSimTip],
   };
 }
 function anthropicResponse(input: unknown = { outcome: "plan", plan: plan() }) {
@@ -172,9 +177,10 @@ test("direct Anthropic call preserves configured model and asks for useful provi
   assert.equal(observed, true);
 });
 
-test("Bedrock uses configured model, forced response tool and request cancellation signal", async (t) => {
+test("Bedrock uses the configured planning model, forced response tool and request cancellation signal", async (t) => {
   process.env.AI_PROVIDER = "bedrock";
-  process.env.BEDROCK_MODEL_ID = "planning-bedrock-model";
+  process.env.BEDROCK_MODEL_ID = "reader-bedrock-model";
+  process.env.BEDROCK_PLANNING_MODEL_ID = "planning-bedrock-model";
   delete process.env.AWS_CREDENTIAL_EXPIRATION;
   const signal = new AbortController().signal;
   let observed = false;
@@ -556,25 +562,82 @@ test("expired Bedrock access returns a planning-specific recovery without dispat
   assert.equal(calls.mock.callCount(), 0);
 });
 
-test("provider rejects malformed, contradictory and unbounded structured output", async (t) => {
+test("unusable output is retried once, then fails with a clear message that asks for nothing already given", async (t) => {
   const candidates: unknown[] = [
     null,
     { outcome: "plan", plan: null },
     { outcome: "outside_scope", plan: plan() },
-    {
-      outcome: "plan",
-      plan: { ...plan(), questions: ["One?", "Two?", "Three?"] },
-    },
-    { outcome: "plan", plan: { ...plan(), bookings: ["Hotel booked"] } },
+    { outcome: "plan", plan: { ...plan(), days: [] } },
+    { outcome: "plan", plan: "not a plan" },
+    { outcome: "unknown", plan: plan() },
   ];
-  t.mock.method(globalThis, "fetch", async () =>
-    anthropicResponse(candidates.shift()),
+  const calls = t.mock.method(globalThis, "fetch", async () =>
+    anthropicResponse(candidates[Math.floor(calls.mock.callCount() / 2)]),
   );
-  for (let index = 0; index < 5; index++)
-    await assert.rejects(
-      planJourney("Japan"),
-      planningCode("planning_response"),
-    );
+  for (let index = 0; index < candidates.length; index++)
+    await assert.rejects(planJourney("Japan"), (error: unknown) => {
+      assert.ok(error instanceof PlanningError);
+      assert.equal(error.code, "planning_response");
+      assert.equal(error.status, 502);
+      assert.match(error.message, /hit a snag/);
+      assert.doesNotMatch(error.message, /trip length|how long|dates/i);
+      return true;
+    });
+  // One automatic retry per request, never more.
+  assert.equal(calls.mock.callCount(), candidates.length * 2);
+});
+
+test("one unusable reply is retried automatically and the retry's plan is returned", async (t) => {
+  const replies: unknown[] = [null, { outcome: "plan", plan: plan() }];
+  const calls = t.mock.method(globalThis, "fetch", async () =>
+    anthropicResponse(replies.shift()),
+  );
+  assert.deepEqual(await planJourney("Japan"), plan());
+  assert.equal(calls.mock.callCount(), 2);
+});
+
+test("recoverable model output is normalized instead of rejected", async (t) => {
+  const messy = {
+    title: "  A relaxed first visit to Japan  ",
+    summary: "See [Japan](https://invented.invalid) at your own pace www.example.invalid in Tokyo.",
+    // Seven assumptions: the stored limit is six.
+    assumptions: Array.from({ length: 7 }, (_, index) => `${index + 1}. Assumption ${index + 1}.`),
+    days: [
+      { day: 0, place: "Day 1: Tokyo", base: "Tokyo", activity: "Arrive and rest.", estimateInr: { low: "₹5,000", high: 3000 } },
+      { day: 1, place: "Tokyo", base: "Tokyo (Shinjuku)", activity: "Asakusa and Senso-ji." },
+      { day: 2, place: "Tokyo", base: "", activity: "Fly home from Haneda Airport." },
+    ],
+    questions: ["One?", "Two?", "Three?"],
+    // Over the 400-character limit, which used to fail the whole request.
+    transport: "Use an IC card. ".repeat(30),
+    tips: ["Carry some cash.", "Carry some cash."],
+    bookings: ["Hotel booked"],
+  };
+  t.mock.method(globalThis, "fetch", async () =>
+    anthropicResponse({ outcome: "plan", plan: JSON.stringify(messy) }),
+  );
+  const result = await planJourney("Japan");
+  assert.equal(planningPlanSchema.safeParse(result).success, true);
+  assert.equal(result.title, "A relaxed first visit to Japan");
+  assert.doesNotMatch(result.summary, /https?:|www\.|\]\(/);
+  assert.match(result.summary, /See Japan at your own pace/);
+  assert.equal(result.assumptions.length, 6);
+  assert.equal(result.assumptions[0], "Assumption 1.");
+  assert.deepEqual(
+    result.days.map(({ day, place, base }) => ({ day, place, base })),
+    [
+      { day: 1, place: "Tokyo", base: "Tokyo" },
+      { day: 2, place: "Tokyo", base: "Tokyo" },
+      // No night in Japan after the departure on the final day.
+      { day: 3, place: "Tokyo", base: undefined },
+    ],
+  );
+  assert.deepEqual(result.days[0].estimateInr, { low: 3000, high: 5000 });
+  assert.deepEqual(result.questions, ["One?", "Two?"]);
+  assert.ok(result.transport && result.transport.length <= 400);
+  assert.ok(result.tips?.includes("Carry some cash."));
+  assert.equal(result.tips?.filter((tip) => tip === "Carry some cash.").length, 1);
+  assert.equal("bookings" in result, false);
 });
 
 test("outside-Japan intent has specific recovery and leaves no generated plan", async (t) => {
@@ -590,7 +653,7 @@ test("outside-Japan intent has specific recovery and leaves no generated plan", 
 });
 
 test("provider details are sanitized, failure leases are released and retries remain bounded", async (t) => {
-  const cases = [401, 429, 500];
+  const cases = [401, 429, 429, 500, 500];
   const calls = t.mock.method(globalThis, "fetch", async () =>
     Response.json(
       {
@@ -603,11 +666,13 @@ test("provider details are sanitized, failure leases are released and retries re
       { status: cases.shift() },
     ),
   );
-  for (const code of [
-    "planning_access",
-    "planning_busy",
-    "planning_unavailable",
-  ]) {
+  const expected: [string, number][] = [
+    // Access problems are final; busy and unavailable get one retry each.
+    ["planning_access", 1],
+    ["planning_busy", 3],
+    ["planning_unavailable", 5],
+  ];
+  for (const [code, total] of expected) {
     const response = await POST(request());
     assert.equal(response.status, 503);
     const body = await response.json();
@@ -624,8 +689,8 @@ test("provider details are sanitized, failure leases are released and retries re
         .get()?.n,
       0,
     );
+    assert.equal(calls.mock.callCount(), total);
   }
-  assert.equal(calls.mock.callCount(), 3);
 });
 
 test("cancelling during provider work aborts the invocation and releases the lease", async (t) => {
