@@ -1,6 +1,6 @@
 import { useGuide } from "./Guidance";
 import { printList } from "@/lib/print-list";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   Copy,
@@ -20,11 +20,92 @@ import {
   groupBookingReminder,
 } from "@/lib/rules";
 import { fmt, person } from "@/lib/trip";
-import type { Person } from "@/lib/types";
+import type { Action, Person, Reply } from "@/lib/types";
 import styles from "./People.module.css";
 
 function aliasKey(name: string) {
   return name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+export function InvitationPreview({
+  token,
+  username,
+  request,
+  busy,
+  accept,
+}: {
+  token: string;
+  username: string;
+  request: (action: Action, username: string) => Promise<Reply>;
+  busy: boolean;
+  accept: () => Promise<void>;
+}) {
+  const [attempt, retry] = useState(0);
+  const [result, setResult] = useState<{
+    token: string;
+    username: string;
+    attempt: number;
+    preview?: Reply["invitation"];
+    error?: string;
+  }>();
+  useEffect(() => {
+    let current = true;
+    request({ action: "previewInvite", token }, username)
+      .then(({ invitation }) => {
+        if (!invitation) throw Error("Invitation unavailable.");
+        if (current)
+          setResult({ token, username, attempt, preview: invitation });
+      })
+      .catch((error) => {
+        if (current)
+          setResult({
+            token,
+            username,
+            attempt,
+            error:
+              error instanceof Error
+                ? error.message
+                : "Couldn’t check the invitation.",
+          });
+      });
+    return () => {
+      current = false;
+    };
+  }, [token, username, attempt, request]);
+  if (
+    result?.token !== token ||
+    result.username !== username ||
+    result.attempt !== attempt
+  )
+    return <p role="status">Checking the invitation…</p>;
+  if (!result.preview)
+    return (
+      <>
+        <p role="alert">{result.error}</p>
+        <button className="border-btn" onClick={() => retry(attempt + 1)}>
+          Try again
+        </button>
+      </>
+    );
+  return (
+    <>
+      <p>
+        <strong>{result.preview.organizer}</strong> invited you to{" "}
+        <strong>{result.preview.title}</strong>.
+      </p>
+      <p>
+        The organizer will see your username and the progress you choose to
+        share. Your bookings, documents, checklist and filing record stay
+        private.
+      </p>
+      <p>
+        You’ll start with an empty workspace and enter your own travel dates.
+      </p>
+      <button className="primary" disabled={busy} onClick={accept}>
+        Accept invitation
+      </button>
+    </>
+  );
 }
 
 function ScopeHelp() {

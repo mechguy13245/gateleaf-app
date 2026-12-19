@@ -85,6 +85,13 @@ test("an invitation shares status only and organizer deletion leaves the compani
     const url = await link.inputValue();
     await member.goto(url);
     await register(member, traveler, password, true);
+    const preview = member.getByRole("dialog", { name: "Join this trip?" });
+    await expect(preview).toContainText(organizer + " invited you to Japan");
+    await expect(preview).toContainText("enter your own travel dates");
+    await expect(preview).not.toContainText(ownerStay);
+    expect((await state(member)).trips).toEqual([]);
+    const before = await state(owner);
+    expect(before.members[before.trips[0].id]).toHaveLength(1);
     await button(member, "Accept invitation").click();
     await expect(
       member.getByRole("heading", { name: "Trip details" }),
