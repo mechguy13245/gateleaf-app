@@ -14,8 +14,8 @@ import { type App, Modal, Notice } from "./shared";
 export function Manual({
   app,
   close,
-  onPlan,
-  planningPrompt = "",
+  onPlan: plan,
+  planningPrompt,
 }: {
   app: App;
   close: () => void;
@@ -23,6 +23,9 @@ export function Manual({
   planningPrompt?: string;
 }) {
   const { trip } = app;
+  const onPlan = plan ?? app.plan;
+  const prompt =
+    planningPrompt ?? (trip.intake?.notes || trip.planning?.prompt || "");
   const [facts, setFacts] = useState<Facts>(trip.facts);
   const [initialStays] = useState(() => [
     primaryStay(trip.facts, trip.origins),
@@ -101,7 +104,7 @@ export function Manual({
     }
     if (noDetails) {
       if (onPlan) {
-        onPlan(planningPrompt);
+        onPlan(prompt);
         close();
         return;
       }

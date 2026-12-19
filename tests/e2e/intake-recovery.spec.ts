@@ -150,13 +150,21 @@ test("a planning prompt in document notes routes away from extraction before sig
   expect(submissions).toBe(0);
 });
 
-async function createAccount(page: Page) {
+async function createAccount(page: Page, recovery = false) {
   await button(page, "New here? Create account").click();
   await page
     .getByLabel("Username", { exact: true })
     .fill("draft_" + randomUUID().slice(0, 8));
   await page.getByLabel("Password", { exact: true }).fill(randomUUID());
+  if (recovery)
+    await page
+      .getByLabel("Show my one-time recovery code after sign-up")
+      .check();
   await button(page, "Create account").click();
+  if (recovery) {
+    await expect(page.getByLabel("New recovery code")).toHaveValue(/\S+/);
+    await button(page, "Done").click();
+  }
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }
 
@@ -227,7 +235,7 @@ test("a file-only review survives sign-in and reload as an explicit reselection 
     buffer: Buffer.from("synthetic file"),
   });
   await button(page, "Sign in to review").click();
-  await createAccount(page);
+  await createAccount(page, true);
   await expect(button(page, "Continue review")).toBeFocused();
   await page.reload();
   await expect(button(page, "Choose files to continue review")).toBeFocused();

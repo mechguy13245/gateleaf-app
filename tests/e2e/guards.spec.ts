@@ -63,6 +63,13 @@ test("analysis requires a signed-in owner, rejects malformed data and offers man
       .filter({ hasText: "These items weren’t reviewed yet" }),
   ).toContainText("redacted travel document");
   const workspace = await (await page.request.get("/api/workspace")).json();
+  expect(JSON.stringify(workspace)).not.toContain("Z0000000");
+  expect(
+    await page.evaluate(() => JSON.stringify(sessionStorage)),
+  ).not.toContain("Z0000000");
+  await expect(page.locator("#document-notes-storage")).toContainText(
+    "won’t be saved or restored after reload",
+  );
   expect(
     workspace.trips.flatMap((trip: { sources: unknown[] }) => trip.sources),
   ).toEqual([]);

@@ -994,13 +994,15 @@ export default function Documents({
                   />
                 </label>
                 <p id="document-notes-storage" className="fine">
-                  {pendingNotes === undefined
-                    ? "Unconfirmed notes stay in this page until you leave or reload."
-                    : workspace.user
-                      ? "Unconfirmed notes save to your private workspace."
-                      : storageAvailable
-                        ? "Unconfirmed notes stay in this browser tab for up to 24 hours, including after reload. Sign in to save across devices."
-                        : "Browser draft recovery is unavailable. Keep this tab open or copy your notes before leaving."}{" "}
+                  {privacy.count || privacy.removeRecord
+                    ? "These notes include possible private details. They stay on this page until redacted and won’t be saved or restored after reload."
+                    : pendingNotes === undefined
+                      ? "Unconfirmed notes stay in this page until you leave or reload."
+                      : workspace.user
+                        ? "Unconfirmed notes save to your private workspace."
+                        : storageAvailable
+                          ? "Unconfirmed notes stay in this browser tab for up to 24 hours, including after reload. Sign in to save across devices."
+                          : "Browser draft recovery is unavailable. Keep this tab open or copy your notes before leaving."}{" "}
                   Selected files must be chosen again after reload; raw files
                   aren’t saved.
                 </p>
