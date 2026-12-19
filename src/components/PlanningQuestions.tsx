@@ -13,7 +13,7 @@ import {
   Users,
 } from "lucide-react";
 import type { PlanningContext } from "@/lib/planning";
-import { calendarDays } from "@/lib/planning-dates";
+import { calendarDays, parseTripDates } from "@/lib/planning-dates";
 import { briefChips } from "@/lib/brief-format";
 import {
   budgetOptions,
@@ -66,7 +66,10 @@ function dateRange(value: string) {
   const match = value.match(
     /^(\d{4}-\d{2}-\d{2})?\s*to\s*(\d{4}-\d{2}-\d{2})?$/i,
   );
-  return match ? { start: match[1] || "", end: match[2] || "" } : null;
+  if (match) return { start: match[1] || "", end: match[2] || "" };
+  // "3 to 13 april 2027" in the request is exact dates, not a season.
+  const dates = parseTripDates(value);
+  return dates ? { start: dates.start, end: dates.end } : null;
 }
 
 function dateNumber(value: string) {

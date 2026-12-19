@@ -61,6 +61,7 @@ See [.env.example](.env.example). Credentials are read on the server. The defaul
 | Credential | AWS SDK credential chain | ANTHROPIC_API_KEY |
 | Model override | BEDROCK_MODEL_ID | ANTHROPIC_MODEL_ID |
 | Current default | us.anthropic.claude-haiku-4-5-20251001-v1:0 | claude-haiku-4-5-20251001 |
+| Trip plan model | BEDROCK_PLANNING_MODEL_ID, default us.anthropic.claude-sonnet-4-6 | ANTHROPIC_PLANNING_MODEL_ID, default the model above |
 
 To use your own Claude key, set `AI_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` in the server environment or ignored `.env.local`, then restart. Choose an available model supporting images and forced structured tool use. No UI or database migration is required. There is no automatic fallback between providers. The direct CLI verification script reads shell environment variables. Next also reads its local env files.
 

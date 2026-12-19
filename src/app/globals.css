@@ -517,9 +517,10 @@ b {
   padding: 24px;
   color: #fff;
   border-radius: 17px;
+  /* A 47 KB card crop of the painting; the full 1536px art stays unloaded. */
   background:
     linear-gradient(0deg, #0c302bf0, #12332828 90%),
-    url("/journey.webp") center 41% / cover;
+    url("/art/journey-card-720.webp") center 55% / cover;
 }
 .example:hover:not(:disabled) {
   color: #ffdfab;

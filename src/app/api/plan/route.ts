@@ -114,8 +114,86 @@ async function readPlanningRequest(req: Request) {
   }
 }
 
+// Clients that send Accept: application/x-ndjson receive one JSON event per
+// line while the plan is written: stages that are actually running, each
+// completed day, then the final validated plan or an error. Older clients
+// and tests keep the single JSON response.
+function wantsStream(req: Request) {
+  return /application\/x-ndjson/i.test(req.headers.get("accept") ?? "");
+}
+
+function streamPlan(
+  req: Request,
+  input: Awaited<ReturnType<typeof readPlanningRequest>>,
+  lease: string,
+) {
+  const encoder = new TextEncoder();
+  const stop = new AbortController();
+  const disconnect = () => stop.abort();
+  req.signal.addEventListener("abort", disconnect, { once: true });
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      let open = true;
+      const send = (value: unknown) => {
+        if (!open) return;
+        try {
+          controller.enqueue(encoder.encode(JSON.stringify(value) + "\n"));
+        } catch {
+          open = false;
+        }
+      };
+      try {
+        const plan = await planJourney(
+          input.prompt,
+          stop.signal,
+          input.previousPlan,
+          input.context,
+          send,
+        );
+        send({ type: "plan", plan });
+      } catch (error) {
+        const failure =
+          error instanceof PlanningError
+            ? error
+            : new PlanningError(
+                "The planner is temporarily unavailable. Your request is still here; try again in a moment.",
+              );
+        send({
+          type: "error",
+          status: failure.status,
+          code: failure.code,
+          error: failure.message,
+        });
+      } finally {
+        req.signal.removeEventListener("abort", disconnect);
+        await releasePlanning(lease).catch(() => {});
+        if (open) {
+          open = false;
+          try {
+            controller.close();
+          } catch {
+            // Already closed by a disconnecting client.
+          }
+        }
+      }
+    },
+    cancel() {
+      stop.abort();
+    },
+  });
+  return new Response(body, {
+    headers: {
+      ...headers,
+      "Cache-Control": "private, no-store, max-age=0, no-transform",
+      "Content-Type": "application/x-ndjson; charset=utf-8",
+      "X-Accel-Buffering": "no",
+    },
+  });
+}
+
 export async function POST(req: Request) {
   let lease: string | undefined;
+  let streaming = false;
   try {
     if (!sameOrigin(req))
       throw new PlanningError(
@@ -137,6 +215,11 @@ export async function POST(req: Request) {
     if (input.mode === "brief") {
       const brief = await preparePlanningBrief(input.prompt, req.signal);
       return Response.json({ brief }, { headers });
+    }
+    if (wantsStream(req)) {
+      // The stream releases the lease when the plan finishes or stops.
+      streaming = true;
+      return streamPlan(req, input, lease);
     }
     const plan = await planJourney(
       input.prompt,
@@ -170,6 +253,6 @@ export async function POST(req: Request) {
   } finally {
     // A failed cleanup must not overwrite the successful plan or an actionable
     // error. The durable lease expires even if this process is terminated.
-    if (lease) await releasePlanning(lease).catch(() => {});
+    if (lease && !streaming) await releasePlanning(lease).catch(() => {});
   }
 }
