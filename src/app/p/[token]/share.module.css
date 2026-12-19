@@ -1,0 +1,627 @@
+/* A shared plan, in the landing page's painted style: Newsreader display type,
+   DM Sans text, cream paper, pine ink and a vermilion accent. */
+.page {
+  --paper: #fffaf1;
+  --body: #34503f;
+  --line: #e7e1cf;
+  --pine: #154c3d;
+  background: var(--paper);
+  color: var(--ink);
+  min-height: 100svh;
+}
+.wrap {
+  width: min(1120px, calc(100% - 96px));
+  margin-inline: auto;
+}
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Cover: Lake Kawaguchi, with the title on the painting's quiet sky. */
+.cover {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #ffe8bd url("/kawaguchi.webp") 64% 100% / cover no-repeat;
+}
+.cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, #fffcf1b8, #fffaed2e 40%, transparent 78%),
+    radial-gradient(
+      ellipse 72% 80% at 18% 36%,
+      #fff9eae6 22%,
+      #fff9ed70 62%,
+      transparent 88%
+    );
+}
+.bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding-block: 26px;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding-top: 6px;
+  font: 620 31px/0.97 var(--display);
+  letter-spacing: -1.3px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.brand svg {
+  width: 33px;
+  height: 33px;
+  margin-top: -7px;
+}
+.navCta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 19px;
+  border: 1.3px solid var(--ink);
+  border-radius: 50px;
+  background: #fffaf18c;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    color 0.2s,
+    background 0.2s;
+}
+.navCta:hover {
+  background: var(--ink);
+  color: var(--paper);
+}
+.navCta svg {
+  width: 16px;
+  height: 16px;
+}
+.hero {
+  max-width: 660px;
+  padding: clamp(36px, 4.6vw, 80px) 0 clamp(160px, 17vw, 250px);
+}
+.kicker {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font: 600 12px/1.4 var(--sans);
+  letter-spacing: 1.7px;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+.dash {
+  flex-shrink: 0;
+  width: 32px;
+  height: 2px;
+  background: var(--rust);
+}
+.hero h1 {
+  margin: 24px 0 14px -3px;
+  font-family: var(--display);
+  font-weight: 480;
+  font-size: clamp(42px, 4.9vw, 74px);
+  line-height: 1.02;
+  letter-spacing: -0.034em;
+  text-wrap: balance;
+  color: var(--ink);
+}
+.hero h1 em,
+.invite h2 em {
+  font-style: italic;
+  font-weight: 440;
+  color: var(--rust);
+}
+.routeLine {
+  margin: 0 0 18px;
+  font: italic 440 clamp(19px, 1.7vw, 25px) / 1.35 var(--display);
+  color: var(--rust);
+}
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 26px;
+}
+.facts span {
+  padding: 6px 12px;
+  border: 1px solid #e5d8b8;
+  border-radius: 30px;
+  background: #fff8eacc;
+  font-size: 13px;
+  font-weight: 600;
+  color: #274338;
+}
+.lede {
+  max-width: 520px;
+  margin: 0 0 28px;
+  font-size: 18px;
+  line-height: 1.55;
+  color: #274338;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+}
+.darkButton,
+.lightButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 50px;
+  font: 600 15px/1.2 var(--sans);
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    transform 0.2s;
+}
+.darkButton {
+  background: var(--ink);
+  color: var(--paper);
+}
+.darkButton:hover:not(:disabled) {
+  background: #24614d;
+  color: #fff;
+  transform: translateY(-1px);
+}
+.lightButton {
+  background: var(--paper);
+  color: var(--ink);
+}
+.lightButton:hover {
+  background: #ffdfaf;
+}
+.until {
+  font-size: 13px;
+  color: #385147;
+}
+.problem {
+  margin-top: 12px;
+  font-size: 14px;
+  color: #7a2f19;
+}
+
+/* The plan itself. */
+.body {
+  max-width: 880px;
+  display: grid;
+  gap: 46px;
+  padding: 44px 0 92px;
+}
+.note {
+  padding: 16px 20px;
+  border-left: 3px solid var(--rust);
+  border-radius: 4px 14px 14px 4px;
+  background: #f5efdf;
+  font-size: 15px;
+  line-height: 1.55;
+  color: #274338;
+}
+.note strong {
+  color: var(--ink);
+}
+.label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 16px;
+  font: 700 12px/1.3 var(--sans);
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: #9a3f22;
+}
+.label svg {
+  width: 16px;
+  height: 16px;
+}
+.glance {
+  display: grid;
+  gap: 30px;
+}
+.stops {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.stops li {
+  position: relative;
+  flex: 1 1 140px;
+  min-width: 120px;
+  padding: 24px 16px 0 0;
+}
+.stops li::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 0;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--pine);
+  border-radius: 50%;
+  background: var(--paper);
+}
+.stops li::after {
+  content: "";
+  position: absolute;
+  top: 9px;
+  left: 17px;
+  right: 5px;
+  border-top: 1.5px dashed #6b8f80;
+}
+.stops li:last-child::after {
+  display: none;
+}
+.stops strong {
+  display: block;
+  font: 600 16px/1.3 var(--sans);
+  color: var(--ink);
+}
+.stops span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.estimate p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #385147;
+}
+.estimate strong {
+  margin-right: 6px;
+  font: 500 30px/1.1 var(--display);
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.days {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.day {
+  display: grid;
+  grid-template-columns: 66px minmax(0, 1fr);
+  gap: 12px;
+}
+.dayNumber {
+  padding-top: 17px;
+  font: 500 36px/1 var(--display);
+  color: var(--ink);
+}
+.dayNumber span {
+  display: block;
+  margin-bottom: 6px;
+  font: 700 10.5px/1 var(--sans);
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  color: #9a3f22;
+}
+.card {
+  padding: 18px 22px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #fffefa;
+  box-shadow: 0 1px 0 #ece6d3;
+}
+.card h3 {
+  margin: 0 0 8px;
+  font: 500 24px/1.15 var(--display);
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.card p {
+  font-size: 15.5px;
+  line-height: 1.6;
+  color: var(--body);
+}
+.card .meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.meta svg {
+  width: 15px;
+  height: 15px;
+}
+.extras {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+}
+.panel {
+  padding: 22px 24px;
+  border-radius: 16px;
+  background: #f5efdf;
+}
+.panel p,
+.panel li {
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--body);
+}
+.panel ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 18px;
+}
+.panel li::marker {
+  color: var(--rust);
+}
+
+/* An invitation in the landing's pine band, with the family-by-train print. */
+.invite {
+  background: #123d33;
+  color: var(--paper);
+}
+.inviteInner {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 8%;
+  align-items: center;
+  padding-block: clamp(64px, 7vw, 110px);
+}
+.print {
+  aspect-ratio: 3 / 2;
+  border: 11px solid #fff2d7;
+  background: #fff2d7 url("/plan-share/journey.webp") center / cover no-repeat;
+  box-shadow: 0 20px 30px #0b251d70;
+  transform: rotate(-3deg);
+}
+.invite .kicker {
+  color: #ffcb94;
+}
+.invite .dash {
+  background: #e98759;
+}
+.invite h2 {
+  margin: 22px 0 16px;
+  font: 480 clamp(38px, 4vw, 60px) / 1.03 var(--display);
+  letter-spacing: -0.034em;
+  color: var(--paper);
+}
+.invite h2 em {
+  color: #ffcb94;
+}
+.invite p {
+  max-width: 460px;
+  margin: 0 0 28px;
+  font-size: 17px;
+  line-height: 1.6;
+  color: #e1eade;
+}
+.footer {
+  border-top: 1px solid var(--line);
+}
+.footerInner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 40px;
+  padding-block: 30px 40px;
+}
+.footer .brand {
+  font-size: 25px;
+}
+.footer .brand svg {
+  width: 26px;
+  height: 26px;
+}
+.footer p {
+  max-width: 600px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.page:has(.ownerBar) .footerInner {
+  padding-bottom: 150px;
+}
+
+/* Only the signed-in owner sees this, after a same-site ownership check. */
+.ownerBar {
+  position: fixed;
+  z-index: 5;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  width: min(720px, calc(100% - 24px));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+  padding: 14px 18px;
+  border-radius: 16px;
+  background: #123d33;
+  box-shadow: 0 16px 40px #0b251d55;
+  color: var(--paper);
+  font-size: 14px;
+  transform: translateX(-50%);
+}
+.ownerBar p {
+  margin: 0;
+  color: #e8efe6;
+}
+.ownerBar strong {
+  color: #fff;
+}
+.ownerButtons {
+  display: flex;
+  gap: 10px;
+}
+.stopButton,
+.quietButton {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 40px;
+  font-size: 14px;
+}
+.stopButton {
+  background: #f4c7b0;
+  color: #5c1f0e;
+}
+.stopButton:hover:not(:disabled) {
+  background: #f9d9c9;
+  color: #5c1f0e;
+}
+.quietButton {
+  border: 1px solid #ffffff66;
+  color: var(--paper);
+}
+.quietButton:hover:not(:disabled) {
+  background: #ffffff1f;
+  color: #fff;
+}
+
+@media (max-width: 720px) {
+  .wrap {
+    width: calc(100% - 40px);
+  }
+  .bar {
+    padding-block: 14px;
+  }
+  .brand {
+    font-size: 26px;
+  }
+  .brand svg {
+    width: 27px;
+    height: 27px;
+  }
+  .navCta {
+    min-height: 38px;
+    padding: 0 13px;
+    font-size: 13px;
+  }
+  .cover {
+    background: linear-gradient(#ffefce, #ffe7bb);
+  }
+  .cover::before {
+    content: "";
+    position: absolute;
+    z-index: -2;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: clamp(220px, 60vw, 380px);
+    background: url("/kawaguchi.webp") 88% bottom / cover no-repeat;
+    mask-image: linear-gradient(transparent, #000 22%);
+  }
+  .cover::after {
+    background: linear-gradient(#fff8ebe0, #fff5df85 47%, transparent 73%);
+  }
+  .hero {
+    padding: 26px 0 clamp(210px, 56vw, 350px);
+  }
+  .hero h1 {
+    margin: 18px 0 12px -1px;
+    font-size: clamp(34px, 9.6vw, 48px);
+  }
+  .routeLine {
+    font-size: 19px;
+  }
+  .facts {
+    margin-bottom: 22px;
+  }
+  .facts span {
+    font-size: 12px;
+  }
+  .lede {
+    font-size: 16px;
+  }
+  .darkButton,
+  .lightButton {
+    min-height: 48px;
+    padding: 0 20px;
+    font-size: 14px;
+  }
+  .body {
+    gap: 36px;
+    padding: 28px 0 64px;
+  }
+  .day {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .dayNumber {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 0 0 0 4px;
+    font-size: 26px;
+  }
+  .dayNumber span {
+    margin: 0;
+  }
+  .card {
+    padding: 16px 18px;
+  }
+  .card h3 {
+    font-size: 22px;
+  }
+  .card p {
+    font-size: 15px;
+  }
+  .estimate strong {
+    display: block;
+    margin: 0 0 4px;
+  }
+  .inviteInner {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 44px;
+  }
+  .print {
+    width: min(100%, 420px);
+  }
+  .invite h2 {
+    font-size: 38px;
+  }
+  .ownerBar {
+    bottom: max(10px, env(safe-area-inset-bottom));
+    padding: 12px 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .darkButton,
+  .lightButton,
+  .navCta {
+    transition: none;
+  }
+  .darkButton:hover:not(:disabled) {
+    transform: none;
+  }
+}
