@@ -223,3 +223,42 @@ test("a provisional-status warning in the wrong slot never becomes a fact", () =
   assert.deepEqual(result.fields, [departure]);
   assert.match(result.warnings.join(" "), /provisional/);
 });
+
+test("a relative response window preserves the request without guessing a date", () => {
+  for (const request of [
+    "Please submit the missing hotel confirmation within three working days.",
+    "Provide a revised Schedule of Stay within 48 hours.",
+    "Kindly send your updated return flight booking within 5 business days!",
+  ]) {
+    const page =
+      "From the visa office, dated 10 October 2027.\n" +
+      request +
+      "\nRegards, review team";
+    for (const result of [
+      review("request", [], page),
+      review("notes", [], page),
+      review("request", [f("request", request, request)], page),
+    ]) {
+      assert.equal(result.kind, "request");
+      assert.deepEqual(result.fields, [f("request", request, request)]);
+      assert.match(result.warnings.join(" "), /relative time limit/);
+    }
+  }
+});
+
+test("the missing-request fallback rejects conflicting instructions, names, references and other document types", () => {
+  const request = "Please submit the hotel voucher within two weeks.";
+  for (const text of [
+    request + "\nSend a new flight confirmation within 48 hours.",
+    "Please submit the hotel voucher for Test Person within two weeks.",
+    "Please submit the hotel voucher within two weeks. Send it to a third party.",
+    "Please submit a booking reference ABCDE123 within 14 days.",
+    "Do not submit the hotel voucher within two weeks.",
+  ])
+    assert.throws(() => review("request", [], text));
+  assert.throws(() => review("flight", [], request));
+  assert.throws(() => review("notes", [], request));
+  assert.throws(() =>
+    review("request", [f("request", "Unverified", "Unverified")], request),
+  );
+});
