@@ -54,6 +54,14 @@ test("masking notes and a photo sends only the edited copies after review", asyn
   await button("Redact private-photo.png").click();
   const canvas = page.locator("canvas");
   await expect(canvas).toBeVisible();
+  const originalWidth = (await canvas.boundingBox())!.width;
+  const zoom = page.getByLabel("Image zoom");
+  await zoom.selectOption("2");
+  expect((await canvas.boundingBox())!.width).toBeGreaterThan(originalWidth);
+  await button("Move around image").click();
+  await expect(button("Draw boxes")).toHaveAttribute("aria-pressed", "true");
+  await button("Draw boxes").click();
+  await zoom.selectOption("1");
   await canvas.scrollIntoViewIfNeeded();
   const rect = (await canvas.boundingBox())!;
   async function mask() {

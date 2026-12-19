@@ -1,0 +1,183 @@
+import { expect, test, type Page } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { contextualWarnings } from "../../src/lib/ai/grounding";
+import { unverifiedField } from "../../src/lib/evidence-review";
+import type { Trip } from "../../src/lib/types";
+
+const controls = (page: Page) => ({
+  button: (name: string) => page.getByRole("button", { name, exact: true }),
+  field: (name: string) => page.getByLabel(name, { exact: true }),
+});
+async function register(page: Page, recovery = false) {
+  const { button, field } = controls(page);
+  await page.goto("/#signin");
+  await button("New here? Create account").click();
+  await field("Username").fill("audit_" + randomUUID().slice(0, 8));
+  await field("Password").fill(randomUUID());
+  if (recovery)
+    await field("Show my one-time recovery code after sign-up").check();
+  await button("Create account").click();
+  await expect(page.locator(".account")).toBeVisible();
+  if (recovery) {
+    await expect(field("New recovery code")).toHaveValue(/\S+/);
+    await button("Done").click();
+  }
+  return { button, field };
+}
+
+test("the landing links lead to intake guidance and optional signup recovery, then a Japanese PDF and a private backup round trip", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/#start");
+  await expect(
+    page.getByText("Keep passports and bank records offline."),
+  ).toBeVisible();
+  await expect(page.getByText(/AI review requires sign-in/)).toBeVisible();
+  await page.getByText("How to prepare your files").click();
+  await expect(
+    page.getByText(/For a PDF, remove private details/),
+  ).toBeVisible();
+  await page.goto("/");
+  await page.reload();
+  const { button, field } = await register(page, true);
+  await button("Enter manually").click();
+  for (const [name, value] of [
+    ["Depart India", "2028-06-01"],
+    ["Arrive in Japan", "2028-06-02"],
+    ["Depart Japan", "2028-06-03"],
+    ["Check-in", "2028-06-02"],
+    ["Checkout", "2028-06-03"],
+    ["Accommodation", "Nara Test Stay"],
+    ["Contact in Japan", "stay@example.org"],
+  ])
+    await field(name).fill(value);
+  await button("Check details").click();
+  await button("Open schedule").click();
+  await field("Activity 1").fill("Visit 浅草寺 and 京都駅");
+  await field("Activity 2").fill("Depart Japan");
+  await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
+  await page.getByLabel("I reviewed the dates").check();
+  const pdf = page.waitForEvent("download", { timeout: 15000 });
+  await button("Download PDF").click();
+  const path = testInfo.outputPath("japanese.pdf");
+  await (await pdf).saveAs(path);
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const task = getDocument({
+    data: new Uint8Array(await readFile(path)),
+    useSystemFonts: false,
+    verbosity: 0,
+  });
+  try {
+    const doc = await task.promise;
+    const content = await (await doc.getPage(1)).getTextContent();
+    const text = content.items.map((x) => ("str" in x ? x.str : "")).join("");
+    expect(text).toContain("浅草寺");
+    expect(text).toContain("京都駅");
+  } finally {
+    await task.destroy();
+  }
+  await button("Keep longer").click();
+  await field("Keep this private trip through").fill("2029-02-15");
+  await button("Extend storage").click();
+  const expiry = page.getByText(/Auto-deletes 15 Feb 2029/);
+  await expect(expiry).toBeVisible();
+  await page.reload();
+  await expect(expiry).toBeVisible();
+  await button("My trips").click();
+  page.once("dialog", (d) => d.accept());
+  const backup = page.waitForEvent("download");
+  await button("Download Japan backup (JSON)").click();
+  const buffer = await readFile(await (await backup).path());
+  const original: Trip = JSON.parse(buffer.toString());
+  expect(original.days[0].activity).toContain("京都駅");
+  await page.getByText("Restore a JSON backup").click();
+  const input = field("Gateleaf backup (.json)");
+  const file = { name: "trip.json", mimeType: "application/json", buffer };
+  await input.setInputFiles({ ...file, buffer: Buffer.from("{}") });
+  await expect(page.getByText(/couldn’t be restored/)).toBeVisible();
+  await expect(button("Restore as a new trip")).toHaveCount(0);
+  await input.setInputFiles(file);
+  await button("Restore as a new trip").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const data = (await (await page.request.get("/api/workspace")).json()) as {
+    trips: Trip[];
+  };
+  expect(data.trips).toHaveLength(2);
+  const restored = data.trips.find((t) => t.id !== original.id)!;
+  expect(restored.title).toBe("Restored · Japan");
+  expect(restored.reviewed).toBe(false);
+  expect(restored.days).toEqual(original.days);
+  expect(data.trips.find((t) => t.id === original.id)?.version).toBe(
+    original.version,
+  );
+});
+
+test("a mixed note gives the traveler two stays, focuses the missing date and clears answered warnings", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { button, field } = await register(page);
+  await page.route("**/api/analyze", (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({
+          json: {
+            kind: "mixed",
+            fields: [
+              {
+                key: "departure",
+                value: "2028-06-01",
+                page: 1,
+                evidence: "Depart 1 June 2028",
+              },
+              {
+                key: "arrival",
+                value: "2028-06-02",
+                page: 1,
+                evidence: "Arrive 2 June 2028",
+              },
+            ],
+            warnings: [
+              contextualWarnings.multiple_stays,
+              unverifiedField("returnDate"),
+            ],
+            days: [],
+          },
+        })
+      : route.continue(),
+  );
+  await page
+    .getByLabel(/Notes or document text/)
+    .fill(
+      "Depart 1 June 2028. Arrive 2 June 2028. Nara Test Stay then Tokyo Test Stay. Depart Japan June 4.",
+    );
+  await button("Review with AI").click();
+  await button("Review Depart Japan").click();
+  await expect(field("Depart Japan")).toBeFocused();
+  for (const [name, value] of [
+    ["Depart Japan", "2028-06-04"],
+    ["Check-in", "2028-06-02"],
+    ["Checkout", "2028-06-03"],
+    ["Accommodation", "Nara Test Stay"],
+    ["Contact in Japan", "nara@example.org"],
+    ["Check-in 2", "2028-06-03"],
+    ["Checkout 2", "2028-06-04"],
+    ["Accommodation 2", "Tokyo Test Stay"],
+    ["Contact in Japan 2", "tokyo@example.org"],
+  ])
+    await field(name).fill(value);
+  await page.getByLabel("I checked the details").check();
+  await button("Confirm & continue").click();
+  await expect(button("Open schedule")).toBeVisible();
+  await button("Documents").click();
+  await expect(button("Remove Pasted notes")).toBeVisible();
+  await expect(
+    page.getByText(
+      /includes more than one hotel stay|Depart Japan could not be verified/,
+    ),
+  ).toHaveCount(0);
+  expect(
+    (await (await page.request.get("/api/workspace")).json()).trips[0]
+      .additionalStays[0].hotel,
+  ).toBe("Tokyo Test Stay");
+});
