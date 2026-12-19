@@ -47,7 +47,7 @@ const outline = {
 const btn = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
 const heading = (page: Page, name: string) =>
-  page.getByRole("heading", { name, exact: true });
+  planner(page).getByRole("heading", { name, exact: true });
 const planner = (page: Page) =>
   page.getByRole("region", { name: "Plan your Japan trip", exact: true });
 const requestInput = (page: Page) =>
@@ -331,7 +331,10 @@ test("private identifiers added to trip context remain unsent and uncached", asy
   await page.goto("/");
   await beginBrief(page, detailedPrompt);
   await expect(review(page)).toBeVisible();
-  await page.getByText("Make it more personal", { exact: true }).click();
+  await review(page)
+    .locator("summary")
+    .filter({ hasText: "Make it more personal" })
+    .click();
   await page
     .getByLabel("What are you looking forward to?")
     .fill("Passport number A1234567.");
@@ -423,7 +426,10 @@ test("a detailed prompt goes straight to an editable review without redundant qu
   await expect(review(page)).toContainText("April 2027");
   await expect(review(page)).toContainText("2 days");
   await expect(review(page)).toContainText("Partner");
-  await page.getByText("Make it more personal", { exact: true }).click();
+  await review(page)
+    .locator("summary")
+    .filter({ hasText: "Make it more personal" })
+    .click();
   await expect(page.getByLabel("Where are you starting from?")).toHaveValue(
     "Pune",
   );
