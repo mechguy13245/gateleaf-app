@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { messageDraft, requestIssue } from "../src/components/RequestReview";
+import { unverifiedField } from "../src/lib/evidence-review";
+import {
+  messageDraft,
+  requestIssue,
+  requestSources,
+} from "../src/components/RequestReview";
 import {
   conflictingDeadline,
   requestFor,
@@ -137,4 +142,24 @@ test("updating identical details preserves completion, reply, timestamp and hist
   assert.equal(changed.requestDone, false);
   assert.equal(pendingReply(changed), filingId);
   assert.deepEqual(changed.requestHistory, next.requestHistory);
+});
+
+test("an unverified request in mixed evidence has a reachable editor without borrowing an earlier request", () => {
+  const mixed: Source = {
+    ...chain(1),
+    kind: "mixed",
+    fields: [
+      {
+        key: "arrival",
+        value: "2027-02-03",
+        evidence: "Arrive 3 February 2027",
+        page: 1,
+      },
+    ],
+    warnings: [unverifiedField("request")],
+  };
+  assert.deepEqual(requestSources([mixed]), [mixed]);
+  const draft = messageDraft(mixed, "first");
+  assert.equal(draft.request, "");
+  assert.match(requestIssue(draft), /Enter the requested paperwork/);
 });

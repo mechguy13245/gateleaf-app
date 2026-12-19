@@ -1,6 +1,6 @@
 import { requestDateWarning, requestFor, requestCutoff } from "@/lib/filing";
 import { fmt } from "@/lib/trip";
-import { sourceLabel } from "@/lib/evidence-review";
+import { fieldForWarning, sourceLabel } from "@/lib/evidence-review";
 import type { Trip, Source } from "@/lib/types";
 import { Notice } from "./shared";
 
@@ -8,6 +8,10 @@ export function requestSources(sources: Source[]) {
   return sources.filter(
     (s) =>
       s.kind === "request" ||
+      s.warnings.some((w) => {
+        const key = fieldForWarning(w);
+        return key === "request" || key === "deadline";
+      }) ||
       s.fields.some((f) => f.key === "request" || f.key === "deadline"),
   );
 }
@@ -89,6 +93,7 @@ export function RequestReview({
         <label>
           Message to use
           <select
+            id="incoming-message"
             value={message.source.id}
             onChange={(e) =>
               change(

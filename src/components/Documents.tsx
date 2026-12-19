@@ -277,6 +277,15 @@ function Confirm({
                 className="link"
                 onClick={() => {
                   const key = fieldForWarning(w)!;
+                  if (
+                    (key === "request" || key === "deadline") &&
+                    message?.source.id !== s.id
+                  ) {
+                    // A warning from another message must never lead to an
+                    // edit on the currently selected follow-up.
+                    document.getElementById("incoming-message")?.focus();
+                    return;
+                  }
                   const target =
                     separateStays && isStayKey(key)
                       ? "incoming-stays"

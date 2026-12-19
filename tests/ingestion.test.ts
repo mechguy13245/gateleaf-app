@@ -262,3 +262,26 @@ test("the missing-request fallback rejects conflicting instructions, names, refe
     review("request", [f("request", "Unverified", "Unverified")], request),
   );
 });
+
+test("a request uses the verified field value while the excerpt keeps the form label", () => {
+  const request = "Corrected hotel voucher";
+  for (const label of [
+    "Requested documents: ",
+    "Requested paperwork: ",
+    "Document request： ",
+  ]) {
+    const evidence = label + request;
+    const result = review("request", [f("request", evidence, evidence)]);
+    assert.deepEqual(result.fields, [f("request", request, evidence)]);
+    assert.throws(() =>
+      review("request", [f("request", evidence, evidence)], request),
+    );
+    assert.throws(() => review("request", [f("request", label, label)]));
+  }
+  const full =
+    "Please send the requested documents: a corrected hotel voucher.";
+  assert.equal(
+    review("request", [f("request", full, full)]).fields[0].value,
+    full,
+  );
+});

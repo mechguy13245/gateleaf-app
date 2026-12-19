@@ -363,6 +363,20 @@ export function validateExtraction(raw: unknown, input: Prepared): Extraction {
       notes.add(unverifiedField(field.key));
       return false;
     }
+    // Verify the full source first. Keep its label in the excerpt, but
+    // avoid including a form heading in a traveler's response draft.
+    if (field.key === "request") {
+      field.value = field.value
+        .replace(
+          /^\s*(?:requested (?:paperwork|documents?|items?)|(?:paperwork|documents?) (?:requested|required)|document request)\s*[:：]\s*/i,
+          "",
+        )
+        .trim();
+      if (!field.value) {
+        notes.add(unverifiedField(field.key));
+        return false;
+      }
+    }
     return true;
   });
   if (
