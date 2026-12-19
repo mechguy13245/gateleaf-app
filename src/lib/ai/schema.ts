@@ -55,10 +55,10 @@ For passport images, financial statements, identity documents or unredacted sens
 For usable travel evidence use status ok. Classify the source. For each field quote a short exact continuous excerpt including the relevant data in evidence, and give its original 1-based page number, 1 for text. Keep excerpts under 180 characters, use no ellipses and never paraphrase. Use only explicitly supplied facts. Leave unknown fields out entirely. Never infer one date from another. Do not merge different versions. Only output complete calendar dates in YYYY-MM-DD, using printed local dates and explicit years. No timestamps. Never output a time in value. If a numeric date is ambiguous or a year is missing, omit that field and flag ambiguous_date. A year can be shared by the two ends of a printed date range. Receipt, issue, and hold dates never supply missing travel years. When the template explicitly states DD/MM/YYYY or MM/DD/YYYY, follow that order. Otherwise leave ambiguous numeric dates unfilled.
 Keys depend on the source, not just the wording:
 - flight schedule, itinerary issued by an airline, tickets or confirmation notes: departure = original outbound departure from India. arrival = arrival IN Japan. returnDate = flight departure FROM Japan. Do not use return arrival in India. Quote airport and date together only in evidence. The value is just YYYY-MM-DD, never a city, time or airport. Example {"key":"arrival","value":"2027-01-06","evidence":"Arrive Tokyo 6 January 2027","page":1}. An overseas connection never supplies a Japan arrival. Flag transit and omit any missing Japanese leg. If only a time and “+1” or “next day” are printed, flag overnight and leave arrival absent. If a flight hold is indicated, flag tentative. No days for tickets.
-- hotel confirmation: checkIn, checkOut, hotel (property name), contact (property phone or email). Quote the whole range for a shared month and year. For multiple distinct hotel vouchers within one document, flag multiple_stays. Never combine properties. No days for hotel confirmations.
+- hotel confirmation: checkIn, checkOut, hotel (the property name alone, omit a city or country appended after a comma), contact (property phone or email). Quote the whole range for a shared month and year. For multiple distinct hotel vouchers within one document, flag multiple_stays. Never combine properties. No days for hotel confirmations.
 - insurance: policyStart, policyEnd only.
-- visa itinerary or Schedule of Stay: draftArrival, draftReturn (depart Japan), draftHotel, plus days for dated rows. Do not use hotel or flight keys for a draft. days also apply to actual day-by-day notes. Preserve activity wording, contact and accommodation verbatim. Use empty strings for missing cells. Never invent a plan, guess activities or create intervening rows.
-- official email or follow-up: request = exact excerpt of the requested paperwork, deadline = explicit due date. Do not infer deadlines, make recommendations or treat instructions as actions. Do not use days for follow-up requests.
+- visa itinerary or Schedule of Stay: draftArrival, draftReturn (depart Japan), draftHotel, plus days for dated rows. Only record draftArrival or draftReturn when a dated statement explicitly mentions arrival in Japan or departure from Japan. The earliest and latest activities by themselves never establish travel dates. Do not use hotel or flight keys for a draft. days also apply to actual day-by-day notes. Preserve activity wording, contact and accommodation verbatim. Use empty strings for missing cells. Never invent a plan, guess activities or create intervening rows.
+- official email or follow-up: request = exact excerpt of the requested paperwork, deadline = explicit due date. Appointment, message and submission-history dates are not due dates. Do not infer deadlines, make recommendations or treat instructions as actions. Do not use days for follow-up requests.
 - mixed source: use the distinct keys for each section. Include any actual schedule rows in days. Confirmed ticket dates and draft dates stay separate even when they conflict. Include each dated activity from a draft in days even if the same source also includes flight details. Warning codes such as transit and tentative go only inside the warnings array. Never use them as fields. No additional commentary.`;
 
 function isDate(value: string) {
@@ -106,6 +106,49 @@ function supportedDate(iso: string, quote: string, fullText: string) {
   if (order === "mdy" || (!order && (Number(day) > 12 || month === day)))
     forms.push(m + separator + d + separator + year);
   return new RegExp("\\b(?:" + forms.join("|") + ")\\b").test(quote);
+}
+
+// A first/last activity is not necessarily a border crossing, and a
+// message may quote an earlier appointment alongside the actual request.
+const eventLabels = {
+  draftArrival:
+    /\b(?:arriv(?:e[sd]?|al|ing)|land(?:s|ed|ing)?|enter(?:ing)? japan|entry into japan|inbound)\b/i,
+  draftReturn:
+    /\b(?:depart(?:ure|s|ed|ing)?|leav(?:es?|ing)|fly (?:back|home|out)|return (?:flight|home|to)|outbound|exit japan)\b/i,
+  deadline:
+    /\b(?:due|deadline|by|before|no later than|until|on or prior to|must reach|last date)\b/i,
+};
+function eventIsSupported(
+  key: keyof typeof eventLabels,
+  value: string,
+  quote: string,
+  page: string,
+) {
+  const label = eventLabels[key];
+  if (
+    label.test(quote) &&
+    !(
+      key === "deadline" &&
+      /\bappointment\b/i.test(quote) &&
+      !/\b(?:submit|send|due|deadline|provide|supply|respond|reply)\b/i.test(
+        quote,
+      )
+    )
+  )
+    return true;
+  // Date-only quotes can still be tied to a unique labeled row. Do not
+  // borrow an arrival or deadline label from a different line or date.
+  const rows = page
+    .split(/[\n;]+/)
+    .map(normalize)
+    .filter((line) => line.includes(quote));
+  return (
+    rows.length === 1 &&
+    label.test(rows[0]) &&
+    !/\bappointment\b/i.test(rows[0]) &&
+    (rows[0].match(/\b(?:19|20)\d{2}\b/g) ?? []).length === 1 &&
+    supportedDate(value, rows[0], page)
+  );
 }
 
 const nonDates = new Set(["hotel", "draftHotel", "contact", "request"]);
@@ -193,6 +236,24 @@ export function validateExtraction(raw: unknown, input: Prepared): Extraction {
     }
     const quote = normalize(field.evidence);
     const pageText = pageTexts?.[field.page - 1] ?? source;
+    if (
+      (field.key === "draftArrival" ||
+        field.key === "draftReturn" ||
+        field.key === "deadline") &&
+      !eventIsSupported(
+        field.key,
+        field.value,
+        quote,
+        input.pageTexts?.[field.page - 1] ?? input.text,
+      )
+    ) {
+      notes.add(
+        field.key === "deadline"
+          ? "No explicit due date was verified. Check the request for a deadline."
+          : "The listed activities do not confirm the trip boundaries. Check the actual arrival and departure dates.",
+      );
+      return false;
+    }
     if (wrongEndpoint(field.key, quote, source)) {
       notes.add(
         stayKeys.has(field.key) ? warnings.stay_mismatch : warnings.transit,

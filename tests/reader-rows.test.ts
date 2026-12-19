@@ -81,3 +81,60 @@ test("never lift a real activity or telephone from an unrelated row", () => {
   assert.equal(rows[0].contact, "");
   assert.equal(rows[0].accommodation, "");
 });
+
+test("selected activities give no implicit entry or exit dates, even if input is a digital PDF", () => {
+  const lines = [
+    "Schedule of Stay",
+    "7 May 2028 | Visit Nara",
+    "10 May 2028 | Walk by the river",
+  ];
+  const dates = ["2028-05-07", "2028-05-10"];
+  const parsed = validateExtraction(
+    {
+      status: "ok",
+      kind: "schedule",
+      warnings: [],
+      fields: ["draftArrival", "draftReturn"].map((key, i) => ({
+        key,
+        value: dates[i],
+        evidence: lines[i + 1],
+        page: 1,
+      })),
+      days: dates.map((date, i) => ({
+        date,
+        activity: lines[i + 1].split(" | ")[1],
+        accommodation: "",
+        contact: "",
+      })),
+    },
+    { text: "", pages: [new Uint8Array()], pageTexts: [lines.join("\n")] },
+  );
+  assert.deepEqual(parsed.fields, []);
+  assert.equal(parsed.days.length, 2);
+  assert.ok(parsed.warnings.length);
+});
+test("an earlier appointment and the real response deadline stay separate", () => {
+  const lines = [
+    "Appointment on 19 July 2029",
+    "Please provide updated travel documents by 24 July 2029.",
+  ];
+  const result = validateExtraction(
+    {
+      status: "ok",
+      kind: "request",
+      warnings: [],
+      days: [],
+      fields: ["2029-07-19", "2029-07-24"].map((value, i) => ({
+        key: "deadline",
+        value,
+        evidence: lines[i],
+        page: 1,
+      })),
+    },
+    { text: lines.join("\n"), pages: [] },
+  );
+  assert.deepEqual(
+    result.fields.map((f) => f.value),
+    ["2029-07-24"],
+  );
+});

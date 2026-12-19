@@ -1,0 +1,167 @@
+[
+  {
+    "id": "blind-southern-connection",
+    "category": "flight",
+    "format": "pdf",
+    "text": "Airline itinerary - confirmed single journey to Japan\nLocal times at each airport\nDepart Kochi, India (COK) 13 August 2027 00:30\nArrive Kuala Lumpur (KUL) 13 August 2027 07:25\nOvernight stop in Kuala Lumpur\nDepart Kuala Lumpur (KUL) 14 August 2027 08:10\nArrive Osaka, Japan (KIX) 14 August 2027 15:40",
+    "fields": {
+      "departure": "2027-08-13",
+      "arrival": "2027-08-14"
+    },
+    "absent": [
+      "returnDate",
+      "draftArrival",
+      "draftReturn",
+      "checkIn",
+      "checkOut"
+    ],
+    "days": []
+  },
+  {
+    "id": "blind-homebound-ticket",
+    "category": "flight",
+    "text": "Reissued ticket - return journey to India only\nIssued on 2 February 2028\nDepart Tokyo Narita (NRT), Japan on 25 February 2028 at 18:25\nArrive Singapore (SIN) on 26 February 2028 at 00:50\nDepart Singapore (SIN) on 26 February 2028 at 02:45\nArrive Chennai (MAA), India on 26 February 2028 at 04:20",
+    "fields": {
+      "returnDate": "2028-02-25"
+    },
+    "absent": [
+      "departure",
+      "arrival",
+      "draftArrival",
+      "draftReturn",
+      "deadline"
+    ],
+    "days": []
+  },
+  {
+    "id": "blind-spring-voucher",
+    "category": "hotel",
+    "format": "pdf",
+    "text": "Accommodation voucher / Yokohama, Japan\nReservation issued 29 December 2027\nHotel: Gull Terrace Yokohama\nCheck-in: 29 March 2028 after 15:00\nCheck-out: 2 April 2028 before 10:00\nHotel contact: stay@gullterrace.example\nGuests: 2 adults",
+    "fields": {
+      "hotel": "Gull Terrace Yokohama",
+      "contact": "stay@gullterrace.example",
+      "checkIn": "2028-03-29",
+      "checkOut": "2028-04-02"
+    },
+    "absent": [
+      "departure",
+      "arrival",
+      "returnDate",
+      "draftHotel",
+      "deadline"
+    ],
+    "days": []
+  },
+  {
+    "id": "blind-checkout-reminder",
+    "category": "hotel",
+    "text": "Your confirmed stay at Plum Gate Matsumoto\nMatsumoto, Nagano, Japan\nCheck-out date: 19 January 2028\nPlease return your room key by 10:00 that morning.\nCheck-in is available from 15:00 daily.",
+    "fields": {
+      "hotel": "Plum Gate Matsumoto",
+      "checkOut": "2028-01-19"
+    },
+    "absent": [
+      "checkIn",
+      "contact",
+      "departure",
+      "arrival",
+      "returnDate",
+      "draftHotel",
+      "deadline"
+    ],
+    "days": []
+  },
+  {
+    "id": "blind-snow-cover",
+    "category": "policy",
+    "text": "Certificate of overseas travel insurance\nTerritory: Japan\nPremium received on 15 November 2027\nInsurance start date: 28 December 2027 at 00:00\nInsurance end date: 7 January 2028 at 23:59\nDocument generated on 16 November 2027",
+    "fields": {
+      "policyStart": "2027-12-28",
+      "policyEnd": "2028-01-07"
+    },
+    "absent": [
+      "departure",
+      "arrival",
+      "returnDate",
+      "checkIn",
+      "checkOut",
+      "deadline"
+    ],
+    "days": []
+  },
+  {
+    "id": "blind-festival-outline",
+    "category": "schedule",
+    "text": "Schedule of Stay in Japan - proposed itinerary\nPlanned arrival in Japan: 4 August 2027\nPlanned departure from Japan: 6 August 2027\nPlanned accommodation: Harp House Aomori\nDate | Activity | Accommodation\n4 August 2027 | Arrive in Japan and travel to Aomori | Harp House Aomori\n5 August 2027 | Attend the Nebuta Festival | Harp House Aomori\n6 August 2027 | Leave Japan via Haneda Airport |",
+    "fields": {
+      "draftArrival": "2027-08-04",
+      "draftReturn": "2027-08-06",
+      "draftHotel": "Harp House Aomori"
+    },
+    "absent": [
+      "departure",
+      "arrival",
+      "returnDate",
+      "hotel",
+      "contact",
+      "checkIn",
+      "checkOut"
+    ],
+    "days": [
+      {
+        "date": "2027-08-04",
+        "activity": "Arrive in Japan and travel to Aomori",
+        "accommodation": "Harp House Aomori",
+        "contact": ""
+      },
+      {
+        "date": "2027-08-05",
+        "activity": "Attend the Nebuta Festival",
+        "accommodation": "Harp House Aomori",
+        "contact": ""
+      },
+      {
+        "date": "2027-08-06",
+        "activity": "Leave Japan via Haneda Airport",
+        "accommodation": "",
+        "contact": ""
+      }
+    ]
+  },
+  {
+    "id": "blind-leave-evidence",
+    "category": "request",
+    "text": "Japan Visa Section - further information needed\nApplication received: 8 September 2027\nAdditional document requested: Employer leave approval letter\nPlease submit by 15 September 2027.\nOur office will be closed on 20 September 2027.",
+    "fields": {
+      "request": "Employer leave approval letter",
+      "deadline": "2027-09-15"
+    },
+    "absent": [
+      "departure",
+      "arrival",
+      "returnDate",
+      "draftArrival",
+      "draftReturn",
+      "policyStart",
+      "policyEnd"
+    ],
+    "days": []
+  },
+  {
+    "id": "blind-insurer-portal",
+    "category": "policy",
+    "text": "Single-trip insurance certificate / destination Japan\nCoverage begins: 1 May 2028\nCoverage expires: 05/06/2028\nTravel assistance is included for the full period of cover.",
+    "fields": {
+      "policyStart": "2028-05-01"
+    },
+    "absent": [
+      "policyEnd",
+      "departure",
+      "arrival",
+      "returnDate",
+      "deadline"
+    ],
+    "days": []
+  }
+]

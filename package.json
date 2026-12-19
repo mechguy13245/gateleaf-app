@@ -20,6 +20,7 @@
     "samples": "tsx scripts/examples.ts",
     "eval": "tsx evals/run.ts",
     "eval:live": "tsx evals/run.ts --live",
+    "eval:reserve": "tsx scripts/eval-reserve.ts",
     "ralph": "tsx scripts/ralph.ts",
     "eval:report": "tsx scripts/eval-report.ts"
   },

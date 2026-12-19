@@ -128,7 +128,9 @@ async function preparePdf(bytes: Uint8Array) {
       const page = await doc.getPage(i);
       const text = await page.getTextContent();
       const layer = text.items
-        .map((item) => ("str" in item ? item.str : ""))
+        .map((item) =>
+          "str" in item ? item.str + (item.hasEOL ? "\n" : "") : "",
+        )
         .join(" ");
       rejectSensitive(layer);
       pageTexts.push(layer);

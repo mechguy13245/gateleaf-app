@@ -19,6 +19,7 @@ const { values } = parseArgs({
     confirm: { type: "string" },
     dir: { type: "string" },
     repair: { type: "string" },
+    regression: { type: "string" },
   },
 });
 const limit = Number(values.rounds),
@@ -103,6 +104,45 @@ async function repair(round: number, report: Report) {
     input.close();
   }
 }
+// Once a holdout has been inspected, all of its cases are regressions.
+// This mode deliberately makes no claim of another blind evaluation.
+async function regression(path: string) {
+  const before = readReport(path);
+  if (
+    !before.results.some((r) => r.split === "holdout") ||
+    !before.results.some((r) => r.split === "dev") ||
+    (before.version.provider !== "offline") !== !!values.live
+  )
+    throw Error("Use a complete, matching baseline report and provider mode");
+  let current = before;
+  for (let round = 1; round <= limit; round++) {
+    if (!(await repair(round, current))) break;
+    const previous = current;
+    for (let n = 1; n <= repeats; n++) {
+      const previousHash = current.version.app;
+      current = score(
+        n === 1 ? "round-" + round : "confirm-" + round + "-" + n,
+        "all",
+      );
+      if (n === 1 && current.version.app === previous.version.app)
+        throw Error("No source change between repairs");
+      if (n > 1 && current.version.app !== previousHash)
+        throw Error("Code changed during confirmation");
+      const delta = decisions(before, current);
+      console.log("Regression vs previous campaign", delta);
+      if (!delta.clean) break;
+      if (n === repeats) {
+        writeFileSync(
+          join(folder, "final.json"),
+          JSON.stringify(current, null, 2),
+          { mode: 0o600 },
+        );
+        return true;
+      }
+    }
+  }
+  return false;
+}
 async function run() {
   const initial = score("baseline", "all");
   const baseline = select(initial, "dev");
@@ -150,4 +190,5 @@ async function run() {
   }
   return false;
 }
-if (!(await run())) process.exitCode = 1;
+if (!(await (values.regression ? regression(values.regression) : run())))
+  process.exitCode = 1;
