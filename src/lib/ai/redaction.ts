@@ -8,10 +8,10 @@ const record =
 const identifier =
   /\b(?:passport|visa|aadhaar|aadhar|account|card)\s*(?:(?:no\.?|number|#|:)\s*[:#-]?\s*)?[A-Z]{0,3}(?:[ -]?\d){6,}|\b[A-Z]{5}\d{4}[A-Z]\b|\b[A-Z]\d{7}\b|\b(?:\d[ -]?){14,18}\d\b/gi;
 const reference =
-  /\b(?:pnr|(?:booking|reservation|confirmation|ticket)\s*(?:id|code|ref(?:erence)?\.?|number|no\.?|#))\s*[:#-]?\s*[A-Z0-9][A-Z0-9-]{4,}\b/gi;
+  /\b(?:pnr(?:[ \t]+(?:number|no\.?|code|ref(?:erence)?))?|(?:booking|reservation|confirmation|ticket)\s*(?:id|code|ref(?:erence)?\.?|number|no\.?|#))\s*[:#-]?\s*[A-Z0-9][A-Z0-9/_-]{3,}\b/gi;
 // Avoid matching hotel and agency contacts, which are useful travel evidence.
 const personal =
-  /\b(?:(?:passenger|travell?er|guest|applicant)(?:[ \t]+(?:name|email|phone))?|date of birth|dob)[ \t]*:[ \t]*(?!\[hidden\])[^|;\r\n]+/gi;
+  /\b(?:(?:passengers?|travell?ers?|guests?|applicants?)(?:[ \t]+(?:names?|email|(?:contact|phone)(?:[ \t]+(?:number|no\.?))?))?|date of birth|dob)[ \t]*:[ \t]*(?!\[hidden\])[^|;\r\n]+/gi;
 
 export function checkPrivacy(text: string) {
   if (record.test(text)) return { removeRecord: true, count: 0, masked: text };
@@ -21,8 +21,8 @@ export function checkPrivacy(text: string) {
     return "[hidden]";
   };
   const masked = text
-    .replace(identifier, hide)
     .replace(reference, hide)
+    .replace(identifier, hide)
     .replace(personal, hide);
   return { removeRecord: false, count, masked };
 }

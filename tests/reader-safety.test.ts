@@ -155,3 +155,23 @@ test("only a locally matched text layer can mark a page as checked", async (t) =
   });
   assert.deepEqual(result.textPages, [1]);
 });
+
+test("multi-part booking codes and guest contacts cannot survive in a masked note", () => {
+  const original = [
+    "PNR Number: AAA111",
+    "PNR No. B8_111",
+    "PNR code: 123456",
+    "Booking ID: TRAVEL/12345678",
+    "Guest contact number: +91 60000 00000",
+    "Guests: Avery + Robin",
+    "Property phone: +81 3 0000 0000",
+  ].join("\n");
+  const preview = checkPrivacy(original);
+  assert.equal(preview.count, 6);
+  assert.doesNotMatch(
+    preview.masked,
+    /AAA111|B8_111|123456|TRAVEL|60000|Avery|Robin/,
+  );
+  assert.match(preview.masked, /Property phone: \+81 3 0000 0000/);
+  assert.equal(checkPrivacy(preview.masked).count, 0);
+});
