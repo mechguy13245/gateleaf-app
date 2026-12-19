@@ -220,7 +220,10 @@ export default function AuthDialog({
                 <button
                   type="button"
                   className="link"
-                  onClick={google.cancelRedirect}
+                  onClick={() => {
+                    showUsernameForm(true);
+                    google.cancelRedirect();
+                  }}
                 >
                   Use a username instead
                 </button>

@@ -238,13 +238,9 @@ export default function SharedTrip({
   if (!shared) {
     if (workspace.sharing?.[trip.id] !== false) return null;
     return (
-      <section
-        className={styles.off}
-        aria-label={"Shared by " + name}
-        role="status"
-      >
+      <section className={styles.off} aria-label={"Shared by " + name}>
         <LockKeyhole />
-        <p>
+        <p role="status">
           {name} isn’t sharing trip details right now. Anything you copied stays
           in your trip, and your own documents and checklist are unchanged.
         </p>
