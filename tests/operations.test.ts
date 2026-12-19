@@ -16,7 +16,6 @@ import { GET as health } from "../src/app/api/health/route";
 import { database } from "../src/lib/server/db";
 import { handleWorkspace } from "../src/lib/store";
 import { newTrip } from "../src/lib/trip";
-
 const dir = mkdtempSync(join(tmpdir(), "gateleaf-ops-"));
 process.env.GATELEAF_DATA_DIR = dir;
 const secret = randomBytes(32).toString("base64");
@@ -26,7 +25,6 @@ after(() => {
   database().close();
   rmSync(dir, { recursive: true, force: true });
 });
-
 function archive(args: string[], key = secret) {
   return spawnSync(
     process.execPath,
@@ -35,7 +33,7 @@ function archive(args: string[], key = secret) {
   );
 }
 test("readiness reveals no configuration or personal details", async () => {
-  const res = health();
+  const res = await health();
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { status: "ready" });
   assert.equal(res.headers.get("cache-control"), "no-store");
@@ -97,7 +95,6 @@ test("restore to a fresh directory validates every trip and drops stale credenti
   assert.equal(archive(["restore", input, join(dir, "invalid")]).status, 1);
   assert.equal(existsSync(join(dir, "invalid")), false);
 });
-
 test(
   "the supervisor recovers from both a crash and repeated unhealthy probes",
   { timeout: 15000 },

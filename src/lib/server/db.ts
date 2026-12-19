@@ -13,7 +13,10 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { Pool, type PoolClient } from "pg";
+import { postgresConnectionOptions } from "./postgres-config";
 
 export class StoreError extends Error {
   constructor(
@@ -125,15 +128,39 @@ function initialize() {
 
 // Lazy initialization also keeps the build process out of personal data directories.
 let storage: ReturnType<typeof initialize> | undefined;
+export function storageMode(): "postgres" | "sqlite" {
+  if (process.env.GATELEAF_DATABASE_URL) {
+    if (!process.env.GATELEAF_ENCRYPTION_KEY)
+      throw new Error("Hosted Gateleaf requires its encryption key");
+    return "postgres";
+  }
+  if (process.env.VERCEL) throw new Error("Hosted Gateleaf requires Postgres");
+  return "sqlite";
+}
 function current() {
+  if (storageMode() !== "sqlite")
+    throw new Error("Local SQLite is unavailable in hosted mode");
   return (storage ??= initialize());
+}
+let remoteKey: Buffer | undefined;
+function key() {
+  if (storageMode() === "sqlite") return current().key;
+  if (!remoteKey) {
+    const encoded = process.env.GATELEAF_ENCRYPTION_KEY!;
+    remoteKey = Buffer.from(encoded, "base64");
+    if (remoteKey.length !== 32 || remoteKey.toString("base64") !== encoded) {
+      remoteKey = undefined;
+      throw new Error("Expected a base64-encoded 32-byte Gateleaf key");
+    }
+  }
+  return remoteKey;
 }
 export function database() {
   return current().db;
 }
 
 export function digest(purpose: string, value: string) {
-  return createHmac("sha256", current().key)
+  return createHmac("sha256", key())
     .update(purpose)
     .update("\0")
     .update(value)
@@ -142,7 +169,7 @@ export function digest(purpose: string, value: string) {
 
 export function encrypt(context: string, value: string) {
   const nonce = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", current().key, nonce);
+  const cipher = createCipheriv("aes-256-gcm", key(), nonce);
   cipher.setAAD(Buffer.from(context));
   const ciphertext = Buffer.concat([
     cipher.update(value, "utf8"),
@@ -155,11 +182,7 @@ export function encrypt(context: string, value: string) {
 
 export function decrypt(context: string, value: string) {
   const data = Buffer.from(value, "base64");
-  const cipher = createDecipheriv(
-    "aes-256-gcm",
-    current().key,
-    data.subarray(0, 12),
-  );
+  const cipher = createDecipheriv("aes-256-gcm", key(), data.subarray(0, 12));
   cipher.setAAD(Buffer.from(context));
   cipher.setAuthTag(data.subarray(12, 28));
   return Buffer.concat([
@@ -168,37 +191,252 @@ export function decrypt(context: string, value: string) {
   ]).toString("utf8");
 }
 
-// All transaction callbacks must be synchronous. The immediate lock serializes
-// checking the expected revision and committing the corresponding replacement.
-export function transaction<T>(apply: (db: DatabaseSync) => T) {
-  const db = database();
-  db.exec("BEGIN IMMEDIATE");
+export type Row = Record<string, string | number | bigint | boolean | null>;
+type Params = (string | number | bigint | boolean | null)[];
+export interface StoreDatabase {
+  prepare(sql: string): {
+    get(...params: Params): Promise<Row | undefined>;
+    all(...params: Params): Promise<Row[]>;
+    run(...params: Params): Promise<{ changes: number }>;
+  };
+  exec(sql: string): Promise<void>;
+}
+
+const context = new AsyncLocalStorage<StoreDatabase>();
+let localQueue: Promise<void> = Promise.resolve();
+let pool: Pool | undefined;
+let ready: Promise<void> | undefined;
+
+// SQL is internal, fixed application text. Table qualification prevents search
+// path changes or pooled connections from reaching another app's tables.
+function postgresSql(sql: string) {
+  let index = 0;
+  let result = sql
+    .replace(/\?/g, () => "$" + ++index)
+    .replace(
+      /\b(FROM|JOIN|UPDATE|INTO|TABLE)\s+(users|google_identities|recovery|sessions|trips|invitations|limits|metrics|key_check)\b/gi,
+      (_, keyword: string, table: string) => keyword + " gateleaf." + table,
+    )
+    .replace(/\browid\b/g, "created_order")
+    .replace(/MAX\(expires,([^)]*)\)/g, "GREATEST(expires,$1)");
+  if (/INSERT OR IGNORE/i.test(result)) {
+    result =
+      result.replace(/INSERT OR IGNORE/i, "INSERT") + " ON CONFLICT DO NOTHING";
+  }
+  return result;
+}
+function normalize(rows: Record<string, unknown>[]): Row[] {
+  return rows.map(
+    (row) =>
+      Object.fromEntries(
+        Object.entries(row).map(([name, value]) => {
+          if (
+            ["expires", "modified", "created_order", "n"].includes(name) &&
+            typeof value === "string"
+          ) {
+            const number = Number(value);
+            if (!Number.isSafeInteger(number))
+              throw new Error("Invalid database integer");
+            return [name, number];
+          }
+          return [name, value];
+        }),
+      ) as Row,
+  );
+}
+function postgres(client: PoolClient): StoreDatabase {
+  return {
+    prepare(sql) {
+      const query = async (params: Params) =>
+        client.query(postgresSql(sql), params);
+      return {
+        async get(...params) {
+          return normalize((await query(params)).rows)[0];
+        },
+        async all(...params) {
+          return normalize((await query(params)).rows);
+        },
+        async run(...params) {
+          return { changes: (await query(params)).rowCount ?? 0 };
+        },
+      };
+    },
+    async exec(sql) {
+      await client.query(postgresSql(sql));
+    },
+  };
+}
+function local(db: DatabaseSync): StoreDatabase {
+  return {
+    prepare(sql) {
+      const statement = db.prepare(sql);
+      const values = (params: Params) =>
+        params.map((value) =>
+          typeof value === "boolean" ? Number(value) : value,
+        ) as SQLInputValue[];
+      return {
+        async get(...params) {
+          return statement.get(...values(params)) as Row | undefined;
+        },
+        async all(...params) {
+          return statement.all(...values(params)) as Row[];
+        },
+        async run(...params) {
+          return { changes: Number(statement.run(...values(params)).changes) };
+        },
+      };
+    },
+    async exec(sql) {
+      db.exec(sql);
+    },
+  };
+}
+function remotePool() {
+  if (pool) return pool;
+  key();
+  pool = new Pool({
+    ...postgresConnectionOptions(
+      process.env.GATELEAF_DATABASE_URL!,
+      process.env.GATELEAF_DATABASE_SSL_CA,
+    ),
+    max: 3,
+    connectionTimeoutMillis: 10_000,
+    idleTimeoutMillis: 10_000,
+    statement_timeout: 15_000,
+    application_name: "gateleaf",
+    allowExitOnIdle: true,
+  });
+  pool.on("error", () => {
+    /* Request failures use a sanitized response; no connection strings in logs. */
+  });
+  return pool;
+}
+async function initializeRemote() {
+  const client = await remotePool().connect();
   try {
-    const result = apply(db);
-    db.exec("COMMIT");
-    return result;
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(1734440342, 1)");
+    const role = await client.query(
+      "SELECT current_user AS name, rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user",
+    );
+    if (
+      role.rows[0]?.name !== "gateleaf_app" ||
+      role.rows[0]?.rolsuper ||
+      role.rows[0]?.rolbypassrls
+    )
+      throw new Error("Gateleaf requires its restricted database role");
+    const expected = createHmac("sha256", key())
+      .update("gateleaf key check v1")
+      .digest("hex");
+    await client.query(
+      "INSERT INTO gateleaf.key_check (id,check_value) VALUES (1,$1) ON CONFLICT DO NOTHING",
+      [expected],
+    );
+    const actual = await client.query(
+      "SELECT check_value FROM gateleaf.key_check WHERE id=1",
+    );
+    if (actual.rows[0]?.check_value !== expected)
+      throw new Error("Gateleaf encryption key does not match this database");
+    await client.query("COMMIT");
   } catch (error) {
-    db.exec("ROLLBACK");
+    await client.query("ROLLBACK").catch(() => {});
     throw error;
+  } finally {
+    client.release();
   }
 }
 
-export function rateLimit(key: string, max: number, periodMs: number) {
-  const now = Date.now();
-  const db = database();
-  db.prepare("DELETE FROM limits WHERE expires <= ?").run(now);
-  const row = db
-    .prepare(
-      `
-    INSERT INTO limits VALUES (?, 1, ?)
-    ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1 RETURNING attempts
-  `,
-    )
-    .get(digest("limit", key), now + periodMs);
-  if (Number(row?.attempts) > max) {
+// Every operation outside an explicit transaction gets its own transaction.
+// AsyncLocalStorage keeps nested operations on the same connection. A single
+// Gateleaf-only advisory lock preserves the local store's serialized mutation
+// semantics across serverless instances, including cancellation and recovery.
+export function store(): StoreDatabase {
+  const active = context.getStore();
+  if (active) return active;
+  return {
+    prepare(sql) {
+      return {
+        get: (...params) => transaction((db) => db.prepare(sql).get(...params)),
+        all: (...params) => transaction((db) => db.prepare(sql).all(...params)),
+        run: (...params) => transaction((db) => db.prepare(sql).run(...params)),
+      };
+    },
+    exec: (sql) => transaction((db) => db.exec(sql)),
+  };
+}
+export async function transaction<T>(
+  apply: (db: StoreDatabase) => Promise<T> | T,
+): Promise<T> {
+  const active = context.getStore();
+  if (active) return apply(active);
+  if (storageMode() === "postgres") {
+    await (ready ??= initializeRemote().catch((error) => {
+      ready = undefined;
+      throw error;
+    }));
+    const client = await remotePool().connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(1734440342, 1)");
+      const adapter = postgres(client);
+      const result = await context.run(adapter, () => apply(adapter));
+      await client.query("COMMIT");
+      return result;
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+  const previous = localQueue;
+  let release!: () => void;
+  localQueue = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await previous;
+  let db: DatabaseSync | undefined;
+  try {
+    db = database();
+    db.exec("BEGIN IMMEDIATE");
+    const adapter = local(db);
+    const result = await context.run(adapter, () => apply(adapter));
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    if (db?.isTransaction) db.exec("ROLLBACK");
+    throw error;
+  } finally {
+    release();
+  }
+}
+
+export async function rateLimit(key: string, max: number, periodMs: number) {
+  // Keep the rejected attempt durable too; do not throw inside the transaction.
+  const attempts = await transaction(async (db) => {
+    const now = Date.now();
+    await db.prepare("DELETE FROM limits WHERE expires <= ?").run(now);
+    const row = await db
+      .prepare(
+        `
+      INSERT INTO limits VALUES (?, 1, ?)
+      ON CONFLICT(bucket) DO UPDATE SET attempts=limits.attempts+1 RETURNING attempts
+    `,
+      )
+      .get(digest("limit", key), now + periodMs);
+    return Number(row?.attempts);
+  });
+  if (attempts > max)
     throw new StoreError(
       429,
       "Too many requests. Please wait a few minutes and try again.",
     );
-  }
+}
+
+export async function closeStorage() {
+  await localQueue;
+  if (pool) await pool.end();
+  pool = undefined;
+  ready = undefined;
+  remoteKey = undefined;
 }

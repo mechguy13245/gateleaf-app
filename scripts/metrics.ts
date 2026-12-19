@@ -1,2 +1,2 @@
 import { report } from "../src/lib/server/metrics";
-console.table(report());
+console.table(await report());

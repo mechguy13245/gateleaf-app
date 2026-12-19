@@ -37,11 +37,11 @@ test("only fixed anonymous counters can be recorded and only when enabled", asyn
   assert.equal(await send("opened", { "Sec-GPC": "1" }), 204);
   assert.equal(await send("arbitrary content"), 400);
   assert.equal(await send("opened", {}, "some text"), 400);
-  assert.deepEqual(report(), []);
+  assert.deepEqual(await report(), []);
   assert.equal(await send("opened"), 204);
   database().exec("INSERT INTO metrics VALUES('2020-01-01','old',42)");
   assert.equal(await send("opened"), 204);
-  const rows = report();
+  const rows = await report();
   assert.equal(rows.length, 1);
   assert.deepEqual(
     { ...rows[0] },

@@ -4,8 +4,12 @@ import { chmodSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { database, decrypt } from "../src/lib/server/db";
 import { purgeExpired, workspace } from "../src/lib/server/trips";
-
 async function run() {
+  if (process.env.GATELEAF_DATABASE_URL || process.env.VERCEL) {
+    throw new Error(
+      "The SQLite archive command is only for the local storage mode.",
+    );
+  }
   const [mode, input, output] = process.argv.slice(2);
   if (!input || (mode === "restore" ? !output : mode !== "backup" || output)) {
     throw Error(
@@ -54,12 +58,12 @@ async function run() {
       snapshot.exec(
         "DELETE FROM sessions; DELETE FROM invitations; DELETE FROM recovery; DELETE FROM limits;",
       );
-      purgeExpired();
+      await purgeExpired();
       let trips = 0;
       for (const user of snapshot.prepare("SELECT id,name FROM users").all()) {
         const id = String(user.id);
         const username = decrypt("user/" + id, String(user.name));
-        trips += workspace({ id, username }).trips.length;
+        trips += (await workspace({ id, username })).trips.length;
       }
       console.log("Verified encrypted " + mode + ". Readable trips:", trips);
     } finally {

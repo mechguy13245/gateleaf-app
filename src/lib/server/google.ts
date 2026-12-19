@@ -14,8 +14,7 @@ import {
   googleFlowActive,
 } from "./auth";
 import { decrypt, encrypt, rateLimit, StoreError } from "./db";
-
-const duration = 10 * 60_000;
+const duration = 10 * 60000;
 const storageKey = "gateleaf-google";
 const flowId = z.string().regex(/^[\w-]{43}$/);
 const flowSchema = z.object({
@@ -29,7 +28,6 @@ const pendingSchema = flowSchema.omit({ storage: true }).extend({
   issuer: z.string(),
   subject: z.string().uuid(),
 });
-
 // Only the publishable key is needed. Management and service credentials are
 // deliberately absent from this module and never sent to the browser.
 export function googleConfiguration() {
@@ -52,7 +50,6 @@ export function googleConfiguration() {
     return null;
   return { origin: url.origin, key };
 }
-
 function site(req: Request) {
   const origin = expectedOrigin(req);
   const configured = process.env.GATELEAF_ORIGIN;
@@ -64,7 +61,6 @@ function site(req: Request) {
     throw new StoreError(503, "Google sign-in is unavailable on this address.");
   return origin;
 }
-
 function cookieName(origin: string, pending = false) {
   return (
     (origin.startsWith("https:") ? "__Host-" : "") +
@@ -72,7 +68,6 @@ function cookieName(origin: string, pending = false) {
     (pending ? "pending" : "flow")
   );
 }
-
 function cookie(origin: string, value: unknown | null, pending = false) {
   const encoded =
     value === null
@@ -93,7 +88,6 @@ function cookie(origin: string, value: unknown | null, pending = false) {
     (origin.startsWith("https:") ? "; Secure" : "")
   );
 }
-
 function readCookie(req: Request, origin: string, pending = false): unknown {
   const prefix = cookieName(origin, pending) + "=";
   const values = req.headers
@@ -113,7 +107,6 @@ function readCookie(req: Request, origin: string, pending = false): unknown {
     ),
   );
 }
-
 function headers() {
   return new Headers({
     "Cache-Control": "private, no-store, max-age=0",
@@ -122,7 +115,6 @@ function headers() {
     "X-Robots-Tag": "noindex, nofollow",
   });
 }
-
 function errorResponse(error: unknown) {
   return Response.json(
     {
@@ -137,7 +129,6 @@ function errorResponse(error: unknown) {
     },
   );
 }
-
 async function requestedFlow(req: Request) {
   if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
     throw new StoreError(415, "Use a JSON request.");
@@ -163,7 +154,6 @@ async function requestedFlow(req: Request) {
     throw new StoreError(400, "Start Google sign-in again.");
   }
 }
-
 function client(
   config: NonNullable<ReturnType<typeof googleConfiguration>>,
   values: Record<string, string> = {},
@@ -189,12 +179,11 @@ function client(
       fetch(input, {
         ...init,
         redirect: "error",
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(15000),
       }),
   });
   return { auth, values };
 }
-
 export async function startGoogle(req: Request) {
   let auth: InstanceType<typeof AuthClient> | undefined;
   try {
@@ -204,9 +193,9 @@ export async function startGoogle(req: Request) {
       config = googleConfiguration();
     if (!config)
       throw new StoreError(503, "Google sign-in is not available yet.");
-    const user = currentUser(req);
-    if (req.headers.has("X-Gateleaf-User")) requireUser(req);
-    rateLimit("google-start", 80, 60_000);
+    const user = await currentUser(req);
+    if (req.headers.has("X-Gateleaf-User")) await requireUser(req);
+    await rateLimit("google-start", 80, 60000);
     const current = client(config);
     auth = current.auth;
     await auth.initialize();
@@ -230,7 +219,7 @@ export async function startGoogle(req: Request) {
     const h = headers();
     h.append("Set-Cookie", cookie(origin, state));
     h.append("Set-Cookie", cookie(origin, null, true));
-    rememberGoogleFlow(flow, state.expires);
+    await rememberGoogleFlow(flow, state.expires);
     return Response.json({ url: data.url, flow }, { headers: h });
   } catch (error) {
     return errorResponse(error);
@@ -238,7 +227,6 @@ export async function startGoogle(req: Request) {
     await auth?.dispose();
   }
 }
-
 export async function callbackGoogle(req: Request) {
   let origin: string;
   try {
@@ -261,7 +249,7 @@ export async function callbackGoogle(req: Request) {
     if (
       state.expires <= Date.now() ||
       state.expires > Date.now() + duration ||
-      !consumeGoogleFlow(flow)
+      !(await consumeGoogleFlow(flow))
     ) {
       result = "google-expired";
       throw new Error();
@@ -297,15 +285,15 @@ export async function callbackGoogle(req: Request) {
     temporarySession = false;
     const pending = {
       flow,
-      expires: Date.now() + 60_000,
+      expires: Date.now() + 60000,
       previous: state.previous,
       account: state.account,
       issuer: config.origin,
       subject: user.id,
     };
-    if (googleFlowActive(flow, "cancelled")) throw new Error();
+    if (await googleFlowActive(flow, "cancelled")) throw new Error();
     pendingCookie = cookie(origin, pending, true);
-    rememberGoogleFlow(flow, pending.expires, "complete");
+    await rememberGoogleFlow(flow, pending.expires, "complete");
     result = "google-ready";
   } catch {
     /* Provider messages, codes and tokens never enter logs or redirects. */
@@ -326,7 +314,6 @@ export async function callbackGoogle(req: Request) {
   h.set("Location", destination.href);
   return new Response(null, { status: 303, headers: h });
 }
-
 export async function completeGoogle(req: Request) {
   let origin: string | undefined;
   let clearPending = false;
@@ -344,9 +331,9 @@ export async function completeGoogle(req: Request) {
     clearPending = true;
     if (
       pending.expires <= Date.now() ||
-      pending.expires > Date.now() + 60_000 ||
-      googleFlowActive(pending.flow, "cancelled") ||
-      !googleFlowActive(pending.flow, "complete")
+      pending.expires > Date.now() + 60000 ||
+      (await googleFlowActive(pending.flow, "cancelled")) ||
+      !(await googleFlowActive(pending.flow, "complete"))
     )
       throw new StoreError(400, "Google sign-in expired. Please start again.");
     if (
@@ -357,7 +344,7 @@ export async function completeGoogle(req: Request) {
         409,
         "The active account changed. Start Google sign-in again.",
       );
-    const { cookie: session, user } = signInGoogle(
+    const { cookie: session, user } = await signInGoogle(
       req,
       pending.issuer,
       pending.subject,
@@ -378,15 +365,14 @@ export async function completeGoogle(req: Request) {
     return response;
   }
 }
-
 export async function cancelGoogle(req: Request) {
   try {
     if (req.method !== "POST" || !sameOrigin(req))
       throw new StoreError(403, "Please use Gateleaf from the original site.");
     const origin = site(req);
     const flow = await requestedFlow(req);
-    rateLimit("google-cancel", 120, 60_000);
-    if (!cancelGoogleFlow(flow))
+    await rateLimit("google-cancel", 120, 60000);
+    if (!(await cancelGoogleFlow(flow)))
       return Response.json(
         {
           cancelled: false,

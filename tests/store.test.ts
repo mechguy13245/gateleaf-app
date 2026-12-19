@@ -8,7 +8,6 @@ import { GET, POST } from "../src/app/api/workspace/route";
 import { database } from "../src/lib/server/db";
 import { requireUser, sameOrigin } from "../src/lib/store";
 import type { Reply, Trip } from "../src/lib/types";
-
 const directory = mkdtempSync(join(tmpdir(), "gateleaf-workspace-"));
 process.env.GATELEAF_DATA_DIR = directory;
 delete process.env.GATELEAF_ENCRYPTION_KEY;
@@ -17,12 +16,12 @@ after(() => {
   database().close();
   rmSync(directory, { recursive: true, force: true });
 });
-
 const origin = "http://127.0.0.1:3026";
 const url = origin + "/api/workspace";
 const password = randomBytes(20).toString("hex");
-type Session = { cookie: string };
-
+type Session = {
+  cookie: string;
+};
 function fixture(): Trip {
   const person = {
     id: randomUUID(),
@@ -64,7 +63,6 @@ function fixture(): Trip {
     scopeConfirmed: true,
   };
 }
-
 async function request(
   session: Session,
   action?: unknown,
@@ -95,7 +93,6 @@ async function request(
   }
   return data;
 }
-
 async function register(username: string) {
   const session = { cookie: "" };
   const data = await request(session, {
@@ -107,7 +104,6 @@ async function register(username: string) {
   assert.match(session.cookie, /^gateleaf=[a-zA-Z0-9_-]{43}$/);
   return session;
 }
-
 test("empty guest state, same-origin enforcement, invalid input, auth and logout", async () => {
   const guest = { cookie: "" };
   assert.deepEqual(await request(guest), {
@@ -164,13 +160,15 @@ test("empty guest state, same-origin enforcement, invalid input, auth and logout
     409,
   );
   assert.equal(
-    requireUser(new Request(url, { headers: session })).username,
+    (await requireUser(new Request(url, { headers: session }))).username,
     "Trial-01",
   );
   const first = { ...session };
   assert.equal((await request(session, { action: "logout" })).user, null);
   assert.equal((await request(first)).user, null);
-  assert.throws(() => requireUser(new Request(url, { headers: first })));
+  await assert.rejects(
+    async () => await requireUser(new Request(url, { headers: first })),
+  );
   await request(
     first,
     { action: "login", username: "trial-01", password: password + "!" },
@@ -184,7 +182,6 @@ test("empty guest state, same-origin enforcement, invalid input, auth and logout
   assert.equal(login.user?.username, "Trial-01");
   assert.notEqual(guest.cookie, first.cookie);
 });
-
 test("persist encrypted trip, reject duplicate and stale writes, append-only submissions", async () => {
   const session = await register("Encrypted_Organizer");
   const initial = fixture();
@@ -249,7 +246,6 @@ test("persist encrypted trip, reject duplicate and stale writes, append-only sub
   );
   await request(session, { action: "save", trip: updated }, 409);
 });
-
 test("private group membership, single-use codes, rotation, revocation and organizer deletion", async () => {
   const owner = await register("GroupOwner");
   const guest = await register("GroupCompanion");
@@ -321,7 +317,6 @@ test("private group membership, single-use codes, rotation, revocation and organ
   ]);
   await request(outsider, { action: "accept", token: pending.token }, 404);
 });
-
 test("member departure, expiry and authenticated account erasure", async () => {
   const owner = await register("ExpiryOwner");
   const guest = await register("ExpiryCompanion");
@@ -340,7 +335,7 @@ test("member departure, expiry and authenticated account erasure", async () => {
   await request(owner, { action: "erase", password: password + "wrong" }, 403);
   const other = { cookie: "" };
   await request(other, { action: "login", username: "ExpiryOwner", password });
-  const before = requireUser(new Request(url, { headers: owner }));
+  const before = await requireUser(new Request(url, { headers: owner }));
   await request(owner, { action: "erase", password });
   assert.equal((await request(other)).user, null);
   assert.equal(
@@ -353,7 +348,6 @@ test("member departure, expiry and authenticated account erasure", async () => {
   database().prepare("UPDATE sessions SET expires=0").run();
   assert.equal((await request(guest)).user, null);
 });
-
 test("five-account groups do not disclose other companions", async () => {
   const owner = await register("RoomOwner");
   const trip = fixture();
@@ -377,7 +371,6 @@ test("five-account groups do not disclose other companions", async () => {
     assert.equal((await request(guest)).members[tripId].length, 1);
   }
 });
-
 test("encrypted records cannot be reassigned to a different user or trip", async () => {
   const first = await register("PrivateOwner");
   const second = await register("PrivateReader");
@@ -388,15 +381,14 @@ test("encrypted records cannot be reassigned to a different user or trip", async
     trip: { ...trip, title: "Second account" },
   });
   const db = database();
-  const firstOwner = requireUser(new Request(url, { headers: first }));
-  const secondOwner = requireUser(new Request(url, { headers: second }));
+  const firstOwner = await requireUser(new Request(url, { headers: first }));
+  const secondOwner = await requireUser(new Request(url, { headers: second }));
   db.prepare(
     "UPDATE trips SET data=(SELECT data FROM trips WHERE account=?) WHERE account=?",
   ).run(firstOwner.id, secondOwner.id);
   await request(second, undefined, 500);
   assert.equal((await request(first)).trips[0].title, trip.title);
 });
-
 test("origin-pinned HTTPS sessions use host-only secure cookies", async () => {
   process.env.GATELEAF_ORIGIN = "https://gateleaf.example";
   try {
@@ -424,7 +416,6 @@ test("origin-pinned HTTPS sessions use host-only secure cookies", async () => {
     delete process.env.GATELEAF_ORIGIN;
   }
 });
-
 test("invitation checks are rate-limited per account", async () => {
   const session = await register("SpacedRequests");
   const other = await register("OtherRequests");
@@ -436,7 +427,6 @@ test("invitation checks are rate-limited per account", async () => {
   await request(session, action, 429);
   await request(other, action, 404);
 });
-
 test("an account change in a second browser tab cannot redirect a stale form submission", async () => {
   const owner = await register("Tab_A");
   const guest = await register("Tab_B");
@@ -455,8 +445,8 @@ test("an account change in a second browser tab cannot redirect a stale form sub
     POST(
       new Request(url, { method: "POST", headers, body: JSON.stringify(data) }),
     );
-  assert.throws(
-    () => requireUser(new Request(url, { headers })),
+  await assert.rejects(
+    async () => await requireUser(new Request(url, { headers })),
     /active account changed/,
   );
   assert.equal((await post({ action: "save", trip: saved })).status, 409);
@@ -469,12 +459,11 @@ test("an account change in a second browser tab cannot redirect a stale form sub
     200,
   );
 });
-
 test("ordinary reads and rejected saves do not renew a legacy trip", async () => {
   const session = await register("RenewedTrip");
   const trip = (await request(session, { action: "save", trip: fixture() }))
     .trips[0];
-  const soon = Date.now() + 3_600_000;
+  const soon = Date.now() + 3600000;
   database()
     .prepare("UPDATE trips SET expires=? WHERE id=?")
     .run(soon, trip.id);
@@ -496,7 +485,6 @@ test("ordinary reads and rejected saves do not renew a legacy trip", async () =>
   );
   assert.deepEqual(Object.keys(updated.expires!), [trip.id]);
 });
-
 test("reset codes require password confirmation, rotate atomically and revoke every old session", async () => {
   const username = "Recovery_test";
   const owner = await register(username);
@@ -546,7 +534,6 @@ test("reset codes require password confirmation, rotate atomically and revoke ev
   await request(anon, { action: "erase", password: reset.password });
   await request(anon, { ...reset, code: next.recoveryCode }, 400);
 });
-
 test("an explicit extension is private, stale-safe, and survives ordinary saves", async () => {
   const owner = await register("extended_trip");
   const peer = await register("other_trip");
@@ -571,7 +558,6 @@ test("an explicit extension is private, stale-safe, and survives ordinary saves"
   });
   assert.equal(next.expires![trip.id], extension.expires);
 });
-
 test("recovery is optional at registration and a login cannot issue a replacement", async () => {
   const session = { cookie: "" };
   const username = "first_time_recovery";

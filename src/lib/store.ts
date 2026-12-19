@@ -14,9 +14,7 @@ import {
 import { rateLimit, StoreError } from "./server/db";
 import { eraseAccount, mutate, purgeExpired, workspace } from "./server/trips";
 import { googleConfiguration } from "./server/google";
-
 export { requireUser, sameOrigin, rateLimit, StoreError };
-
 const password = z.string().max(128);
 const tripId = z
   .string()
@@ -63,7 +61,6 @@ const bodySchema = z.discriminatedUnion("action", [
   }),
   z.object({ action: z.literal("status"), tripId, done: z.boolean() }),
 ]);
-
 async function readAction(req: Request) {
   if (
     req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !==
@@ -94,7 +91,6 @@ async function readAction(req: Request) {
     );
   }
 }
-
 function json(data: unknown, status = 200, cookie?: string) {
   if (
     data &&
@@ -113,43 +109,42 @@ function json(data: unknown, status = 200, cookie?: string) {
     },
   });
 }
-
 export async function handleWorkspace(req: Request) {
   try {
     if (req.method === "GET") {
-      purgeExpired();
-      return json(workspace(currentUser(req)));
+      await purgeExpired();
+      return json(await workspace(await currentUser(req)));
     }
     if (!sameOrigin(req))
       throw new StoreError(403, "Please use Gateleaf from the original site.");
     const input = await readAction(req);
-    purgeExpired();
+    await purgeExpired();
     if (input.action === "reset") {
-      if (currentUser(req))
+      if (await currentUser(req))
         throw new StoreError(409, "Sign out before resetting a password.");
       const recoveryCode = await resetPassword(input);
-      return json({ ...workspace(null), recoveryCode });
+      return json({ ...(await workspace(null)), recoveryCode });
     }
     if ("username" in input) {
       const { user, cookie } = await authenticate(req, input);
       const recoveryCode =
         input.action === "register" && input.offerRecovery
-          ? issueRecoveryCode(user.id)
+          ? await issueRecoveryCode(user.id)
           : undefined;
-      return json({ ...workspace(user), recoveryCode }, 200, cookie);
+      return json({ ...(await workspace(user)), recoveryCode }, 200, cookie);
     }
     if (input.action === "logout") {
-      if (req.headers.has("X-Gateleaf-User") && currentUser(req))
-        requireUser(req);
-      return json(workspace(null), 200, signOut(req));
+      if (req.headers.has("X-Gateleaf-User") && (await currentUser(req)))
+        await requireUser(req);
+      return json(await workspace(null), 200, await signOut(req));
     }
-    const user = requireUser(req);
-    rateLimit("workspace/" + user.id, 240, 60_000);
+    const user = await requireUser(req);
+    await rateLimit("workspace/" + user.id, 240, 60000);
     if (input.action === "recoveryCode") {
       await verifyPassword(req, user, input.password);
       return json({
-        ...workspace(user),
-        recoveryCode: issueRecoveryCode(user.id),
+        ...(await workspace(user)),
+        recoveryCode: await issueRecoveryCode(user.id),
       });
     }
     if (input.action === "erase") {
@@ -159,23 +154,23 @@ export async function handleWorkspace(req: Request) {
             400,
             "Confirm deletion of your Gateleaf account.",
           );
-        requireRecentGoogleSignIn(req, user);
+        await requireRecentGoogleSignIn(req, user);
       } else {
         if (input.password === undefined)
           throw new StoreError(400, "Enter your Gateleaf password.");
         await verifyPassword(req, user, input.password);
       }
-      eraseAccount(user);
-      return json(workspace(null), 200, signOut(req));
+      await eraseAccount(user);
+      return json(await workspace(null), 200, await signOut(req));
     }
     if (
       input.action === "accept" ||
       input.action === "invite" ||
       input.action === "previewInvite"
     ) {
-      rateLimit("invitation/" + user.id, 20, 5 * 60_000);
+      await rateLimit("invitation/" + user.id, 20, 5 * 60000);
     }
-    return json(mutate(user, input));
+    return json(await mutate(user, input));
   } catch (error) {
     if (error instanceof StoreError)
       return json({ error: error.message }, error.status);

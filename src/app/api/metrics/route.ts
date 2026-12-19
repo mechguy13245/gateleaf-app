@@ -2,7 +2,6 @@ import { sameOrigin } from "@/lib/server/auth";
 import { rateLimit, StoreError } from "@/lib/server/db";
 import { events } from "@/lib/metrics";
 import { count } from "@/lib/server/metrics";
-
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
@@ -28,8 +27,8 @@ export async function POST(req: Request) {
     }
   }
   try {
-    rateLimit("aggregate-events", 600, 60_000);
-    count(event);
+    await rateLimit("aggregate-events", 600, 60000);
+    await count(event);
     return reply(204);
   } catch (error) {
     return reply(error instanceof StoreError ? error.status : 503);

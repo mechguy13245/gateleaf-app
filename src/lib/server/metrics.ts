@@ -1,32 +1,40 @@
-import { database, transaction } from "./db";
+import { store, storageMode, transaction } from "./db";
 import type { Metric } from "../metrics";
 
-export function count(event: Metric) {
-  transaction((db) => {
-    db.exec(`CREATE TABLE IF NOT EXISTS metrics(
-      day TEXT NOT NULL,event TEXT NOT NULL,n INTEGER NOT NULL,
-      PRIMARY KEY(day,event)
-    ) STRICT`);
-    db.prepare(
-      `INSERT INTO metrics VALUES(date('now'),?,1)
-      ON CONFLICT(day,event) DO UPDATE SET n=n+1`,
-    ).run(event);
-    db.exec("DELETE FROM metrics WHERE day < date('now','-29 days')");
+function oldestDay() {
+  return new Date(Date.now() - 29 * 86_400_000).toISOString().slice(0, 10);
+}
+export async function count(event: Metric) {
+  await transaction(async (db) => {
+    if (storageMode() === "sqlite") {
+      await db.exec(`CREATE TABLE IF NOT EXISTS metrics(
+        day TEXT NOT NULL,event TEXT NOT NULL,n INTEGER NOT NULL,
+        PRIMARY KEY(day,event)
+      ) STRICT`);
+    }
+    await db
+      .prepare(
+        `INSERT INTO metrics VALUES(?,?,1)
+      ON CONFLICT(day,event) DO UPDATE SET n=metrics.n+1`,
+      )
+      .run(new Date().toISOString().slice(0, 10), event);
+    await db.prepare("DELETE FROM metrics WHERE day < ?").run(oldestDay());
   });
 }
-export function report() {
-  const db = database();
+export async function report() {
+  const db = store();
   if (
-    !db
+    storageMode() === "sqlite" &&
+    !(await db
       .prepare(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='metrics'",
       )
-      .get()
+      .get())
   )
     return [];
   return db
     .prepare(
-      "SELECT day,event,n FROM metrics WHERE day>=date('now','-29 days') ORDER BY day DESC,event",
+      "SELECT day,event,n FROM metrics WHERE day>=? ORDER BY day DESC,event",
     )
-    .all();
+    .all(oldestDay());
 }

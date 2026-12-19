@@ -4,14 +4,11 @@ import {
   readerIssue,
   ExtractionError,
 } from "@/lib/ai";
-import { sameOrigin, requireUser } from "@/lib/store";
+import { sameOrigin, requireUser, StoreError } from "@/lib/store";
+import { acquireAnalysis, releaseAnalysis } from "@/lib/server/admission";
 import { extractionSchema } from "@/lib/types";
-
 export const runtime = "nodejs";
 export const maxDuration = 120;
-const windowMs = 60 * 60 * 1000;
-const counters = new Map<string, { start: number; n: number }>();
-const active = new Set<string>();
 function json(body: unknown, status = 200) {
   return Response.json(body, {
     status,
@@ -22,13 +19,12 @@ export async function GET() {
   const info = modelInfo();
   return json({ ...info, issue: readerIssue(info) });
 }
-
 export async function POST(req: Request) {
   if (!sameOrigin(req))
     return json({ error: "Open Gateleaf in its own tab and try again." }, 403);
   let user;
   try {
-    user = requireUser(req);
+    user = await requireUser(req);
   } catch {
     return json({ error: "Sign in again to analyze documents." }, 401);
   }
@@ -40,19 +36,7 @@ export async function POST(req: Request) {
       { error: "Choose a file under 4 MiB or paste a shorter note." },
       413,
     );
-  const now = Date.now();
-  for (const [id, v] of counters)
-    if (now - v.start > windowMs) counters.delete(id);
-  const usage = counters.get(user.id) ?? { start: now, n: 0 };
-  if (usage.n >= 40 || active.has(user.id) || active.size >= 5)
-    return json(
-      {
-        error:
-          "Analysis is busy or you reached the hourly limit. Try later or enter the details manually.",
-      },
-      429,
-    );
-  active.add(user.id);
+  let lease: string | undefined;
   try {
     let form: FormData;
     try {
@@ -76,8 +60,7 @@ export async function POST(req: Request) {
       );
     if (typeof note === "string" && note.length > 16000)
       return json({ error: "Use a note under 16,000 characters." }, 400);
-    usage.n++;
-    counters.set(user.id, usage);
+    lease = await acquireAnalysis(user.id);
     const input =
       file instanceof File
         ? {
@@ -90,6 +73,8 @@ export async function POST(req: Request) {
     const { extraction, textPages } = await readDocument(input, req.signal);
     return json({ ...extractionSchema.parse(extraction), textPages });
   } catch (error) {
+    if (error instanceof StoreError)
+      return json({ error: error.message }, error.status);
     if (error instanceof ExtractionError)
       return json({ error: error.message, code: error.code }, error.status);
     return json(
@@ -97,6 +82,6 @@ export async function POST(req: Request) {
       422,
     );
   } finally {
-    active.delete(user.id);
+    if (lease) await releaseAnalysis(lease).catch(() => {});
   }
 }

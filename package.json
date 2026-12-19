@@ -43,6 +43,7 @@
     "next": "16.5.3",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
+    "pg": "^8.23.1",
     "react": "19.2.9",
     "react-dom": "19.2.9",
     "sharp": "^0.35.6",
@@ -51,6 +52,7 @@
   "devDependencies": {
     "@playwright/test": "^1.66.1",
     "@types/node": "^22",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9.39.5",

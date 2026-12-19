@@ -16,7 +16,6 @@ import {
   completeGoogle,
   cancelGoogle,
 } from "../src/lib/server/google";
-
 const directory = mkdtempSync(join(tmpdir(), "gateleaf-google-flow-"));
 process.env.GATELEAF_DATA_DIR = directory;
 delete process.env.GATELEAF_ENCRYPTION_KEY;
@@ -31,7 +30,10 @@ let subject = randomUUID();
 let provider = "google";
 let failUser = false;
 let holdToken: (() => Promise<void>) | undefined;
-const requests: Array<{ path: string; body?: Record<string, unknown> }> = [];
+const requests: Array<{
+  path: string;
+  body?: Record<string, unknown>;
+}> = [];
 globalThis.fetch = async (input, init) => {
   const url = new URL(String(input));
   assert.equal(url.origin, issuer);
@@ -75,7 +77,6 @@ after(() => {
   database().close();
   rmSync(directory, { recursive: true, force: true });
 });
-
 function request(
   path: string,
   cookie = "",
@@ -141,7 +142,6 @@ async function callback(cookie: string, query = "code=synthetic-code") {
     cookie: cookies(response),
   };
 }
-
 test("PKCE callback validates identity, uses local Supabase sign-out, then completes on the original same-origin session", async () => {
   const local = await authenticate(request("/api/workspace"), {
     action: "register",
@@ -154,8 +154,8 @@ test("PKCE callback validates identity, uses local Supabase sign-out, then compl
   const returned = await callback(flow.cookie);
   assert.equal(returned.location.searchParams.get("auth"), "google-ready");
   assert.equal(returned.location.searchParams.get("flow"), flow.flow);
-  assert.deepEqual(currentUser(request("/", previous)), local.user);
-  assert.equal(currentUser(request("/", returned.cookie)), null);
+  assert.deepEqual(await currentUser(request("/", previous)), local.user);
+  assert.equal(await currentUser(request("/", returned.cookie)), null);
   assert.ok(
     !returned.response.headers
       .getSetCookie()
@@ -174,7 +174,7 @@ test("PKCE callback validates identity, uses local Supabase sign-out, then compl
   );
   assert.equal(mismatched.status, 409);
   assert.equal(mismatched.headers.getSetCookie().length, 0);
-  assert.deepEqual(currentUser(request("/", previous)), local.user);
+  assert.deepEqual(await currentUser(request("/", previous)), local.user);
   // A stale popup did not consume the current flow or replace its cookie.
   const complete = await completeGoogle(
     request(
@@ -189,8 +189,8 @@ test("PKCE callback validates identity, uses local Supabase sign-out, then compl
   const completed = await complete.json();
   assert.equal(completed.ok, true);
   assert.equal(completed.flow, flow.flow);
-  assert.equal(currentUser(request("/", previous)), null);
-  const user = currentUser(request("/", cookies(complete)));
+  assert.equal(await currentUser(request("/", previous)), null);
+  const user = await currentUser(request("/", cookies(complete)));
   assert.equal(user?.provider, "google");
   assert.equal(completed.username, user?.username);
   assert.notEqual(user?.id, local.user.id);
@@ -202,7 +202,7 @@ test("PKCE callback validates identity, uses local Supabase sign-out, then compl
   assert.equal(lateCancel.status, 409);
   assert.equal((await lateCancel.json()).cancelled, false);
   assert.equal(lateCancel.headers.getSetCookie().length, 0);
-  assert.deepEqual(currentUser(request("/", cookies(complete))), user);
+  assert.deepEqual(await currentUser(request("/", cookies(complete))), user);
   const again = await completeGoogle(
     request(
       "/auth/google/complete",
@@ -232,11 +232,10 @@ test("PKCE callback validates identity, uses local Supabase sign-out, then compl
   ])
     assert.ok(!disk.includes(value));
 });
-
 test("callback errors, missing flow, unverified identities and replay never sign in", async () => {
   const count = () =>
     Number(database().prepare("SELECT COUNT(*) n FROM users").get()?.n);
-  const before = count();
+  const before = await count();
   const missing = await callback("");
   assert.equal(missing.location.searchParams.get("auth"), "google-error");
   assert.ok(!missing.location.searchParams.has("flow"));
@@ -263,11 +262,10 @@ test("callback errors, missing flow, unverified identities and replay never sign
     "google-error",
   );
   failUser = false;
-  assert.equal(count(), before);
+  assert.equal(await count(), before);
 });
-
 test("completion rejects a changed browser account and wrong Google reauthentication identity", async () => {
-  const initial = signInGoogle(request("/"), issuer, subject);
+  const initial = await signInGoogle(request("/"), issuer, subject);
   const previous = initial.cookie.split(";")[0];
   const first = await callback(
     (await start(previous, initial.user.username)).cookie,
@@ -287,7 +285,7 @@ test("completion rejects a changed browser account and wrong Google reauthentica
     ),
   );
   assert.equal(changed.status, 409);
-  assert.deepEqual(currentUser(request("/", other.cookie)), other.user);
+  assert.deepEqual(await currentUser(request("/", other.cookie)), other.user);
   const second = await start(previous, initial.user.username);
   subject = randomUUID();
   const wrong = await callback(second.cookie);
@@ -301,9 +299,8 @@ test("completion rejects a changed browser account and wrong Google reauthentica
     ),
   );
   assert.equal(denied.status, 409);
-  assert.deepEqual(currentUser(request("/", previous)), initial.user);
+  assert.deepEqual(await currentUser(request("/", previous)), initial.user);
 });
-
 test("auth endpoints require same-origin initiation and honor the disabled flag", async () => {
   const crossSite = new Request(origin + "/auth/google", {
     method: "POST",
@@ -320,11 +317,10 @@ test("auth endpoints require same-origin initiation and honor the disabled flag"
   assert.equal((await startGoogle(request("/auth/google"))).status, 503);
   process.env.GATELEAF_GOOGLE_ENABLED = "1";
 });
-
 test("cancellation survives callbacks before, during and after the provider exchange", async () => {
   const count = () =>
     Number(database().prepare("SELECT COUNT(*) n FROM sessions").get()?.n);
-  const before = count();
+  const before = await count();
   const cancel = async (flow: string, cookie: string) => {
     const r = await cancelGoogle(
       request("/auth/google/cancel", cookie, true, undefined, { flow }),
@@ -338,7 +334,6 @@ test("cancellation survives callbacks before, during and after the provider exch
     (await callback(early.cookie)).location.searchParams.get("auth"),
     "google-expired",
   );
-
   const during = await start();
   let release!: () => void;
   let started!: () => void;
@@ -364,7 +359,6 @@ test("cancellation survives callbacks before, during and after the provider exch
       .getSetCookie()
       .every((value) => value.includes("Max-Age=0")),
   );
-
   const ready = await start();
   const pending = await callback(ready.cookie);
   assert.equal(pending.location.searchParams.get("auth"), "google-ready");
@@ -375,5 +369,5 @@ test("cancellation survives callbacks before, during and after the provider exch
     }),
   );
   assert.equal(lateCompletion.status, 400);
-  assert.equal(count(), before);
+  assert.equal(await count(), before);
 });

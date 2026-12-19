@@ -16,7 +16,6 @@ import { database, StoreError } from "../src/lib/server/db";
 import { handleWorkspace } from "../src/lib/store";
 import { newTrip } from "../src/lib/trip";
 import type { Reply } from "../src/lib/types";
-
 const directory = mkdtempSync(join(tmpdir(), "gateleaf-identity-"));
 process.env.GATELEAF_DATA_DIR = directory;
 delete process.env.GATELEAF_ENCRYPTION_KEY;
@@ -25,12 +24,10 @@ after(() => {
   database().close();
   rmSync(directory, { recursive: true, force: true });
 });
-
 const issuer = "https://project.example";
 const origin = "https://gateleaf.example";
 const password = randomUUID();
 const erase = { action: "erase", confirmation: "DELETE" };
-
 function request(cookie = "", username?: string, body?: unknown) {
   return new Request(origin + "/api/workspace", {
     method: body ? "POST" : "GET",
@@ -43,9 +40,13 @@ function request(cookie = "", username?: string, body?: unknown) {
     body: JSON.stringify(body),
   });
 }
-
 async function send(
-  session: { cookie: string; user?: { username: string } },
+  session: {
+    cookie: string;
+    user?: {
+      username: string;
+    };
+  },
   body?: unknown,
   expected = 200,
 ): Promise<Reply> {
@@ -56,7 +57,6 @@ async function send(
   assert.match(reply.headers.get("cache-control") ?? "", /no-store/);
   return reply.json();
 }
-
 test("only the verified issuer and subject select a Google workspace, with a private Gateleaf alias", async () => {
   const subject = randomUUID();
   const credentials = { username: subject, password };
@@ -69,11 +69,10 @@ test("only the verified issuer and subject select a Google workspace, with a pri
     trip: newTrip("Local trip"),
   });
   await send(local, erase, 400);
-
-  const first = signInGoogle(request(local.cookie), issuer, subject);
+  const first = await signInGoogle(request(local.cookie), issuer, subject);
   const { username } = first.user;
   assert.notEqual(first.user.id, local.user.id);
-  assert.equal(currentUser(request(local.cookie)), null);
+  assert.equal(await currentUser(request(local.cookie)), null);
   assert.match(
     first.cookie,
     /^__Host-gateleaf=[\w-]{43}; HttpOnly; Path=\/; SameSite=Strict; Max-Age=604800; Secure$/,
@@ -98,12 +97,11 @@ test("only the verified issuer and subject select a Google workspace, with a pri
   ]) {
     assert.ok(!disk.includes(value));
   }
-
-  const other = signInGoogle(request(), "https://other.example", subject);
+  const other = await signInGoogle(request(), "https://other.example", subject);
   assert.notEqual(other.user.username, username);
   assert.deepEqual((await send(other)).trips, []);
   await send({ ...other, user: first.user }, { action: "logout" }, 409);
-  const again = signInGoogle(request(), issuer, subject.toUpperCase());
+  const again = await signInGoogle(request(), issuer, subject.toUpperCase());
   assert.notEqual(again.cookie, first.cookie);
   assert.deepEqual(await send(again), saved);
   await send(first, { action: "logout" });
@@ -115,13 +113,12 @@ test("only the verified issuer and subject select a Google workspace, with a pri
   });
   assert.deepEqual(await send(restored), original);
 });
-
 test("a Google account cannot gain local password or recovery credentials", async () => {
-  const google = signInGoogle(request(), issuer, randomUUID());
+  const google = await signInGoogle(request(), issuer, randomUUID());
   const { id, username } = google.user;
   const guest = { cookie: "" };
   await send(google, { action: "recoveryCode", password }, 403);
-  assert.throws(() => issueRecoveryCode(id), StoreError);
+  await assert.rejects(async () => await issueRecoveryCode(id), StoreError);
   for (const action of ["login", "register", "reset"]) {
     await send(guest, { action, username, password, code: "invalid" }, 400);
   }
@@ -134,16 +131,15 @@ test("a Google account cannot gain local password or recovery credentials", asyn
       ?.verifier,
     "",
   );
-  assert.deepEqual(currentUser(request(google.cookie)), google.user);
+  assert.deepEqual(await currentUser(request(google.cookie)), google.user);
 });
-
 test("Google erasure requires explicit confirmation and a fresh sign-in in this session", async () => {
   const subject = randomUUID();
-  const stale = signInGoogle(request(), issuer, subject);
+  const stale = await signInGoogle(request(), issuer, subject);
   const trip = newTrip();
   await send(stale, { action: "save", trip });
   const { token } = await send(stale, { action: "invite", tripId: trip.id });
-  const companion = signInGoogle(request(), issuer, randomUUID());
+  const companion = await signInGoogle(request(), issuer, randomUUID());
   const joined = await send(companion, { action: "accept", token });
   assert.deepEqual(joined.members[trip.id][0], {
     username: stale.user.username,
@@ -156,8 +152,8 @@ test("Google erasure requires explicit confirmation and a fresh sign-in in this 
   await send({ ...stale, user: companion.user }, erase, 409);
   database()
     .prepare("UPDATE sessions SET expires=expires-? WHERE account=?")
-    .run(11 * 60_000, stale.user.id);
-  const recent = signInGoogle(request(), issuer, subject);
+    .run(11 * 60000, stale.user.id);
+  const recent = await signInGoogle(request(), issuer, subject);
   await send(stale, erase, 403);
   assert.equal((await send(stale)).trips.length, 1);
   assert.equal((await send(recent, erase)).user, null);
@@ -174,29 +170,34 @@ test("Google erasure requires explicit confirmation and a fresh sign-in in this 
   assert.deepEqual(retained.members[trip.id], [
     { username: companion.user.username, owner: true, done: false },
   ]);
-  const recreated = signInGoogle(request(), issuer, subject);
+  const recreated = await signInGoogle(request(), issuer, subject);
   assert.notEqual(recreated.user.id, stale.user.id);
   assert.deepEqual((await send(recreated)).trips, []);
 });
-
-test("callback markers are opaque, one use only, and expire within ten minutes", () => {
+test("callback markers are opaque, one use only, and expire within ten minutes", async () => {
   const state = randomBytes(32).toString("base64url");
-  assert.throws(
-    () => rememberGoogleFlow("short", Date.now() + 60_000),
+  await assert.rejects(
+    async () => await rememberGoogleFlow("short", Date.now() + 60000),
     StoreError,
   );
-  assert.throws(
-    () => rememberGoogleFlow(state, Date.now() + 11 * 60_000),
+  await assert.rejects(
+    async () => await rememberGoogleFlow(state, Date.now() + 11 * 60000),
     StoreError,
   );
-  assert.throws(() => rememberGoogleFlow(state, Date.now()), StoreError);
-  assert.equal(consumeGoogleFlow(state), false);
-  rememberGoogleFlow(state, Date.now() + 60_000);
+  await assert.rejects(
+    async () => await rememberGoogleFlow(state, Date.now()),
+    StoreError,
+  );
+  assert.equal(await consumeGoogleFlow(state), false);
+  await rememberGoogleFlow(state, Date.now() + 60000);
   assert.ok(!readFileSync(join(directory, "gateleaf.sqlite")).includes(state));
-  assert.equal(consumeGoogleFlow(randomBytes(32).toString("base64url")), false);
-  assert.equal(consumeGoogleFlow(state), true);
-  assert.equal(consumeGoogleFlow(state), false);
-  rememberGoogleFlow(state, Date.now() + 60_000);
+  assert.equal(
+    await consumeGoogleFlow(randomBytes(32).toString("base64url")),
+    false,
+  );
+  assert.equal(await consumeGoogleFlow(state), true);
+  assert.equal(await consumeGoogleFlow(state), false);
+  await rememberGoogleFlow(state, Date.now() + 60000);
   database().prepare("UPDATE limits SET expires=0 WHERE attempts=0").run();
-  assert.equal(consumeGoogleFlow(state), false);
+  assert.equal(await consumeGoogleFlow(state), false);
 });
