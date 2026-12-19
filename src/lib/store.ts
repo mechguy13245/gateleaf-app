@@ -12,7 +12,13 @@ import {
   resetPassword,
 } from "./server/auth";
 import { rateLimit, StoreError } from "./server/db";
-import { eraseAccount, mutate, purgeExpired, workspace } from "./server/trips";
+import {
+  eraseAccount,
+  mutate,
+  previewInvitation,
+  purgeExpired,
+  workspace,
+} from "./server/trips";
 import { googleConfiguration } from "./server/google";
 export { requireUser, sameOrigin, rateLimit, StoreError };
 const password = z.string().max(128);
@@ -45,10 +51,11 @@ const bodySchema = z.discriminatedUnion("action", [
     trip: tripSchema.extend({ id: tripId }),
   }),
   z.object({
-    action: z.enum(["delete", "invite", "revoke"]),
+    action: z.enum(["delete", "invite", "revoke", "leave"]),
     tripId,
     version: z.number().int().optional(),
   }),
+  z.object({ action: z.literal("sharing"), tripId, shared: z.boolean() }),
   z.object({
     action: z.enum(["accept", "previewInvite"]),
     token: z.string().min(1).max(128),
@@ -137,6 +144,19 @@ export async function handleWorkspace(req: Request) {
       if (req.headers.has("X-Gateleaf-User") && (await currentUser(req)))
         await requireUser(req);
       return json(await workspace(null), 200, await signOut(req));
+    }
+    // GL-043: someone opening an invitation before they have an account sees
+    // who invited them and what joining shares. The link itself is the secret.
+    if (
+      input.action === "previewInvite" &&
+      !req.headers.has("X-Gateleaf-User") &&
+      !(await currentUser(req))
+    ) {
+      await rateLimit("invitation-preview", 120, 60000);
+      return json({
+        ...(await workspace(null)),
+        invitation: await previewInvitation(null, input.token),
+      });
     }
     const user = await requireUser(req);
     await rateLimit("workspace/" + user.id, 240, 60000);
