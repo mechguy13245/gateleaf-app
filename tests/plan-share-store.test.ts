@@ -257,11 +257,12 @@ test("requests are same-origin, signed in, bounded and privacy-checked", async (
   const trip = await savedTrip(owner);
   const body = { action: "share", trip: trip.id, plan: shared() };
   await api(null, body, { status: 401 });
-  for (const headers of [
+  const foreign: Record<string, string>[] = [
     { origin: "https://not-gateleaf.invalid" },
     { origin: "null" },
     { "sec-fetch-site": "cross-site" },
-  ])
+  ];
+  for (const headers of foreign)
     await api(owner, body, { status: 403, headers });
   await api(owner, body, { status: 415, headers: { "content-type": "text/plain" } });
   await api(owner, "{", { status: 400 });
