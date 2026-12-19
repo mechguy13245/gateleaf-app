@@ -51,6 +51,26 @@ const departing = /\b(?:depart(?:ure|s|ed|ing)?|leav(?:es?|ing))\b/i;
 const onward =
   /\b(?:connect(?:ion|ing|s)?|onward|continu(?:e|ing)|transit|en[ -]?route)(?: flight)? (?:to|for)\b/i;
 
+// Dates a voucher prints about the booking itself, never about the nights.
+const notStay =
+  /\b(?:cancel(?:led|lation|ling)?|refund(?:able|ed)?|booked on|booking date|date of booking|issued|issue date|payment|pay by|paid|deposit|deadline|expir(?:es|ed|y|ation))\b/i;
+// "Free cancellation ends 3 September 2027" is not a checkout. A date-only
+// excerpt takes the wording of the printed lines it comes from.
+export function nonStayDate(key: FieldKey, quote: string, text: string) {
+  if (key !== "checkIn" && key !== "checkOut") return false;
+  const own = key === "checkIn" ? checkIn : checkOut;
+  if (own.test(quote)) return false;
+  if (notStay.test(quote)) return true;
+  const lines = text
+    .split(/\r?\n/)
+    .map(normalize)
+    .filter((line) => line.includes(quote));
+  return (
+    lines.length > 0 &&
+    lines.every((line) => notStay.test(line) && !own.test(line))
+  );
+}
+
 // A model can quote just the date or mailbox. Use its immediately preceding
 // label only when the excerpt identifies a single occurrence in the source.
 function hasLabel(label: RegExp, quote: string, source: string) {
