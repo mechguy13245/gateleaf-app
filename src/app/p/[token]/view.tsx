@@ -75,8 +75,8 @@ function Footer({ children }: { children?: ReactNode }) {
       <div className={`${styles.wrap} ${styles.footerInner}`}>
         <Brand />
         <p>
-          Gateleaf shares only these plan ideas: never the traveler’s request,
-          documents or account. {children}
+          A shared Gateleaf plan shows provisional ideas only: never the
+          traveler’s request, documents or account. {children}
         </p>
       </div>
     </footer>
@@ -111,7 +111,11 @@ export function SharedPlanView({
         </p>
         <SharedPlanActions token={token} plan={plan} until={until} />
       </Cover>
-      <div className={`${styles.wrap} ${styles.body}`}>
+      <div
+        className={`${styles.wrap} ${styles.body} ${
+          stops.length || estimate ? "" : styles.single
+        }`}
+      >
         <aside className={styles.note} role="note" aria-label="Provisional plan">
           <strong>Provisional ideas — no bookings are confirmed.</strong>{" "}
           Suggestions to discuss and adapt. Check opening times, transport and
@@ -146,7 +150,7 @@ export function SharedPlanView({
             )}
           </section>
         )}
-        <section aria-labelledby="day-by-day">
+        <section className={styles.daysSection} aria-labelledby="day-by-day">
           <h2 className={styles.label} id="day-by-day">
             Day by day
           </h2>

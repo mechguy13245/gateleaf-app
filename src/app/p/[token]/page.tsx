@@ -36,21 +36,11 @@ export async function generateMetadata({
     load(token),
     headers().then((list) => shareOrigin(list.get("host"))),
   ]);
+  // Unknown, stopped and expired links 404 before anything streams. Their
+  // previews fall back to the generic Gateleaf metadata, never a plan's.
+  if (!share) notFound();
   const base = origin ? { metadataBase: new URL(origin) } : {};
   const robots = { index: false, follow: false, nocache: true };
-  if (!share) {
-    const title = "This shared plan isn’t available · Gateleaf";
-    const description =
-      "The link may have expired or been stopped. Plan your own Japan trip with Gateleaf.";
-    return {
-      ...base,
-      title: { absolute: title },
-      description,
-      robots,
-      openGraph: { type: "website", siteName: "Gateleaf", title, description, images: [image] },
-      twitter: { card: "summary_large_image", title, description, images: [image.url] },
-    };
-  }
   const stops = routeStops(share.plan.days);
   const description = `A ${share.plan.days.length}-day provisional Japan plan${
     stops.length ? `: ${routeLine(stops)}` : ""
