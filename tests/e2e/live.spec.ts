@@ -93,7 +93,7 @@ test(
     const config = await (await page.request.get("/api/analyze")).json();
     expect(config.provider).toBe(process.env.AI_PROVIDER || "bedrock");
     if (live) expect(config.configured).toBe(true);
-    const notes = page.locator("textarea").first();
+    const notes = page.getByLabel(/Notes or document text/);
     await btn("Load sample files").click();
     await expect(notes).toHaveValue(/Schedule of Stay/);
     await btn("Sign in to review").click();
@@ -106,21 +106,21 @@ test(
       if (r.url().endsWith("/api/analyze") && r.request().method() === "POST")
         results.push(r.status());
     });
-    async function read() {
-      await btn("Review with AI").click();
+    async function read(continuing = false) {
+      await btn(continuing ? "Continue review" : "Review with AI").click();
       await expect(
         page
           .getByText("Confirm what we found")
-          .or(page.locator(".problem"))
+          .or(page.getByRole("alert"))
           .first(),
       ).toBeVisible({ timeout: 310000 });
-      await expect(page.locator(".problem")).toHaveCount(0);
+      await expect(page.getByRole("alert")).toHaveCount(0);
     }
     async function confirm() {
       await page.getByLabel("I checked the details").check();
       await btn("Confirm & continue").click();
     }
-    await read();
+    await read(true);
     expect(results).toEqual([200, 200, 200]);
     await expect(field("Arrive in Japan")).toHaveValue("2027-01-12");
     await expect(field("Depart Japan")).toHaveValue("2027-01-14");
@@ -185,7 +185,9 @@ test(
     await field("Activity 2").fill("Visit Ueno Park");
     await btn("Save schedule").click();
     await expect(
-      page.getByText("Schedule saved", { exact: true }),
+      page.getByText("Schedule saved · Saved to your private trip", {
+        exact: true,
+      }),
     ).toBeVisible();
     await page.reload();
     await btn("Filing").click();

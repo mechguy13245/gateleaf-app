@@ -108,8 +108,7 @@ test(
         await voucher("tokyo.pdf", tokyo),
       ]);
     await page
-      .locator("textarea")
-      .first()
+      .getByLabel(/Notes or document text/)
       .fill(
         "Confirmed flight itinerary\nDepart Delhi 11 January 2027 at 22:00\nArrive Tokyo 12 January 2027 at 08:30\nDepart Osaka 16 January 2027 at 10:00",
       );
@@ -125,10 +124,10 @@ test(
     await expect(
       page
         .getByText("Confirm what we found")
-        .or(page.locator(".problem"))
+        .or(page.getByRole("alert"))
         .first(),
     ).toBeVisible({ timeout: live ? 310_000 : 7000 });
-    await expect(page.locator(".problem")).toHaveCount(0);
+    await expect(page.getByRole("alert")).toHaveCount(0);
     expect(results).toEqual([200, 200, 200]);
     await expect(page.getByText("Review your stays")).toBeVisible();
     await expect(field("Arrive in Japan")).toHaveValue(flight.arrival);

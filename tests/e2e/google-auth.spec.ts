@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import type { Workspace, Trip } from "../../src/lib/types";
+import { recoveryKey } from "../../src/lib/draft-recovery";
 
 const flow = "fictional-google-flow-for-browser-check";
 const googleUser = {
@@ -97,6 +98,7 @@ test("Google popup preserves a guest trip and unconfirmed notes through same-ori
   baseURL,
 }) => {
   const state = await mockGoogle(context);
+  const pendingNote = "Unconfirmed travel notes for this account";
   await page.goto("/");
   await button(page, "Enter manually").click();
   for (const [label, value] of [
@@ -111,7 +113,7 @@ test("Google popup preserves a guest trip and unconfirmed notes through same-ori
     await page.getByLabel(label, { exact: true }).fill(value);
   await button(page, "Check details").click();
   await button(page, "Documents").click();
-  await page.locator("textarea").fill("Private note kept only in this tab");
+  await page.getByLabel(/Notes or document text/).fill(pendingNote);
   await button(page, "Save trip").click();
   const popupPromise = page.waitForEvent("popup");
   await button(page, "Continue with Google").click();
@@ -129,15 +131,25 @@ test("Google popup preserves a guest trip and unconfirmed notes through same-ori
   });
   await expect(page.locator(".account")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.locator("textarea")).toHaveValue(
-    "Private note kept only in this tab",
+  await expect(page.getByLabel(/Notes or document text/)).toHaveValue(
+    pendingNote,
   );
   expect(state.saves).toHaveLength(1);
   expect(state.saves[0].facts.hotel).toBe("Fictional Nara Stay");
   expect(state.headers).toContain(encodeURIComponent(googleUser.username));
-  expect(
-    await page.evaluate(() => JSON.stringify(sessionStorage)),
-  ).not.toContain("Private note");
+  const recovery = await page.evaluate(
+    (key) => JSON.parse(sessionStorage.getItem(key) ?? "null"),
+    recoveryKey,
+  );
+  expect(recovery.owner).toBe(googleUser.username);
+  expect(recovery.trip.intake.notes).toBe(pendingNote);
+  expect(recovery.expires).toBeGreaterThan(Date.now());
+  expect(recovery.trip).not.toHaveProperty("facts");
+  expect(recovery.trip).not.toHaveProperty("sources");
+  expect(recovery.trip).not.toHaveProperty("days");
+  expect(JSON.stringify(recovery)).not.toContain("Fictional Nara Stay");
+  expect(JSON.stringify(recovery)).not.toContain("stay@example.org");
+  expect(state.saves[0].sources).toEqual([]);
 });
 
 test("an account change after Google completion preserves the pending guest save", async ({
@@ -179,7 +191,7 @@ test("cancelling Google rejects a late callback and leaves the guest notes avail
 }) => {
   const state = await mockGoogle(context);
   await page.goto("/");
-  await page.locator("textarea").fill("Unsaved travel notes");
+  await page.getByLabel(/Notes or document text/).fill("Unsaved travel notes");
   await button(page, "Sign in").click();
   const popupPromise = page.waitForEvent("popup");
   await button(page, "Continue with Google").click();
@@ -203,7 +215,9 @@ test("cancelling Google rejects a late callback and leaves the guest notes avail
   expect(state.completions).toEqual([false]);
   expect(state.saves).toHaveLength(0);
   await button(page, "Close").click();
-  await expect(page.locator("textarea")).toHaveValue("Unsaved travel notes");
+  await expect(page.getByLabel(/Notes or document text/)).toHaveValue(
+    "Unsaved travel notes",
+  );
   await late.close();
 });
 
@@ -223,7 +237,9 @@ test("cancelling while Google starts revokes the flow returned after cancellatio
     });
   });
   await page.goto("/");
-  await page.locator("textarea").fill("Guest notes before the provider opens");
+  await page
+    .getByLabel(/Notes or document text/)
+    .fill("Guest notes before the provider opens");
   await button(page, "Sign in").click();
   await button(page, "Continue with Google").click();
   await button(page, "Cancel Google sign-in").click();
@@ -232,7 +248,7 @@ test("cancelling while Google starts revokes the flow returned after cancellatio
   await expect.poll(() => state.cancellations).toEqual([flow]);
   expect(state.completions).toHaveLength(0);
   await button(page, "Close").click();
-  await expect(page.locator("textarea")).toHaveValue(
+  await expect(page.getByLabel(/Notes or document text/)).toHaveValue(
     "Guest notes before the provider opens",
   );
   await expect(page.locator(".account")).toHaveCount(0);
