@@ -362,11 +362,12 @@ export function People({ app }: { app: App }) {
   async function report() {
     setWorking(true);
     try {
-      const { reportPDF } = await import("@/lib/export");
+      const [{ reportPDF }, { checklistFilename }] = await Promise.all([
+        import("@/lib/export"),
+        import("@/lib/packet/filenames"),
+      ]);
       download(
-        "Gateleaf-traveler-" +
-          String(ordinal).padStart(2, "0") +
-          "-checklist.pdf",
+        checklistFilename(trip, current),
         await reportPDF(trip, current),
       );
     } catch (e) {

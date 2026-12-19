@@ -228,38 +228,6 @@ export function reconcileDates(trip: Trip) {
   return { days, removed };
 }
 
-// A short content label lets a traveler distinguish downloaded copies from
-// the same trip, even as a guest. Never put traveler names in file names.
-export function scheduleRevision(days: Day[]) {
-  const cells = days.map((day) => [
-    day.date,
-    day.activity,
-    day.contact,
-    day.accommodation,
-  ]);
-  const text = JSON.stringify(cells);
-  let revision = 0;
-  for (let i = 0; i < text.length; i++)
-    revision = (Math.imul(31, revision) + text.charCodeAt(i)) >>> 0;
-  return revision.toString(36).padStart(7, "0");
-}
-
-export function scheduleFilename(
-  days: Day[],
-  draft: boolean,
-  type: "pdf" | "docx",
-) {
-  const start = days[0]?.date,
-    end = days.at(-1)?.date;
-  const range =
-    validDate(start) && validDate(end) ? start + "-" + end + "-" : "";
-  return (
-    "Gateleaf-Schedule" +
-    (draft ? "-Draft" : "") +
-    "-" +
-    range +
-    scheduleRevision(days) +
-    "." +
-    type
-  );
-}
+// Readable, distinguishable download names (GL-049). Kept here for the
+// existing callers; the implementation lives with the other packet names.
+export { scheduleFilename, scheduleRevision } from "./packet/filenames";

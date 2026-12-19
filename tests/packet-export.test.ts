@@ -10,7 +10,7 @@ import {
 } from "pdf-lib";
 import { changedPages, pageDiff } from "../src/lib/rules";
 import { schedulePDF, scheduleDocx, reportPDF } from "../src/lib/export";
-import { paginate, sheet } from "../src/lib/packet/layout";
+import { paginate, sheet, wrap } from "../src/lib/packet/layout";
 import { sample } from "../src/lib/trip";
 import type { Day } from "../src/lib/types";
 
@@ -64,9 +64,10 @@ function xmlPart(bytes: Uint8Array, name: string) {
 test("schedule omits source references, task lists and personal fields", async () => {
   const t = sample();
   const [text] = await pdfText(await schedulePDF(t.days));
-  assert.match(text, /Schedule of Stay/);
+  assert.match(text, /Japan visa itinerary \(Schedule of Stay\)/);
   assert.match(text, /Date\nActivity Plan\nContact\nAccommodation/);
-  assert.match(text, /2027-01-15\nDepart Tokyo/);
+  assert.match(text, /15 Jan 2027\nFriday\nDepart Tokyo/);
+  assert.match(text, /12 Jan 2027 \x96 15 Jan 2027 · 4 days in Japan/);
   assert.doesNotMatch(text, /DRAFT|Paperwork review|Meera|Dev|\.pdf|Gateleaf/);
 });
 
@@ -143,34 +144,182 @@ test("unconfirmed scope keeps procedural checklist off the report", async () => 
 });
 
 test("diff identifies one affected page when a row is edited", async () => {
-  const before = calendar();
+  const before = calendar(45);
   const next = structuredClone(before);
-  next[15].contact = "0987654321";
+  next[25].contact = "0987654321";
+  const layout = paginate(next);
+  const page = layout.findIndex((rows) => rows.some((r) => r.index === 25));
+  assert.ok(layout.length >= 2 && page >= 1);
   assert.deepEqual(changedPages(before, before), []);
-  assert.deepEqual(changedPages(before, next), [2]);
-  assert.deepEqual(pageDiff(before, next).changedDates, ["2027-01-16"]);
+  assert.deepEqual(changedPages(before, next), [page + 1]);
+  assert.deepEqual(pageDiff(before, next).changedDates, ["2027-01-26"]);
   const pages = await pdfText(await schedulePDF(next));
-  assert.equal(pages.length, 3);
-  assert.match(pages[1], /0987654321/);
-  assert.doesNotMatch(pages[0] + pages[2], /0987654321/);
+  assert.equal(pages.length, layout.length);
+  assert.match(pages[page], /0987654321/);
   for (const [i, text] of pages.entries()) {
-    assert.match(text, new RegExp("Page " + (i + 1) + " of 3"));
+    if (i !== page) assert.doesNotMatch(text, /0987654321/);
+    assert.match(text, new RegExp("Page " + (i + 1) + " of " + layout.length));
   }
 });
 
 test("changed pagination or draft footers require a fresh print set", () => {
-  const before = calendar();
+  const before = calendar(45);
+  const every = paginate(before).map((_, i) => i + 1);
   const next = structuredClone(before);
   next[3].activity = "An extended activity ".repeat(23);
-  assert.deepEqual(changedPages(before, next), [1, 2, 3]);
+  assert.deepEqual(
+    changedPages(before, next),
+    paginate(next).map((_, i) => i + 1),
+  );
   assert.equal(pageDiff(before, next).all, true);
   const partial = structuredClone(before);
   partial[15].activity = "";
-  assert.deepEqual(changedPages(partial, before), [1, 2, 3]);
-  assert.deepEqual(changedPages(before, calendar(31)), [3]);
+  assert.deepEqual(changedPages(partial, before), every);
+  const longer = calendar(46);
+  assert.equal(paginate(longer).length, every.length);
+  assert.deepEqual(changedPages(before, longer), [every.length]);
   assert.deepEqual(pageDiff(before, before.slice(1)).changedDates, [
     before[0].date,
   ]);
+});
+
+// Concise, definite lines from a fictional 11-day couple's trip.
+const itinerary: [string, string, string][] = [
+  [
+    "Arrive in Tokyo. Settle into central accommodation. Rest and light exploration.",
+    "+81 3-5555-0142",
+    "Hotel Gracery Shinjuku, Tokyo",
+  ],
+  [
+    "Tokyo — Tsukiji Outer Market, Asakusa, Senso-ji Temple, Hoppy Street",
+    "+81 3-5555-0142",
+    "Hotel Gracery Shinjuku, Tokyo",
+  ],
+  [
+    "Tokyo — Fuglen, Meiji Shrine, Omotesando, Minami-Aoyama",
+    "+81 3-5555-0142",
+    "Hotel Gracery Shinjuku, Tokyo",
+  ],
+  [
+    "Tokyo to Kanazawa by Shinkansen — Higashi Chaya",
+    "+81 76-555-0199",
+    "Kanazawa Machiya Stay",
+  ],
+  [
+    "Kanazawa — Kenroku-en Garden, Nishi Chaya, Kazue-machi, Morihachi",
+    "+81 76-555-0199",
+    "Kanazawa Machiya Stay",
+  ],
+  [
+    "Kanazawa to Kyoto by Limited Express Thunderbird — Philosopher's Path, Nanzenji Temple, Pontocho",
+    "stay@gion-machiya.example",
+    "Kyoto Gion Machiya Stay, Kyoto",
+  ],
+  [
+    "Kyoto — Fushimi Inari Taisha, Tofuku-ji, Nishiki Market, Gion",
+    "stay@gion-machiya.example",
+    "Kyoto Gion Machiya Stay, Kyoto",
+  ],
+  [
+    "Nara — Todai-ji, Nara Park, Kasuga Taisha. Return to Kyoto.",
+    "stay@gion-machiya.example",
+    "Kyoto Gion Machiya Stay, Kyoto",
+  ],
+  [
+    "Kyoto — Kiyomizu-dera, Maruyama Park, Arashiyama Bamboo Grove",
+    "stay@gion-machiya.example",
+    "Kyoto Gion Machiya Stay, Kyoto",
+  ],
+  [
+    "Kyoto to Tokyo by Shinkansen — Final walk in Higashiyama.",
+    "+81 3-5555-0177",
+    "Hotel Haneda Gate, Tokyo",
+  ],
+  [
+    "Check out, travel to Haneda Airport. Depart Japan on AI 307 at 11:25.",
+    "",
+    "",
+  ],
+];
+function trip(count = itinerary.length) {
+  return Array.from({ length: count }, (_, i): Day => {
+    const [activity, contact, accommodation] = itinerary[i % itinerary.length];
+    return {
+      date: new Date(Date.UTC(2027, 3, 3 + i)).toISOString().slice(0, 10),
+      activity,
+      contact: i === count - 1 ? "" : contact,
+      accommodation: i === count - 1 ? "" : accommodation,
+    };
+  });
+}
+
+test("a 10–14 day itinerary of definite lines fits on one page", async () => {
+  for (const count of [10, 11, 14]) {
+    const days = trip(count);
+    assert.equal(paginate(days).length, 1, count + " days");
+    assert.equal((await pdfText(await schedulePDF(days))).length, 1);
+  }
+  // Even pasted paragraphs (the earlier conversion) stay within two pages.
+  const paragraphs = trip(11).map((day) => ({
+    ...day,
+    activity: (day.activity + " ").repeat(4).trim(),
+  }));
+  assert.ok(paginate(paragraphs).length <= 2);
+});
+
+test("consecutive nights at one hotel print once, then Same as above", async () => {
+  const days = trip(11);
+  const [text] = await pdfText(await schedulePDF(days, true));
+  assert.equal(text.match(/Hotel Gracery Shinjuku/g)?.length, 1);
+  assert.equal(text.match(/Kyoto Gion Machiya Stay/g)?.length, 1);
+  assert.equal(text.match(/\+81 3-5555-0142/g)?.length, 1);
+  assert.equal(text.match(/Same as above/g)?.length, 12);
+  // The first row on a later page repeats the hotel in full.
+  const long = trip(40).map((day) => ({
+    ...day,
+    contact: "+81 3-5555-0142",
+    accommodation: "Hotel Gracery Shinjuku, Tokyo",
+  }));
+  const layout = paginate(long);
+  assert.ok(layout.length > 1);
+  for (const rows of layout) {
+    assert.equal(rows[0].cells[3].join(" "), "Hotel Gracery Shinjuku, Tokyo");
+    assert.equal(rows[0].same, undefined);
+    assert.deepEqual(rows[1].same, [true, true]);
+    assert.deepEqual(rows[1].cells[2], ["Same as above"]);
+  }
+});
+
+test("drafts are marked at the top and in the footer; reviewed copies are not", async () => {
+  const days = trip(11);
+  const [draft] = await pdfText(await schedulePDF(days, true));
+  assert.match(draft, /DRAFT · not yet reviewed/);
+  assert.match(draft, /DRAFT {2}\/ {2}Review before use/);
+  const [reviewed] = await pdfText(await schedulePDF(days, false));
+  assert.doesNotMatch(reviewed, /DRAFT/);
+  const xml = xmlPart(await scheduleDocx(days, true), "word/document.xml");
+  assert.match(xml, /Japan visa itinerary \(Schedule of Stay\)/);
+  assert.match(xml, /3 Apr 2027/);
+  assert.match(xml, /Saturday/);
+  assert.equal(xml.match(/Same as above/g)?.length, 12);
+  assert.match(
+    xmlPart(await scheduleDocx(days, true), "word/header1.xml"),
+    /DRAFT · not yet reviewed/,
+  );
+  assert.match(
+    xmlPart(await scheduleDocx(days, false), "word/footer1.xml"),
+    /Page/,
+  );
+});
+
+test("long addresses break after @ or a dot instead of mid-word", () => {
+  const contact = sheet.cols[2] - 2 * sheet.cellPadding;
+  assert.deepEqual(wrap("stay@gion-machiya.example", contact, sheet.fontSize), [
+    "stay@gion-",
+    "machiya.example",
+  ]);
+  const unbroken = "W".repeat(40);
+  assert.equal(wrap(unbroken, contact, sheet.fontSize).join(""), unbroken);
 });
 
 test("even long unbroken inputs fit page and column bounds", async () => {
