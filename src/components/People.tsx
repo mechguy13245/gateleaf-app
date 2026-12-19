@@ -279,13 +279,12 @@ function Sharing({ app }: { app: App }) {
 export function People({ app }: { app: App }) {
   const { trip, busy, save } = app;
   const guide = useGuide();
-  const [chosen, choose] = useState(trip.people[0].id);
-  const id = guide.target?.personId ?? chosen;
   function select(id: string) {
     guide.close();
-    choose(id);
+    app.selectTraveler(id);
   }
-  const current = trip.people.find((p) => p.id === id) || trip.people[0];
+  const current =
+    trip.people.find((p) => p.id === app.travelerId) || trip.people[0];
   const [dialog, setDialog] = useState<"add" | "rename" | null>(null);
   const [working, setWorking] = useState(false);
   const [nameError, setNameError] = useState("");

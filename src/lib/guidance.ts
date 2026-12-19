@@ -1,9 +1,16 @@
 import type { Section } from "../components/shared";
-import { changedFields, dateDifferences, defaultFiling } from "./filing";
+import {
+  changedFields,
+  dateDifferences,
+  pendingReply,
+  requestFor,
+} from "./filing";
+import { incompleteContact } from "./schedule-review";
 import { unsafeText } from "./packet/layout";
 import {
   bookingContactForReview,
-  bookingHotelDiffers,
+  blocksReview,
+  reviewField,
   checklist,
   confirmedFor,
   describesExit,
@@ -109,7 +116,18 @@ function stayDateTarget(trip: Trip, id: string, message: string): Step {
   );
 }
 
+function missingForRow(trip: Trip, index: number) {
+  const { days, facts } = trip;
+  const day = days[index];
+  return missing(
+    day,
+    index === days.length - 1 ||
+      (validDate(facts.returnDate) && day.date >= facts.returnDate),
+  );
+}
 function firstRow(trip: Trip, id: string): [number, keyof Day] {
+  const reviewed = reviewField(trip, id);
+  if (reviewed) return reviewed;
   const fields = ["date", "activity", "contact", "accommodation"] as const;
   const places = staysFor(trip);
   const { days, facts } = trip;
@@ -140,16 +158,13 @@ function firstRow(trip: Trip, id: string): [number, keyof Day] {
       describesExit(day.activity)
     )
       return [i, "activity"];
-    if (id === "row-hotel" && bookingHotelDiffers(day, places))
-      return [i, "accommodation"];
     if (
       id === "row-contact" &&
       bookingContactForReview(day, places, facts.returnDate)
     )
       return [i, "contact"];
     if (id === "row-gaps") {
-      const field = missing(day, i === days.length - 1)[0] as
-        keyof Day | undefined;
+      const field = missingForRow(trip, i)[0] as keyof Day | undefined;
       if (field) return [i, field];
     }
   }
@@ -188,6 +203,10 @@ export function stepForFinding(trip: Trip, finding: Finding): Step {
         ? "schedule-rebuild"
         : "schedule-add",
     );
+  }
+  if (id === "contact-format") {
+    const stay = staysFor(trip).findIndex((s) => incompleteContact(s.contact));
+    return manual("contact", detail, Math.max(0, stay));
   }
   if (
     ["draftArrival", "draftReturn", "draftHotel"].includes(id) &&
@@ -266,32 +285,51 @@ function checklistStep(trip: Trip, person: Person): Step | undefined {
     );
 }
 
-// Saving a response makes that copy the default. Completing one person's
-// request must not hide another person's unfinished draft.
-export function pendingFiling(trip: Trip) {
-  if (!trip.facts.request && !trip.facts.deadline) return;
-  if (!trip.requestDone) return defaultFiling(trip);
-  return trip.otherReplies?.find((r) => !r.done && r.text.trim())?.filingId;
-}
+export { pendingReply as pendingFiling };
 
-export function nextStep(trip: Trip): Step {
+export function nextStep(trip: Trip, travelerId?: string): Step {
   const { facts, days, filings, people } = trip;
-  const pending = pendingFiling(trip);
+  const pending = pendingReply(trip);
   if (pending !== undefined) {
-    const copy = filings.find((f) => f.id === pending);
+    const index = filings.findIndex((f) => f.id === pending);
+    const copy = filings[index];
+    const { request, deadline, cutoff } = requestFor(trip, pending);
+    const description =
+      request?.trim().replace(/\s+/g, " ") || "Check the original request";
+    const summary =
+      description.length > 120 ? description.slice(0, 117) + "…" : description;
     return {
       section: "Filing",
       filingId: pending,
       message:
-        (copy ? copy.name + " · " : "") +
-        (facts.deadline
-          ? "Review the filing office’s request by " +
-            fmt(facts.deadline) +
-            ". Check the time in the original."
-          : "A follow-up request is open. Check the original for a deadline."),
+        (copy ? copy.name + " · Copy " + (index + 1) : "Unlinked request") +
+        " · " +
+        (deadline
+          ? "Due " +
+            fmt(deadline) +
+            (cutoff ? " at " + cutoff : " · Check the time in the original")
+          : "Check the deadline in the original") +
+        " · " +
+        summary,
       action: "View request",
       focus: "follow-up",
     };
+  }
+  // On the Travelers tab, aim at the person the traveler explicitly chose.
+  // Deadlines still take priority and are labeled as trip-wide reminders.
+  const selected = people.find((p) => p.id === travelerId);
+  if (selected) {
+    const personal = checklistStep(trip, selected);
+    if (personal) return personal;
+    if (!confirmedFor(trip, selected))
+      return {
+        section: "Travelers",
+        personId: selected.id,
+        message:
+          "Check which filing guidance applies to " + selected.name + ".",
+        action: "Find official guidance",
+        focus: "traveler-scope",
+      };
   }
   // A checklist can be started before any flight or stay has been booked.
   if (!days.length && !Object.keys(facts).length && !trip.sources.length) {
@@ -312,7 +350,7 @@ export function nextStep(trip: Trip): Step {
   const dates = concerns.find(
     (f) => f.id === "journey" || f.id === "date-format",
   );
-  const issue = dates ?? concerns.find((f) => f.level === "issue");
+  const issue = dates ?? concerns.find(blocksReview);
   if (issue) return stepForFinding(trip, issue);
 
   const gaps = concerns.find((f) => f.id === "row-gaps");
@@ -322,9 +360,7 @@ export function nextStep(trip: Trip): Step {
     if (
       concerns.some((f) => f.id === "hotel-dates") &&
       days.length > 1 &&
-      days.some((d, i) =>
-        missing(d, i === days.length - 1).some((k) => k !== "activity"),
-      )
+      days.some((_, i) => missingForRow(trip, i).some((k) => k !== "activity"))
     ) {
       return manual(
         validDate(facts.checkIn) ? "checkOut" : "checkIn",
@@ -335,7 +371,7 @@ export function nextStep(trip: Trip): Step {
       const booked = staysAt(places, day.date);
       if (booked.length !== 1) continue;
       const stay = booked[0];
-      const incomplete = missing(day, i === days.length - 1);
+      const incomplete = missingForRow(trip, i);
       const index = places.indexOf(stay);
       if (incomplete.includes("accommodation") && !stay.hotel)
         return manual(
@@ -398,7 +434,7 @@ export function nextStep(trip: Trip): Step {
       action: changed ? "Compare copies" : "View record",
     };
   }
-  const person = people.find((p) => confirmedFor(trip, p));
+  const person = selected ?? people.find((p) => confirmedFor(trip, p));
   if (person)
     return {
       section: "Travelers",

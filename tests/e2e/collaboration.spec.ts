@@ -96,6 +96,9 @@ test("an invitation shares status only and organizer deletion leaves the compani
     await expect(
       member.getByRole("heading", { name: "Trip details" }),
     ).toBeVisible();
+    await expect(
+      member.getByRole("region", { name: "Next step" }),
+    ).toContainText("This is your private copy");
     await expect(member.getByText(ownerStay)).toHaveCount(0);
     const joined = await state(member);
     expect(joined.trips).toHaveLength(1);

@@ -48,6 +48,8 @@ function draftKey(t: Trip) {
       s.contact,
     ]) ?? [],
     t.days.map((d) => [d.date, d.activity, d.contact, d.accommodation]),
+    t.hotelExceptions,
+    t.activityReview,
     t.reviewed,
     t.filings.length,
     t.lastPrint,
@@ -56,6 +58,8 @@ function draftKey(t: Trip) {
     t.responseContext,
     t.requestDone,
     t.otherReplies,
+    t.requests,
+    t.requestHistory,
   ]);
 }
 
@@ -80,11 +84,24 @@ export default function Guidance({
   const [undo, remember] = useState<{ before: Trip; key: string } | null>(null);
   const [local, preview] = useState<Trip | null>(null);
   const step = started
-    ? nextStep(section === "Schedule" && local ? local : trip)
+    ? nextStep(
+        section === "Schedule" && local ? local : trip,
+        section === "Travelers" ? app.travelerId : undefined,
+      )
     : null;
+  const tripWide = section === "Travelers" && step?.personId !== app.travelerId;
+  const newlyJoined =
+    section === "Documents" &&
+    !trip.days.length &&
+    !trip.sources.length &&
+    !Object.keys(trip.facts).length &&
+    app.workspace.members[trip.id]?.some(
+      (m) => !m.owner && m.username === app.workspace.user?.username,
+    );
   const canUndo = !local && undo && draftKey(trip) === undo.key;
   function visit(next: Step) {
     window.dispatchEvent(new Event("gateleaf:guidance"));
+    if (next.personId) app.selectTraveler(next.personId);
     aim(next);
     if (section !== next.section) app.go(next.section);
   }
@@ -102,8 +119,17 @@ export default function Guidance({
     const advance = upcoming && upcoming.focus !== active?.focus;
     if (!(await app.save(next, advance ? upcoming.section : tab, message)))
       return false;
-    if (changed && (trip.days.length || Object.keys(trip.facts).length))
+    const sameRequest =
+      JSON.stringify([trip.requests, trip.requestHistory]) ===
+      JSON.stringify([updated.requests, updated.requestHistory]);
+    if (
+      changed &&
+      sameRequest &&
+      (trip.days.length || Object.keys(trip.facts).length)
+    )
       remember({ before: trip, key: draftKey(updated) });
+    else if (!sameRequest) remember(null);
+    if (advance && upcoming.personId) app.selectTraveler(upcoming.personId);
     aim(advance ? upcoming : null);
     return true;
   }
@@ -116,11 +142,9 @@ export default function Guidance({
       origins,
       additionalStays,
       days,
+      hotelExceptions,
+      activityReview,
       reviewed,
-      response,
-      responseContext,
-      requestDone,
-      otherReplies,
     } = undo.before;
     if (
       await app.save(
@@ -130,11 +154,9 @@ export default function Guidance({
           origins,
           additionalStays,
           days,
+          hotelExceptions,
+          activityReview,
           reviewed,
-          response,
-          responseContext,
-          requestDone,
-          otherReplies,
         },
         "Checks",
         "Correction undone. Review the restored details.",
@@ -157,8 +179,14 @@ export default function Guidance({
       {step && (
         <section aria-label="Next step" className={styles.next}>
           <div className="grow">
-            <strong className="eyebrow">Next step</strong>
-            <p>{step.message}</p>
+            <strong className="eyebrow">
+              {tripWide ? "Trip-wide reminder" : "Next step"}
+            </strong>
+            <p>
+              {newlyJoined &&
+                "This is your private copy. The organizer’s bookings stay in their account. "}
+              {step.message}
+            </p>
           </div>
           <div className="row wrap">
             {canUndo && (

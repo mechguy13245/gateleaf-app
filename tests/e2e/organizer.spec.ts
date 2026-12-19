@@ -25,6 +25,12 @@ test("an organizer handles a first passport, a student and another filing office
   await expect(page.getByText("Shared hotel booking")).toBeVisible();
   expect(await saveReport()).toBe("Gateleaf-traveler-01-checklist.pdf");
   await button("Review Dev’s checklist").click();
+  const banner = page.getByRole("region", { name: "Next step" });
+  await expect(banner).toContainText("whether Dev has had a previous passport");
+  await button("Filing").click();
+  await button("Travelers").click();
+  await expect(button("Dev")).toHaveAttribute("aria-pressed", "true");
+  await expect(banner).toContainText("whether Dev has had a previous passport");
   await expect(page.getByRole("combobox")).toHaveValue("unknown");
   await expect(checkbox(/^Student consent/)).toHaveCount(0);
   await page.getByRole("combobox").selectOption("yes");
