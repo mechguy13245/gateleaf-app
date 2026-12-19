@@ -132,7 +132,6 @@ test("a failed voucher can be retried without resending a successful ticket and 
   await btn("Review documents").click();
   await btn("Load sample files").click();
   await btn("Sign in to review").click();
-  await btn("New here? Create account").click();
   await page.getByLabel("Username").fill("retry_" + randomUUID().slice(0, 9));
   await page.getByLabel("Password").fill(randomUUID());
   await btn("Create account").click();

@@ -32,7 +32,10 @@ async function schedule(page: Page) {
   }
   await btn(page, "Check details").click();
   await btn(page, "Open schedule").click();
-  await expect(page.getByText(/Auto-deletes/)).toBeVisible();
+  // GL-042: a dated trip is kept until 30 days after it ends.
+  await expect(
+    page.getByText("Kept until 3 Jul 2028 (30 days after your trip)"),
+  ).toBeVisible();
 }
 test("an interrupted save keeps the latest edit and resumes the field after reconnect", async ({
   page,

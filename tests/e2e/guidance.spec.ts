@@ -118,7 +118,9 @@ test("a guest can save directly from the current schedule field without losing t
   await button("Open schedule").click();
   await field("Activity 2").fill("Train to the lakes");
   await button("Save trip").click();
-  await button("New here? Create account").click();
+  await expect(
+    page.getByRole("dialog", { name: "Save your trip" }),
+  ).toBeVisible();
   await field("Username").fill(username);
   await field("Password").fill(password);
   await button("Create account").click();

@@ -13,14 +13,19 @@ async function register(
   password: string,
   fromLink = false,
 ) {
-  if (!fromLink) await button(page, "Sign in").click();
-  await button(page, "New here? Create account").click();
-  const dialog = page.getByRole("dialog", {
-    name: "Create a private workspace",
-  });
+  // An explicit sign-in opens on the sign-in form (GL-043); an invitation
+  // opens on account creation.
+  if (!fromLink) {
+    await button(page, "Sign in").click();
+    await button(page, "New here? Create account").click();
+  }
+  const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Username").fill(username);
   await dialog.getByLabel("Password").fill(password);
-  await button(page, "Create account").click();
+  await button(
+    page,
+    fromLink ? "Create account and join" : "Create account",
+  ).click();
   await expect(dialog).toBeHidden();
 }
 
@@ -59,94 +64,148 @@ async function state(page: Page): Promise<Reply> {
   return response.json();
 }
 
-test("an invitation shares status only and organizer deletion leaves the companion's trip intact", async ({
+test("an invited partner joins as a new visitor, sees the organizer's trip read-only, copies it and keeps it", async ({
   page: owner,
   baseURL,
 }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   const browser = owner.context().browser()!;
-  const companionContext = await browser.newContext({ baseURL });
+  const companionContext = await browser.newContext({
+    baseURL,
+    viewport: { width: 390, height: 844 },
+  });
   const member = await companionContext.newPage();
   const suffix = randomUUID().slice(0, 12);
   const organizer = "organizer_" + suffix;
   const traveler = "traveler_" + suffix;
   const ownerStay = "Organizer Inn " + suffix;
-  const memberStay = "Companion Lodge " + suffix;
+  const privateNote = "Organizer private note " + suffix;
   const password = randomUUID();
 
   try {
     await owner.goto("/");
     await register(owner, organizer, password);
     await enterPrivateTrip(owner, ownerStay);
+    await button(owner, "Open schedule").click();
+    for (const [index, activity] of [
+      "Arrive at Narita, train to Shinjuku",
+      "Tsukiji Outer Market and Ginza",
+      "Fly home from Haneda",
+    ].entries())
+      await owner
+        .getByLabel("Activity " + (index + 1), { exact: true })
+        .fill(activity);
+    await expect(owner.getByText("Draft saved", { exact: true })).toBeVisible();
+    await button(owner, "Documents").click();
+    await owner.getByLabel(/Notes or document text/).fill(privateNote);
+    await expect(owner.getByText("Draft saved", { exact: true })).toBeVisible();
     await button(owner, "Travelers").click();
+    // GL-041: the organizer is told plainly what an invitation shares.
+    await expect(
+      owner.getByText(
+        /People you invite get their own private account and will see your plan, flights, hotels and itinerary\. Your documents and checklist stay private\./,
+      ),
+    ).toBeVisible();
     await button(owner, "Share private link").click();
     const link = owner.getByLabel("Invitation link");
     await expect(link).toHaveValue(/#join=[A-Za-z0-9_-]+/);
     const url = await link.inputValue();
+
+    // A brand-new visitor is invited to create an account and join.
     await member.goto(url);
-    await register(member, traveler, password, true);
-    const preview = member.getByRole("dialog", { name: "Join this trip?" });
-    await expect(preview).toContainText(organizer + " invited you to Japan");
-    await expect(preview).toContainText("enter your own travel dates");
-    await expect(preview).not.toContainText(ownerStay);
+    const join = member.getByRole("dialog", {
+      name: "Join " + organizer + "’s trip",
+    });
+    await expect(join).toContainText("Create your account to join.");
+    await expect(join).toContainText(organizer + " invited you to Japan");
+    await expect(join).toContainText("plan, flights, hotels and itinerary");
+    await expect(join).not.toContainText(ownerStay);
+    await expect(join).not.toContainText("Welcome back");
     expect((await state(member)).trips).toEqual([]);
-    const before = await state(owner);
-    expect(before.members[before.trips[0].id]).toHaveLength(1);
-    await button(member, "Accept invitation").click();
-    await expect(
-      member.getByRole("heading", { name: "Trip details" }),
-    ).toBeVisible();
-    await expect(
-      member.getByRole("region", { name: "Next step" }),
-    ).toContainText("This is your private copy");
-    await expect(member.getByText(ownerStay)).toHaveCount(0);
+    await register(member, traveler, password, true);
+
+    const panel = member.getByRole("region", {
+      name: "Shared by " + organizer,
+    });
+    await expect(panel).toContainText("Read-only");
+    await expect(panel).toContainText("5 Apr 2027");
+    await expect(panel).toContainText(ownerStay);
+    // Read-only: nothing in the shared view can be edited.
+    await expect(panel.locator("input, textarea, select")).toHaveCount(0);
     const joined = await state(member);
-    expect(joined.trips).toHaveLength(1);
     const tripId = joined.trips[0].id;
     expect(joined.trips[0].facts).toEqual({});
-    expect(JSON.stringify(joined)).not.toContain(ownerStay);
+    expect(joined.shared?.[tripId].stays[0].hotel).toBe(ownerStay);
+    // The organizer's notes, documents and checklist never reach the browser.
+    expect(JSON.stringify(joined)).not.toContain(privateNote);
+    expect(JSON.stringify(joined)).not.toContain("Traveler 1");
     expect(joined.members[tripId]).toEqual([
       { username: organizer, owner: true, done: false },
       { username: traveler, owner: false, done: false },
     ]);
+    const forged = await member.request.post("/api/workspace", {
+      headers: { origin: String(baseURL), "X-Gateleaf-User": traveler },
+      data: { action: "sharing", tripId, shared: false },
+    });
+    expect(forged.status()).toBe(403);
 
+    // Copy into my trip, then run checks and export a visa itinerary.
+    await panel.getByRole("button", { name: "Copy into my trip" }).click();
+    await expect(panel).toContainText("Copied into your trip on");
+    const copied = await state(member);
+    expect(copied.trips[0].facts.hotel).toBe(ownerStay);
+    expect(copied.trips[0].facts.arrival).toBe("2027-04-05");
+    expect(copied.trips[0].people[0].name).toBe(traveler);
+    await panel.getByRole("button", { name: "Review checks" }).click();
+    await expect(
+      member
+        .getByRole("navigation", { name: "Trip sections" })
+        .getByRole("button", { name: /^Checks/ }),
+    ).toHaveAttribute("aria-current", "page");
+    await expect(member.getByText(ownerStay).first()).toBeVisible();
+    await button(member, "Schedule").click();
+    await expect(member.getByLabel("Activity 2", { exact: true })).toHaveValue(
+      "Tsukiji Outer Market and Ginza",
+    );
+    const file = member.waitForEvent("download");
+    await member
+      .getByRole("button", { name: /^Download (draft )?PDF$/ })
+      .click();
+    expect((await file).suggestedFilename()).toMatch(/\.pdf$/);
+
+    // Status sharing still works in both directions.
     await button(member, "Travelers").click();
+    await expect(button(member, "Share private link")).toHaveCount(0);
     await button(member, "Share as complete").click();
     const warning = member.getByRole("dialog", {
       name: "Share with items still open?",
     });
-    await expect(warning).toContainText("Schedule missing");
-    await expect(warning).toContainText("open checks");
-    await expect(warning).toContainText("1 unfinished checklist");
-    await button(member, "Keep in progress").click();
-    expect((await state(owner)).members[tripId][1].done).toBe(false);
-    await button(member, "Documents").click();
-
-    await enterPrivateTrip(member, memberStay);
-    await button(member, "Travelers").click();
-    // Confirm visible status sharing in each authenticated browser.
-    await expect(button(member, "Share private link")).toHaveCount(0);
-    await button(member, "Share as complete").click();
-    await expect(warning).toBeVisible();
-    await button(member, "Share anyway").click();
+    if (await warning.isVisible()) await button(member, "Share anyway").click();
     await expect(button(member, "Mark in progress")).toBeVisible();
     await button(owner, "Refresh progress").click();
     const sharedProgress = owner.locator("aside");
     await expect(
-      sharedProgress.getByText(traveler, { exact: true }),
+      sharedProgress.getByText(
+        traveler +
+          " will see your plan, flights, hotels and itinerary. Your documents and checklist stay private.",
+      ),
     ).toBeVisible();
     await expect(
       sharedProgress.getByText("Marked complete by traveler", { exact: true }),
     ).toBeVisible();
-    const shared = await state(owner);
-    expect(shared.members[tripId]).toContainEqual({
-      username: traveler,
-      owner: false,
-      done: true,
-    });
-    expect(JSON.stringify(shared)).not.toContain(memberStay);
-    expect(shared.trips[0].facts.hotel).toBe(ownerStay);
 
+    // The organizer stops sharing; the companion's copy stays.
+    await button(owner, "Stop sharing trip details").click();
+    await expect(owner.getByText(/Trip details aren’t shared/)).toBeVisible();
+    await member.reload();
+    await expect(
+      member.getByRole("region", { name: "Shared by " + organizer }),
+    ).toContainText("isn’t sharing trip details right now");
+    const unshared = await state(member);
+    expect(unshared.shared).toBeUndefined();
+    expect(unshared.trips[0].facts.hotel).toBe(ownerStay);
+
+    // Organizer deletion leaves the companion's own trip intact.
     await button(owner, "My trips").click();
     await button(owner, "Delete Japan").click();
     await button(owner, "Delete trip").click();
@@ -155,21 +214,64 @@ test("an invitation shares status only and organizer deletion leaves the compani
     ).toBeVisible();
     expect((await state(owner)).trips).toEqual([]);
     await member.reload();
-    await expect(button(member, "Travelers")).toHaveAttribute(
-      "aria-current",
-      "page",
+    await expect(member.getByRole("region", { name: /Shared by/ })).toHaveCount(
+      0,
     );
-    await button(member, "Documents").click();
-    await expect(member.getByText(memberStay, { exact: true })).toBeVisible();
     const retained = await state(member);
+    // Detaching resets the companion's shared status, as before.
     expect(retained.members[tripId]).toEqual([
       { username: traveler, owner: true, done: false },
     ]);
-    expect(retained.trips[0].facts.hotel).toBe(memberStay);
+    expect(retained.trips[0].facts.hotel).toBe(ownerStay);
     await erase(owner, organizer, password);
     await erase(member, traveler, password);
   } finally {
     await companionContext.close();
+  }
+});
+
+test("a used invitation link explains itself and offers a plan of your own", async ({
+  page: owner,
+  baseURL,
+}) => {
+  const browser = owner.context().browser()!;
+  const first = await browser.newContext({ baseURL });
+  const late = await browser.newContext({ baseURL });
+  const suffix = randomUUID().slice(0, 12);
+  const password = randomUUID();
+  try {
+    await owner.goto("/");
+    await register(owner, "host_" + suffix, password);
+    await enterPrivateTrip(owner, "Host Inn " + suffix);
+    await button(owner, "Travelers").click();
+    await button(owner, "Share private link").click();
+    const url = await owner.getByLabel("Invitation link").inputValue();
+    const joiner = await first.newPage();
+    await joiner.goto(url);
+    await register(joiner, "first_" + suffix, password, true);
+    await expect(
+      joiner.getByRole("region", { name: /Shared by/ }),
+    ).toBeVisible();
+    const visitor = await late.newPage();
+    await visitor.goto(url);
+    const dialog = visitor.getByRole("dialog", { name: "Join this trip" });
+    await expect(dialog.getByRole("alert")).toContainText(
+      "This invitation has expired or has already been used.",
+    );
+    await expect(dialog).toContainText(
+      "Ask the person who invited you for a new link.",
+    );
+    await expect(dialog.getByLabel("Username")).toHaveCount(0);
+    await button(visitor, "Plan my own trip").click();
+    await expect(visitor.getByRole("dialog")).toHaveCount(0);
+    await expect(
+      visitor.getByLabel("What would you like to do in Japan?", {
+        exact: true,
+      }),
+    ).toBeVisible();
+  } finally {
+    await first.close();
+    await late.close();
   }
 });
 

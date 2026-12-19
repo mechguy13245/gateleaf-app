@@ -99,7 +99,6 @@ test("get a checklist before booking and preserve pending notes while switching 
   await button("Travelers").click();
   await expect(passport).toBeChecked();
   await button("Save trip").click();
-  await button("New here? Create account").click();
   await page.getByLabel("Username").fill("list_" + randomUUID().slice(0, 10));
   await page.getByLabel("Password").fill(randomUUID());
   await button("Create account").click();

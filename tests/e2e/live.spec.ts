@@ -97,7 +97,6 @@ test(
     await btn("Load sample files").click();
     await expect(notes).toHaveValue(/Schedule of Stay/);
     await btn("Sign in to review").click();
-    await btn("New here? Create account").click();
     await field("Username").fill(user);
     await field("Password").fill(pw);
     await btn("Create account").click();
