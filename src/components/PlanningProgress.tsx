@@ -1,16 +1,9 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import {
-  CalendarDays,
-  Clock3,
-  Compass,
-  Footprints,
-  MapPin,
-  Square,
-  UsersRound,
-  WalletCards,
-} from "lucide-react";
+import { Clock3, RefreshCw, Square } from "lucide-react";
+import { briefChips } from "@/lib/brief-format";
+import { usePlanStream } from "./usePlanStream";
 import styles from "./PlanningProgress.module.css";
 
 export type PlanningProgressContext = {
@@ -29,33 +22,30 @@ type PlanningProgressProps = {
   onCancel: () => void;
 };
 
-const briefMessages = [
-  "Starting with the details in your request.",
-  "Your dates can stay flexible if you haven’t decided.",
-  "Who you’re travelling with helps shape the pace.",
-  "Your interests help make the trip feel like yours.",
-  "You’ll answer any missing details before the itinerary.",
+// Shown while nothing has been written yet. These are tips, labelled as
+// tips: they never describe searches, checks or progress that isn't real.
+const briefTips = [
+  "Flexible dates are fine. A month or season is enough to plan around.",
+  "Who you’re travelling with shapes the pace and the places.",
+  "You’ll answer anything missing before the itinerary is written.",
   "No tickets or bookings are needed to get started.",
 ];
-
-const planMessages = [
-  "Considering the trip details you shared.",
-  "A useful draft leaves room for travel time.",
-  "Your travel style guides the suggestions.",
-  "You can change places, pacing, and days afterward.",
-  "This will be a flexible draft you can make your own.",
-  "You can add confirmed bookings when you have them.",
+const planTips = [
+  "An IC card such as Suica, PASMO or ICOCA works on most city trains and buses.",
+  "Many temples, small shops and rural buses still prefer cash.",
+  "Luggage forwarding lets you change cities with just a day bag.",
+  "On a Japan eVISA, the visa notice is shown live on your phone, so plan for roaming or an eSIM.",
+  "Vegetarian? Dashi (fish stock) hides in many broths; shojin ryori is a safe choice.",
 ];
 
-const contextFields = [
-  { key: "timing", label: "When", icon: CalendarDays },
-  { key: "duration", label: "How long", icon: Clock3 },
-  { key: "party", label: "Travelling with", icon: UsersRound },
-  { key: "departure", label: "Leaving from", icon: MapPin },
-  { key: "interests", label: "Interests", icon: Compass },
-  { key: "budget", label: "Budget", icon: WalletCards },
-  { key: "pace", label: "Pace", icon: Footprints },
-] as const;
+// The brief wait loads the art; the plan wait that follows shows it at once
+// instead of fading it in again.
+let artSeen = false;
+
+function lengthOf(duration?: string) {
+  const days = Number(duration?.match(/^(\d{1,3})\s*days?\b/i)?.[1]);
+  return Number.isInteger(days) && days > 0 ? Math.min(days, 21) : null;
+}
 
 /** Mount once per pending request; elapsed time describes waiting, not AI progress. */
 export default function PlanningProgress({
@@ -66,26 +56,53 @@ export default function PlanningProgress({
   const headingId = useId();
   const card = useRef<HTMLElement>(null);
   const [elapsed, setElapsed] = useState(0);
+  const [tickAt, setTickAt] = useState(0);
+  const [artReady, setArtReady] = useState(artSeen);
+  const stream = usePlanStream();
 
   useEffect(() => {
     card.current?.focus({ preventScroll: true });
     card.current?.scrollIntoView({ block: "start" });
     const startedAt = Date.now();
     const timer = window.setInterval(() => {
-      setElapsed(Math.floor((Date.now() - startedAt) / 1000));
+      const now = Date.now();
+      setElapsed(Math.floor((now - startedAt) / 1000));
+      setTickAt(now);
     }, 1000);
     return () => window.clearInterval(timer);
   }, []);
 
-  const slow = elapsed >= 30;
-  const messages = phase === "brief" ? briefMessages : planMessages;
-  const message = slow
+  const planning = phase !== "brief";
+  const days = planning ? stream.days : [];
+  const total = lengthOf(context?.duration);
+  const quiet = !stream.lastEventAt || tickAt - stream.lastEventAt >= 10_000;
+  const slow = elapsed >= 30 && quiet && stream.stage !== "repairing";
+  // The live region changes only with the planner's actual stage, never per
+  // day or per second, so screen readers hear a few polite updates.
+  const status = slow
     ? "Still waiting for the planner’s reply."
-    : messages[Math.floor(elapsed / 5) % messages.length];
+    : !planning
+      ? "Reading the details in your request."
+      : stream.stage === "retrying"
+        ? "The planner hit a snag. Trying again…"
+        : stream.stage === "finishing"
+          ? `All ${days.length} days are written. Adding the summary, rail advice and tips.`
+          : stream.stage === "checking"
+          ? "Checking each day’s places and routes."
+          : stream.stage === "repairing"
+            ? `Fixing ${stream.fixing.length === 1 ? "one detail" : `${stream.fixing.length} details`} the check found.`
+            : phase === "refine"
+              ? "Writing your updated plan."
+              : "Writing your plan.";
+  const tips = planning ? planTips : briefTips;
+  const tip = tips[Math.floor(elapsed / 6) % tips.length];
   const elapsedLabel = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
-  const sharedDetails = contextFields.filter(
-    ({ key }) => typeof context?.[key] === "string" && context[key]?.trim(),
-  );
+  const chips = planning ? briefChips(context) : [];
+  const counter = days.length
+    ? total
+      ? `${Math.min(days.length, total)} of ${total} days written`
+      : `${days.length} ${days.length === 1 ? "day" : "days"} written`
+    : "";
 
   return (
     <section
@@ -109,58 +126,38 @@ export default function PlanningProgress({
       </div>
 
       <div className={styles.body}>
-        <div className={styles.illustration} aria-hidden="true">
-          <svg
-            className={styles.scene}
-            viewBox="0 0 240 176"
-            fill="none"
-            focusable="false"
-          >
-            <circle cx="179" cy="47" r="25" fill="#edb681" />
-            <path d="M16 142 72 64l40 57 30-38 83 59v18H16Z" fill="#d5e1cf" />
-            <path d="m54 89 18-25 18 26-17-7-7 8Z" fill="#fffef7" />
-            <path
-              d="M14 145c46-18 60-9 92-19 39-12 66-8 120 15v23H14Z"
-              fill="#b5cbb3"
+        <figure
+          className={`${styles.art} ${artReady ? styles.artReady : ""}`}
+          aria-hidden="true"
+        >
+          <picture>
+            <source
+              media="(max-width: 600px)"
+              srcSet="/art/journey-wide-720.webp 720w, /art/journey-wide-1000.webp 1000w"
+              sizes="100vw"
             />
-            <path
-              d="M38 145c31-28 90 5 115-22 23-25-39-36-17-67"
-              stroke="#6f8c70"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeDasharray="3 7"
-              className={styles.route}
+            <img
+              src="/art/journey-window-560.webp"
+              srcSet="/art/journey-window-560.webp 560w, /art/journey-window-880.webp 880w"
+              sizes="(max-width: 900px) 40vw, 440px"
+              alt=""
+              width={560}
+              height={420}
+              decoding="async"
+              onLoad={() => {
+                artSeen = true;
+                setArtReady(true);
+              }}
+              ref={(image) => {
+                if (image?.complete && image.naturalWidth) {
+                  artSeen = true;
+                  setArtReady(true);
+                }
+              }}
             />
-            <g className={styles.plane}>
-              <path
-                d="m120 39 40-13-13 39-9-16-18-10Z"
-                fill="#ad4326"
-                stroke="#fffef7"
-                strokeWidth="2.5"
-                strokeLinejoin="round"
-              />
-              <path
-                d="m138 49 15-16"
-                stroke="#fffef7"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-              />
-            </g>
-            <path
-              d="M29 39h20m-10-5v10m162 44h12m-6-6v12"
-              stroke="#93aa8e"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-            />
-            <path
-              d="M22 159h196"
-              stroke="#8aa184"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-            />
-          </svg>
-          <span className={styles.postmark}>Room for a little adventure</span>
-        </div>
+          </picture>
+          <figcaption className={styles.caption}>Window seat, Fuji ahead</figcaption>
+        </figure>
 
         <div className={styles.copy}>
           <h3 id={headingId} className={styles.heading}>
@@ -173,7 +170,7 @@ export default function PlanningProgress({
               ? "First, the details you’ve shared. Then a few questions about anything missing—like dates, companions, or what you love."
               : phase === "refine"
                 ? "Bringing your latest answers into the draft. Your current outline stays here until the update is ready."
-                : "Turning your choices into a flexible draft, with space to adjust it together. These suggestions aren’t bookings."}
+                : "Your days appear below as they’re written, then each one is checked. These suggestions aren’t bookings."}
           </p>
           <p
             className={styles.status}
@@ -181,26 +178,65 @@ export default function PlanningProgress({
             aria-live="polite"
             aria-atomic="true"
           >
-            <span className={styles.pulse} aria-hidden="true" />
-            <span>{message}</span>
+            <span
+              className={`${styles.pulse} ${stream.stage === "retrying" ? styles.pulseRetry : ""}`}
+              aria-hidden="true"
+            />
+            <span>{status}</span>
           </p>
+          {counter && (
+            // Visible progress that is real: days received so far. Not a
+            // live region, so screen readers aren't interrupted per day.
+            <p className={styles.counter}>{counter}</p>
+          )}
+          {planning && stream.stage === "repairing" && stream.fixing.length > 0 && (
+            <ul className={styles.fixing} aria-label="Details being fixed">
+              {stream.fixing.slice(0, 4).map((label) => (
+                <li key={label}>
+                  <RefreshCw aria-hidden="true" />
+                  {label}
+                </li>
+              ))}
+            </ul>
+          )}
+          {!days.length && (
+            <p className={styles.tip}>
+              <span>While you wait</span> {tip}
+            </p>
+          )}
         </div>
       </div>
 
-      {sharedDetails.length > 0 && (
+      {chips.length > 0 && (
         <div className={styles.brief}>
           <p className={styles.briefLabel}>From your brief</p>
-          <dl className={styles.details}>
-            {sharedDetails.map(({ key, label, icon: Icon }) => (
-              <div key={key} className={styles.detail}>
-                <dt>
-                  <Icon aria-hidden="true" />
-                  {label}
-                </dt>
-                <dd>{context?.[key]?.trim()}</dd>
-              </div>
+          <ul className={styles.chips}>
+            {chips.map((chip) => (
+              <li key={chip}>{chip}</li>
             ))}
-          </dl>
+          </ul>
+        </div>
+      )}
+
+      {days.length > 0 && (
+        <div className={styles.preview}>
+          <p className={styles.previewTitle}>
+            {stream.title ? `“${stream.title}”` : "Your days so far"}
+          </p>
+          <ol className={styles.days} aria-label="Days written so far">
+            {days.map((day) => (
+              <li key={day.day} className={styles.day}>
+                <p className={styles.dayHead}>
+                  <strong>Day {day.day}</strong>
+                  <span>{day.place}</span>
+                  {stream.repaired.includes(day.day) && (
+                    <em className={styles.updated}>Updated</em>
+                  )}
+                </p>
+                <p className={styles.dayText}>{day.activity}</p>
+              </li>
+            ))}
+          </ol>
         </div>
       )}
 

@@ -15,6 +15,7 @@ import { download, type App } from "./shared";
 import PlanningQuestions from "./PlanningQuestions";
 import { completeDateDuration } from "@/lib/planning-dates";
 import PlanningProgress from "./PlanningProgress";
+import { resetPlanStream, sendPlanRequest } from "./usePlanStream";
 
 type PlanningPhase = "brief" | "plan" | "refine";
 import styles from "./Planner.module.css";
@@ -127,7 +128,8 @@ export default function Planner({
       action === "brief" &&
       planning.context &&
       planning.briefFrom &&
-      prompt.startsWith(`${planning.briefFrom}\n\nMy preferences / answers:`)
+      // Either refinement format: with or without the older answers label.
+      prompt.startsWith(`${planning.briefFrom}\n\n`)
         ? `Japan trip changes:\n${prompt.slice(planning.briefFrom.length).trim()}`
         : prompt;
     controller.current = request;
@@ -139,27 +141,27 @@ export default function Planner({
       latest.current.trip.id === tripId &&
       latest.current.workspace.user?.username === owner;
     try {
-      const response = await fetch("/api/plan", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      // Plans stream day by day when the server can; the result has the
+      // same shape either way. Stop and stale checks below still apply.
+      const { ok, result } = await sendPlanRequest(
+        {
           mode: action === "brief" ? "brief" : "plan",
           prompt: action === "brief" ? extractionPrompt : prompt,
           ...(action !== "brief" && planning.context
             ? { context: planning.context }
             : {}),
           ...(refine && planning.plan ? { previousPlan: planning.plan } : {}),
-        }),
-        signal: AbortSignal.any([
+        },
+        AbortSignal.any([
           request.signal,
           AbortSignal.timeout(action === "brief" ? 35000 : 95000),
         ]),
-      });
-      const result = await response.json().catch(() => null);
-      if (!response.ok)
+      );
+      if (!ok)
         throw Error(
-          result?.error ??
-            "The planner couldn’t finish this time. Your request is still here. Try again.",
+          typeof result?.error === "string"
+            ? result.error
+            : "The planner hit a snag and couldn’t finish. Your request and choices are still here — try again.",
         );
       if (request.signal.aborted || !isCurrent()) return;
       const current = latest.current;
@@ -235,6 +237,7 @@ export default function Planner({
     } finally {
       if (controller.current === request) {
         controller.current = null;
+        resetPlanStream();
         setPhase(null);
       }
     }
