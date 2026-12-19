@@ -267,3 +267,22 @@ test("known rail transfers through the mountains are not mistaken for detours", 
     [],
   );
 });
+
+test("a near-miss spelling of a nearby place is found, but a real town elsewhere is not 'corrected'", () => {
+  const plan = outline([
+    { day: 1, place: "Kyoto", base: "Kyoto", activity: "Kurama/Kibibe hike, then Tenryu temple in Arashiyama." },
+    { day: 2, place: "Hikone day trip", base: "Kyoto", activity: "Hikone Castle and the lake shore." },
+  ], "Kyoto and a Hikone day trip.");
+  const issues = checkPlan(plan, { request: "x", context: context() });
+  assert.deepEqual(issues.map((issue) => `${issue.kind}:${issue.day}`), ["place:1"]);
+  assert.match(issues[0].detail, /"Kibibe".*misspelling of Kibune/);
+});
+
+test("in a refinement only the latest paragraph can change the trip length", () => {
+  const days = Array.from({ length: 7 }, (_, index) => ({ day: index + 1, place: "Tokyo", base: "Tokyo", activity: "A walk." }));
+  const request = "10 days in Japan with my boyfriend\n\nskip takayama and add one ryokan night";
+  assert.deepEqual(
+    checkPlan(outline(days), { request, context: context({ duration: "10 days" }), refining: true }).map((issue) => issue.kind),
+    ["length"],
+  );
+});

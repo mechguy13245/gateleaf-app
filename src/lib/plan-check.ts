@@ -85,6 +85,50 @@ const entries = [
   regex: new RegExp(`(?<![a-z0-9])${aliasPattern(alias)}(?![a-z0-9])`, "g"),
 }));
 
+// One-word names for the spelling check, with the cities they belong to.
+const spellings = [
+  ...cities.flatMap((city) =>
+    [city.name, ...(city.aliases ?? [])].map((alias) => ({
+      name: city.name,
+      alias: normalizeText(alias),
+      cities: [city.name],
+    })),
+  ),
+  ...places.flatMap((place) =>
+    [place.name, ...(place.aliases ?? [])].map((alias) => ({
+      name: place.name,
+      alias: normalizeText(alias),
+      cities: place.cities,
+    })),
+  ),
+].filter((item) => /^[a-z]{5,}$/.test(item.alias));
+
+// Common Japanese words and names in plans that are not places, so they
+// are never "corrected" to a place with a similar spelling.
+const notPlaces = new Set(
+  "kusama yayoi tadao kengo hokusai hiroshige basho murakami ghibli totoro pokemon nintendo gundam sanrio uniqlo benesse nozomi hikari kodama haruka kintetsu hankyu keihan odakyu seibu keisei shojin kaiseki yudofu ryokan onsen izakaya kissaten machiya torii sakura momiji matcha wagashi mochi dango taiyaki takoyaki okonomiyaki yakitori tempura ramen sushi sashimi bento ekiben konbini suica pasmo icoca shinkansen kimono yukata geisha maiko samurai ninja zazen shodo ikebana gassho zukuri mingei omiyage kawaii tatami futon yokocho shotengai sando onigiri tamagoyaki yakiniku sukiyaki kushikatsu gyoza karaage tonkatsu unagi kaisendon donburi omakase teishoku kombu dashi bonito katsuobushi umami sakura hanami koyo".split(
+    " ",
+  ),
+);
+
+function editDistance(a: string, b: string) {
+  const row = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i++) {
+    let previous = row[0];
+    row[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const kept = row[j];
+      row[j] = Math.min(
+        row[j] + 1,
+        row[j - 1] + 1,
+        previous + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+      previous = kept;
+    }
+  }
+  return row[b.length];
+}
+
 // Longest matches win, so "Ohara Museum of Art" (Kurashiki) is not Kyoto's
 // Ohara, and "Kobe beef" or "Hiroshima-style" is not a visit to that city.
 export function findPlaces(text: string): Match[] {
@@ -459,6 +503,38 @@ export function checkPlan(plan: PlanningPlan, input: CheckInput): PlanIssue[] {
       }
     }
 
+    // A near-miss spelling of a nearby place ("Kurama/Kibibe" for Kibune).
+    // Only places that belong to this day's area are candidates, so a real
+    // town missing from the gazetteer (Hikone) is never "corrected" to a
+    // distant one (Hakone).
+    const area = new Set(allowed);
+    const spans = dayMatches[index];
+    const original = dayText(day);
+    for (const word of original.matchAll(/\b[A-Z][a-z]{4,}\b/g)) {
+      const start = word.index;
+      if (spans.some((match) => start < match.end && start + word[0].length > match.start)) continue;
+      const token = normalizeText(word[0]);
+      if (notPlaces.has(token)) continue;
+      let best: { name: string; distance: number } | undefined;
+      for (const candidate of spellings) {
+        if (!candidate.cities.some((home) => area.has(home))) continue;
+        const alias = candidate.alias;
+        if (alias[0] !== token[0] || Math.abs(alias.length - token.length) > 2) continue;
+        if (alias.startsWith(token) || token.startsWith(alias)) continue;
+        const distance = editDistance(token, alias);
+        const limit = token.length >= 6 ? 2 : 1;
+        if (distance > limit) continue;
+        if (!best || distance < best.distance) best = { name: candidate.name, distance };
+      }
+      if (!best) continue;
+      issues.push({
+        kind: "place",
+        day: day.day,
+        detail: `Day ${day.day} writes "${word[0]}", which looks like a misspelling of ${best.name}. Use the correct name, or name the place you meant.`,
+        caution: `Day ${day.day}: "${word[0]}" is probably ${best.name}.`,
+      });
+    }
+
     // "A to B via C" that doubles back.
     for (const via of text.matchAll(/\bvia\b/g)) {
       const cityMatches = dayMatches[index].filter((match) => match.entry.type === "city");
@@ -513,10 +589,14 @@ export function checkPlan(plan: PlanningPlan, input: CheckInput): PlanIssue[] {
 
   // 4. Trip length: the brief's length up to the 21-day draft limit.
   const wanted = contextDays(input.context);
+  // A refinement's latest change is its final paragraph.
+  const latest = input.refining
+    ? (input.request.split(/\n\s*\n/).at(-1) ?? input.request)
+    : "";
   const changesLength =
     input.refining &&
     /\b\d+\s*(?:days?|nights?|weeks?)\b|\b(?:shorter|longer|extend|cut|fewer days|more days|add (?:a|one) day|remove (?:a|one) day|drop (?:a|one) day)\b/i.test(
-      input.request,
+      latest,
     );
   if (wanted && !changesLength) {
     const expected = Math.min(wanted, 21);

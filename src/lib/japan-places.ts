@@ -77,6 +77,9 @@ export const cities: City[] = [
   },
   { name: "Toyama", lat: 36.7, lon: 137.21 },
   { name: "Nagoya", lat: 35.17, lon: 136.88 },
+  { name: "Tsuruga", lat: 35.65, lon: 136.07 },
+  { name: "Hikone", lat: 35.27, lon: 136.26 },
+  { name: "Utsunomiya", lat: 36.56, lon: 139.88 },
   { name: "Inuyama", lat: 35.39, lon: 136.94 },
   { name: "Ise", lat: 34.49, lon: 136.71 },
   { name: "Gero", aliases: ["Gero Onsen"], lat: 35.81, lon: 137.24 },
@@ -198,6 +201,7 @@ const dayTripPairs: Record<string, string[]> = {
     "Amanohashidate",
     "Hiroshima",
     "Ise",
+    "Hikone",
   ],
   Osaka: [
     "Nara",
@@ -213,6 +217,7 @@ const dayTripPairs: Record<string, string[]> = {
     "Ise",
   ],
   Nara: ["Uji"],
+  Hikone: ["Nagoya"],
   Kobe: ["Himeji", "Arima Onsen", "Okayama"],
   Himeji: ["Okayama", "Kurashiki"],
   Okayama: [
@@ -252,7 +257,8 @@ export const railHubs: Record<string, string[]> = {
   Gero: ["Nagoya", "Takayama"],
   "Kiso Valley": ["Nagoya", "Matsumoto"],
   Matsumoto: ["Nagoya", "Nagano"],
-  Kanazawa: ["Toyama", "Nagano", "Nagoya"],
+  Kanazawa: ["Toyama", "Nagano", "Nagoya", "Tsuruga"],
+  "Kaga Onsen": ["Tsuruga"],
   Toyama: ["Kanazawa", "Nagano", "Takayama"],
   Nagano: ["Matsumoto", "Karuizawa"],
   Yudanaka: ["Nagano"],
@@ -260,7 +266,7 @@ export const railHubs: Record<string, string[]> = {
   Hakone: ["Odawara"],
   Atami: ["Odawara"],
   Kawaguchiko: ["Tokyo"],
-  Nikko: ["Tokyo"],
+  Nikko: ["Tokyo", "Utsunomiya"],
   Koyasan: ["Osaka", "Wakayama"],
   Kinosaki: ["Kyoto", "Osaka", "Himeji"],
   Amanohashidate: ["Kyoto", "Osaka"],
@@ -345,6 +351,20 @@ export const places: Place[] = [
       ["Oshiage"],
       ["Jimbocho", "Jinbocho"],
       ["Tomigaya"],
+      // Wards that plans often name.
+      ["Chiyoda"],
+      ["Bunkyo"],
+      ["Taito"],
+      ["Sumida"],
+      ["Setagaya"],
+      ["Meguro"],
+      ["Shinagawa"],
+      ["Suginami"],
+      ["Toshima"],
+      ["Nerima"],
+      ["Katsushika", "Shibamata"],
+      ["Edogawa"],
+      ["Itabashi"],
     ] as string[][]
   ).map(
     ([name, ...aliases]): Place => ({
@@ -429,6 +449,12 @@ export const places: Place[] = [
       ["Nishijin"],
       ["Kiyamachi"],
       ["Sannenzaka", "Sanneizaka", "Ninenzaka"],
+      ["Nakagyo", "Nakagyo-ku"],
+      ["Shimogyo", "Shimogyo-ku"],
+      ["Kamigyo", "Kamigyo-ku"],
+      ["Sakyo", "Sakyo-ku"],
+      ["Ukyo", "Ukyo-ku"],
+      ["Yamashina"],
     ] as string[][]
   ).map(
     ([name, ...aliases]): Place => ({
@@ -521,6 +547,8 @@ export const places: Place[] = [
     where: "on Nijo-dori in central Kyoto",
   },
   { name: "Kitano Tenmangu", aliases: ["Kitano Tenman-gu"], cities: ["Kyoto"], kind: "sight" },
+  // Gion's Shirakawa canal, or Tokyo's Kiyosumi-Shirakawa; never Shirakawa-go.
+  { name: "Shirakawa", aliases: ["Shirakawa Canal", "Shirakawa-minami-dori"], cities: ["Kyoto", "Tokyo"], kind: "area" },
   { name: "Kyoto Station", cities: ["Kyoto"], kind: "hub" },
 
   // Osaka
