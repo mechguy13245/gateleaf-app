@@ -614,3 +614,29 @@ export function alignChangedStays(
   return changed ? { ...proposed, days } : undefined;
 }
 
+// The Checks tab badge. Only real facts can be checked: a new or freshly
+// joined trip has nothing to compare yet, so it shows no badge. The badge is
+// neutral for things to confirm and orange only when a check is a conflict.
+export function checksBadge(t: Trip) {
+  if (
+    !t.sources.length &&
+    !t.days.length &&
+    !t.additionalStays?.length &&
+    !Object.values(t.facts).some((value) => value?.trim())
+  )
+    return;
+  const open = findings(t).filter((f) => f.level !== "match");
+  if (!open.length) return;
+  const conflicts = open.filter((f) => f.level === "issue").length;
+  return {
+    count: open.length,
+    alert: conflicts > 0,
+    label:
+      ", " +
+      open.length +
+      " to review" +
+      (conflicts
+        ? ", " + conflicts + (conflicts === 1 ? " conflict" : " conflicts")
+        : ""),
+  };
+}

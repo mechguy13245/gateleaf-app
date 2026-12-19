@@ -8,7 +8,7 @@ import {
 } from "react";
 import {
   ArrowRight,
-  Check,
+  BadgeIndianRupee,
   ChevronDown,
   CircleHelp,
   FileCheck2,
@@ -42,7 +42,6 @@ import {
   type Workspace,
 } from "@/lib/types";
 import { newTrip, sample, reopenTasks } from "@/lib/trip";
-import { findings } from "@/lib/rules";
 import Documents from "./Documents";
 import Planner from "./Planner";
 import { forgetDraft, keepDraft, recoverDraft } from "@/lib/draft-recovery";
@@ -65,11 +64,19 @@ import {
   focusEditor,
 } from "./resume";
 import Guidance from "./Guidance";
-import { nextStep } from "@/lib/guidance";
+import { checksBadge, nextStep } from "@/lib/guidance";
 import Checks from "./Checks";
 import Schedule from "./Schedule";
 import { People, Filing, InvitationPreview } from "./People";
 import Pricing from "./Pricing";
+import {
+  Mark,
+  MobileMenu,
+  Startup,
+  Toast,
+  TripTabs,
+  type TabItem,
+} from "./Shell";
 
 type Dialog =
   | "login"
@@ -92,6 +99,7 @@ const googleError = (result: string) =>
     : "Google sign-in wasn’t completed. Please try again.";
 const icons = [MapPinned, Files, FileCheck2, TableProperties, Users, History];
 const screens = { Checks, Schedule, Travelers: People, Filing };
+
 async function cancelGoogleFlow(flow: string) {
   const response = await fetch("/auth/google/cancel", {
     method: "POST",
@@ -190,6 +198,7 @@ export default function Gateleaf() {
   const pricingButton = useRef<HTMLButtonElement>(null);
   const [invite, setInvite] = useState("");
   const [ready, setReady] = useState(false);
+  const menuToggle = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [info, setInfo] = useState("");
@@ -931,8 +940,7 @@ export default function Gateleaf() {
       notice("Account deleted");
     }
   }
-  if (!ready || !selected)
-    return <main className="startup">{spin} Opening Gateleaf…</main>;
+  if (!ready || !selected) return <Startup />;
   const trip = selected;
   const started =
     demo ||
@@ -941,9 +949,18 @@ export default function Gateleaf() {
     !!trip.planning?.plan ||
     !!trip.sources.length ||
     !!trip.days.length;
-  const count = started
-    ? findings(trip).filter((f) => f.level !== "match").length
-    : 0;
+  const badge = started ? checksBadge(trip) : undefined;
+  // A plan named after the trip shows that title on the Plan tab itself, so
+  // the header doesn't repeat it there.
+  const titleBelow =
+    section === "Plan" &&
+    !!trip.planning?.plan &&
+    trip.planning.plan.title.trim() === trip.title.trim();
+  const tabs: TabItem[] = sections.map((key, i) => ({
+    key,
+    label: key,
+    icon: icons[i],
+  }));
   const Screen =
     section === "Documents" || section === "Plan" ? null : screens[section];
   const app: App = {
@@ -1016,6 +1033,10 @@ export default function Gateleaf() {
         ?.focus({ preventScroll: true }),
     );
   };
+  async function openTrips() {
+    if (active && !(await send())) return;
+    open("trips");
+  }
   async function switchTrip(next: Trip, isSample = false) {
     if (lock.current) return;
     if (writer.current?.pending && (await writer.current.flush()) === false)
@@ -1043,41 +1064,31 @@ export default function Gateleaf() {
             onClick={() => go("Plan")}
             aria-label="Gateleaf home"
           >
-            <svg viewBox="0 0 42 42" aria-hidden>
-              <path
-                d="M2 22 40 2 28 39 19 26 34 9 15 24Z"
-                fill="currentColor"
-              />
-              <path d="M15 28C9 28 6 31 4 38c7 0 11-3 11-10Z" fill="#ca4a24" />
-            </svg>
+            <Mark />
             Gateleaf
           </button>
-          <nav className="row nav">
-            <button
-              disabled={busy}
-              onClick={async () => {
-                if (active && !(await send())) return;
-                open("trips");
-              }}
-            >
-              <FolderOpen />
-              My trips
-            </button>
-            <button
-              ref={pricingButton}
-              onClick={() => open("pricing")}
-              aria-haspopup="dialog"
-            >
-              Pricing
-            </button>
-            <button
-              className="help"
-              aria-label="Help and privacy"
-              onClick={() => open("privacy")}
-            >
-              <CircleHelp />
-              <span>Help</span>
-            </button>
+          <nav className="row nav" aria-label="Gateleaf">
+            <div className="nav-items">
+              <button disabled={busy} onClick={openTrips}>
+                <FolderOpen />
+                My trips
+              </button>
+              <button
+                ref={pricingButton}
+                onClick={() => open("pricing")}
+                aria-haspopup="dialog"
+              >
+                Pricing
+              </button>
+              <button
+                className="help"
+                aria-label="Help and privacy"
+                onClick={() => open("privacy")}
+              >
+                <CircleHelp />
+                <span>Help</span>
+              </button>
+            </div>
             <button
               className={active ? "account" : "border-btn"}
               onClick={() => open(active ? "account" : "login")}
@@ -1094,6 +1105,27 @@ export default function Gateleaf() {
                 "Sign in"
               )}
             </button>
+            <MobileMenu
+              toggle={menuToggle}
+              items={[
+                {
+                  label: "My trips",
+                  icon: <FolderOpen />,
+                  select: openTrips,
+                  disabled: busy,
+                },
+                {
+                  label: "Pricing",
+                  icon: <BadgeIndianRupee />,
+                  select: () => open("pricing"),
+                },
+                {
+                  label: "Help & privacy",
+                  icon: <CircleHelp />,
+                  select: () => open("privacy"),
+                },
+              ]}
+            />
           </nav>
         </div>
       </header>
@@ -1118,10 +1150,19 @@ export default function Gateleaf() {
                           ? "Private draft"
                           : "Guest trip · This tab only"}
                 </div>
-                <button className="tripName" onClick={() => open("rename")}>
-                  <h1>{trip.title}</h1>
-                  <ChevronDown />
-                </button>
+                {titleBelow ? (
+                  // The plan below already shows this title as its heading.
+                  <h1 className="sr-only">{trip.title}</h1>
+                ) : (
+                  <button
+                    className="tripName"
+                    title={trip.title}
+                    onClick={() => open("rename")}
+                  >
+                    <h1>{trip.title}</h1>
+                    <ChevronDown />
+                  </button>
+                )}
                 <div className="muted">{tripDates(trip)}</div>
                 {unavailable ? (
                   <OpenCopy trip={trip} />
@@ -1205,30 +1246,7 @@ export default function Gateleaf() {
                 </button>
               )}
             </div>
-            <nav className="tabs" aria-label="Trip sections">
-              {sections.map((s, i) => {
-                const Icon = icons[i];
-                return (
-                  <button
-                    key={s}
-                    aria-current={section === s ? "page" : undefined}
-                    onClick={(e) => {
-                      go(s);
-                      e.currentTarget.scrollIntoView({
-                        block: "nearest",
-                        inline: "nearest",
-                      });
-                    }}
-                  >
-                    <Icon />
-                    {s}
-                    {s === "Checks" && count > 0 && (
-                      <span className="count">{count}</span>
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
+            <TripTabs items={tabs} current={section} go={go} badge={badge} />
           </>
         ) : null}
         {!dialog && warning}
@@ -1290,12 +1308,7 @@ export default function Gateleaf() {
           <button onClick={() => open("privacy")}>Privacy &amp; help</button>
         </footer>
       </main>
-      {info && !dialog && (
-        <div className="toast" role="status">
-          <Check />
-          {info}
-        </div>
-      )}
+      {info && !dialog && <Toast key={info} message={info} />}
       {dialog === "recovery" && (
         <Recovery
           app={app}
@@ -1515,7 +1528,13 @@ export default function Gateleaf() {
         <Pricing
           close={() => {
             open(null);
-            requestAnimationFrame(() => pricingButton.current?.focus());
+            // On a phone, Pricing lives in the menu; return focus to it.
+            requestAnimationFrame(() =>
+              (pricingButton.current?.getClientRects().length
+                ? pricingButton.current
+                : menuToggle.current
+              )?.focus(),
+            );
           }}
         />
       )}

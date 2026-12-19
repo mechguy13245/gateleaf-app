@@ -15,7 +15,7 @@ import {
   scopeKeys,
   scopeStatus,
 } from "../src/lib/eligibility";
-import { nextStep } from "../src/lib/guidance";
+import { checksBadge, nextStep } from "../src/lib/guidance";
 import { confirmedFor } from "../src/lib/rules";
 import { unfinishedWork } from "../src/lib/traveler-progress";
 import { newTrip, person, sample } from "../src/lib/trip";
@@ -207,4 +207,23 @@ test("an earlier single-statement confirmation keeps its checklist", () => {
   const added = { ...person("Pari"), scopeConfirmed: false };
   trip.people.push(added);
   assert.equal(scopeStatus(trip, added).kind, "residence");
+});
+
+test("the Checks badge waits for facts and turns orange only for a conflict", () => {
+  const trip = newTrip();
+  assert.equal(checksBadge(trip), undefined);
+  trip.planning = { prompt: "Japan in April" };
+  assert.equal(
+    checksBadge(trip),
+    undefined,
+    "a plan alone has nothing to check",
+  );
+  trip.facts = { arrival: "2027-04-03", returnDate: "2027-04-13" };
+  const neutral = checksBadge(trip);
+  assert.equal(neutral?.alert, false);
+  assert.ok(neutral!.count > 0);
+  assert.match(neutral!.label, /to review$/);
+  const example = checksBadge(sample());
+  assert.equal(example?.alert, true);
+  assert.match(example!.label, /1 conflict$/);
 });

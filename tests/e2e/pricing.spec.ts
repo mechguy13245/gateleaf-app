@@ -17,6 +17,9 @@ for (const width of [1280, 390, 320]) {
         writes.push(request.method());
       }
     });
+    // Narrow screens keep Pricing in the header menu.
+    const menu = page.getByRole("button", { name: "Menu", exact: true });
+    if (width <= 720) await menu.click();
     const pricing = page.getByRole("button", { name: "Pricing", exact: true });
     await pricing.click();
     const dialog = page.getByRole("dialog", { name: "Gateleaf pricing" });
@@ -44,7 +47,7 @@ for (const width of [1280, 390, 320]) {
     ).toBeLessThanOrEqual(width);
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
-    await expect(pricing).toBeFocused();
+    await expect(width <= 720 ? menu : pricing).toBeFocused();
     await expect(notes).toHaveValue("Arrive in Japan on 2 March 2027.");
     expect(writes).toEqual([]);
   });
