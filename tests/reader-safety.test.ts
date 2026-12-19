@@ -60,9 +60,13 @@ test("records require removal and cannot be cleaned up by hiding a single ID", a
 });
 
 test("decoder cancellation and damaged images fail without disclosing details, then recover", async () => {
+  // A stopped review is the traveler's choice, not a decoder failure.
   await assert.rejects(
     prepareDocument(await png(), AbortSignal.abort()),
-    /processed/,
+    (e: unknown) =>
+      e instanceof ExtractionError &&
+      /stopped/.test(e.message) &&
+      e.code === undefined,
   );
   await assert.rejects(
     prepareDocument({

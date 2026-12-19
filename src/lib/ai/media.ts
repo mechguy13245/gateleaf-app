@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { realpathSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { checkPrivacy, sensitiveMessage } from "./redaction";
@@ -16,16 +17,28 @@ export type Prepared = {
   pageTexts?: string[];
 };
 
+// reader_* codes pause the whole review queue. file_reader means only the
+// file decoder failed; pasted text still works, so the queue continues.
+export type ReaderCode =
+  "reader_access" | "reader_expired" | "reader_busy" | "file_reader";
+
 export class ExtractionError extends Error {
   constructor(
     message: string,
     readonly status: 400 | 413 | 422 | 503 = 422,
-    readonly code?: "reader_access" | "reader_expired" | "reader_busy",
+    readonly code?: ReaderCode,
   ) {
     super(message);
     this.name = "ExtractionError";
   }
 }
+
+// When Gateleaf's own decoder fails, the traveler's file is not the problem.
+// Say so, and point to the input that does not need the decoder.
+export const fileReaderMessage =
+  "We couldn’t read this file just now. Paste the booking text instead — that works.";
+const readerFailure = () =>
+  new ExtractionError(fileReaderMessage, 503, "file_reader");
 
 const MiB = 1024 * 1024;
 
@@ -43,30 +56,66 @@ const output = z.union([
   }),
 ]);
 
+function real(target: string) {
+  try {
+    return realpathSync(target);
+  } catch {
+    return target;
+  }
+}
+
+// Node's permission model compares the paths a process actually opens, and
+// its module loader opens real paths. A release folder can link node_modules,
+// the worker or the whole checkout elsewhere, so allow each read location both
+// as named and as resolved. The allowed set covers the same files either way.
+export function decoderLaunch(root = process.cwd()) {
+  const named = path.join(root, "src/lib/ai/decode.mjs");
+  const worker = real(named);
+  const cwd = real(root);
+  const reads = new Set([named, worker]);
+  // The worker resolves packages beside its own real location; the app
+  // resolves them beside its working directory.
+  for (const base of new Set([
+    root,
+    cwd,
+    path.resolve(path.dirname(worker), "../../.."),
+  ]))
+    for (const name of ["node_modules", "package.json"]) {
+      reads.add(path.join(base, name));
+      reads.add(real(path.join(base, name)));
+    }
+  return { worker, cwd, reads: [...reads] };
+}
+
+// The decoder reports a fixed code, never library text or document content.
+// Log only that code so a broken install is visible to whoever runs the app.
+function decoderFault(code: string) {
+  console.error("Gateleaf file decoder unavailable: " + code);
+}
+
 // A fresh process keeps native rendering and crashes out of Next. No secrets
 // or original filenames are passed through, and output and wall time are
 // bounded independently of the JS heap. Native codecs still need OS isolation
 // and a container memory limit in production.
 function render(bytes: Uint8Array, mime: string, signal?: AbortSignal) {
-  const worker = path.join(process.cwd(), "src/lib/ai/decode.mjs");
+  const { worker, cwd, reads } = decoderLaunch();
   return new Promise<z.infer<typeof output>>((resolve, reject) => {
-    const failed = new ExtractionError(
-      "This file could not be processed. Try a smaller file or enter the details manually.",
-    );
+    const stopped = () =>
+      new ExtractionError("Review stopped before this file was read.", 400);
     const child = execFile(
       process.execPath,
       [
         "--permission",
         "--allow-addons",
-        "--allow-fs-read=" + worker,
-        "--allow-fs-read=" + path.join(process.cwd(), "node_modules"),
-        "--allow-fs-read=" + path.join(process.cwd(), "package.json"),
+        ...reads.map((target) => "--allow-fs-read=" + target),
         "--disallow-code-generation-from-strings",
         "--max-old-space-size=192",
+        "--no-warnings",
         worker,
         mime,
       ],
       {
+        cwd,
         env: {
           NODE_ENV: "production",
           UV_THREADPOOL_SIZE: "1",
@@ -78,16 +127,25 @@ function render(bytes: Uint8Array, mime: string, signal?: AbortSignal) {
         signal,
       },
       (error, stdout) => {
-        if (error) return reject(failed);
+        if (signal?.aborted) return reject(stopped());
+        if (error) {
+          decoderFault(
+            (error as { killed?: boolean }).killed ? "timeout" : "exit",
+          );
+          return reject(readerFailure());
+        }
         try {
           resolve(output.parse(JSON.parse(stdout)));
         } catch {
-          reject(failed);
+          decoderFault("output");
+          reject(readerFailure());
         }
       },
     );
     // A cancelled request can close the pipe before all bytes are written.
-    child.stdin?.on("error", () => reject(failed));
+    child.stdin?.on("error", () =>
+      reject(signal?.aborted ? stopped() : readerFailure()),
+    );
     child.stdin?.end(bytes);
   });
 }
@@ -134,14 +192,27 @@ export async function prepareDocument(
   }
   const result = await render(bytes, mime, signal);
   if ("error" in result) {
+    // Only name the file as the problem when the decoder established it.
+    // Anything unexpected is Gateleaf's failure, not the traveler's.
     switch (result.error) {
       case "locked":
         throw new ExtractionError(
-          "This PDF is locked. Use a redacted screenshot of the relevant page.",
+          "This PDF is password-protected. Remove the password, use a redacted screenshot, or paste the booking text instead.",
+        );
+      case "damaged":
+        throw new ExtractionError(
+          pdf
+            ? "This PDF looks damaged or incomplete. Download it again, or paste the booking text instead."
+            : "This image looks damaged or incomplete. Save it again, or paste the booking text instead.",
         );
       case "format":
         throw new ExtractionError(
           "Use a single JPEG or PNG image with the correct extension.",
+        );
+      case "pixels":
+        throw new ExtractionError(
+          "This image has too many pixels. Use a screenshot of the booking, or paste the booking text instead.",
+          413,
         );
       case "pages":
         throw new ExtractionError(
@@ -154,11 +225,8 @@ export async function prepareDocument(
           413,
         );
       default:
-        throw new ExtractionError(
-          pdf
-            ? "This PDF could not be read. Use an unlocked PDF, a cropped screenshot or typed details."
-            : "This image could not be read. Try a smaller JPEG or PNG, or paste the travel details.",
-        );
+        decoderFault(result.error === "reader" ? "reader" : "decode");
+        throw readerFailure();
     }
   }
   const { pages, pageTexts } = result;
