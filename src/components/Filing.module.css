@@ -49,3 +49,16 @@
     font-size: 15px;
   }
 }
+
+.history {
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.history p {
+  margin-top: 10px;
+}
+.savedText {
+  white-space: pre-line;
+  font-size: 14px;
+}

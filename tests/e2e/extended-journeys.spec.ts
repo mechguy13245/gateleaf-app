@@ -95,7 +95,9 @@ for (const [profile, passport, tax, qualifier, item] of profiles)
         await button("Traveler 1").click();
       } else if (next === "revisit scope") {
         await scope.uncheck();
-        await expect(button("Download private checklist")).toHaveCount(0);
+        await expect(
+          button("Download Traveler 1’s checklist (PDF)"),
+        ).toHaveCount(0);
         await button("Documents").click();
         await button("Travelers").click();
         await expect(scope).not.toBeChecked();
@@ -118,7 +120,7 @@ for (const [profile, passport, tax, qualifier, item] of profiles)
         await box(item).check();
       } else {
         const download = page.waitForEvent("download");
-        await button("Download private checklist").click();
+        await button("Download Traveler 1’s checklist (PDF)").click();
         const file = await download;
         expect(file.suggestedFilename()).toBe(
           "Gateleaf-traveler-01-checklist.pdf",
@@ -324,9 +326,10 @@ for (const [purpose, label, value] of amendments)
       await button("Save schedule").click();
       await button("Filing").click();
       await expect(button("Download text")).toBeDisabled();
+      await expect(page.getByLabel("I completed this follow-up")).toBeChecked();
       await expect(
-        page.getByLabel("I completed this follow-up"),
-      ).not.toBeChecked();
+        page.getByText(/Your previous completion stays on record/),
+      ).toBeVisible();
       const previous = page.getByRole("article").filter({ hasText: "Dev" });
       await previous
         .locator("summary", { hasText: "View submitted copy" })

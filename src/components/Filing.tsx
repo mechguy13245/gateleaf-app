@@ -4,12 +4,16 @@ import { useEffect, useState } from "react";
 import { Check, Plus, FileText, ArrowRight, Download } from "lucide-react";
 import { type App, Modal, Notice, PanelTitle, download } from "./shared";
 import { sources, validDate } from "@/lib/rules";
-import { fmt, isoToday, uid, reopenRequest } from "@/lib/trip";
+import { fmt, isoToday, uid } from "@/lib/trip";
 import { Changes, useDirty } from "./Schedule";
-import type { Day, Filing as Submitted } from "@/lib/types";
+import type { Day, Filing as Submitted, Trip } from "@/lib/types";
 import {
   basisSignature,
   defaultFiling,
+  duplicateSubmission,
+  requestFor,
+  requestCutoff,
+  setRequest,
   replyFor,
   saveReply,
   changedFields,
@@ -121,60 +125,149 @@ function FiledCopy({
   );
 }
 
-function RequestEditor({ app, close }: { app: App; close: () => void }) {
+function copyLabel(trip: Trip, id: string) {
+  const i = trip.filings.findIndex((f) => f.id === id);
+  return i < 0
+    ? "No submission linked"
+    : trip.filings[i].name + " · Copy " + (i + 1);
+}
+
+function RequestHistory({ trip }: { trip: Trip }) {
+  if (!trip.requestHistory?.length) return null;
+  return (
+    <section className="card pad stack">
+      <PanelTitle title="Request history">
+        A past completion stays on record when your bookings change.
+      </PanelTitle>
+      {trip.requestHistory.toReversed().map((record, index) => (
+        <details className={styles.history} key={index}>
+          <summary>
+            {copyLabel(trip, record.filingId)} ·{" "}
+            {record.done
+              ? record.completedAt
+                ? "Completed " + fmt(record.completedAt)
+                : "Completed · date unknown"
+              : "Archived " + fmt(record.recordedAt)}
+          </summary>
+          {record.deadline && (
+            <p>
+              Due {fmt(record.deadline)} {record.cutoff}
+            </p>
+          )}
+          {record.request && <p>{record.request}</p>}
+          {record.text && <p className={styles.savedText}>{record.text}</p>}
+          {!record.done && (
+            <p className="fine">
+              Replaced by a newer request. No completion recorded.
+            </p>
+          )}
+        </details>
+      ))}
+    </section>
+  );
+}
+
+function RequestEditor({
+  app,
+  selected,
+  mode,
+  close,
+  saved,
+}: {
+  app: App;
+  selected: string;
+  mode: "new" | "update";
+  close: () => void;
+  saved: () => void;
+}) {
   const [error, setError] = useState("");
   const { trip } = app;
+  const prior = requestFor(trip, selected);
+  const fresh = mode === "new";
+  const [body, setBody] = useState(fresh ? "" : (prior.request ?? ""));
+  const [deadline, setDeadline] = useState(fresh ? "" : (prior.deadline ?? ""));
+  const [cutoff, setCutoff] = useState(
+    fresh ? "" : (prior.cutoff ?? requestCutoff(prior.request ?? "")),
+  );
+  const changed =
+    body !== (fresh ? "" : (prior.request ?? "")) ||
+    deadline !== (fresh ? "" : (prior.deadline ?? "")) ||
+    cutoff !==
+      (fresh ? "" : (prior.cutoff ?? requestCutoff(prior.request ?? "")));
   return (
-    <Modal title="Edit request" close={close}>
+    <Modal
+      title={fresh ? "New request" : "Edit request"}
+      close={() => {
+        if (!changed || confirm("Discard the unsaved request?")) close();
+      }}
+    >
       <form
         className="stack"
         onSubmit={async (e) => {
           e.preventDefault();
-          const values = new FormData(e.currentTarget);
-          const facts = { ...trip.facts },
-            origins = { ...trip.origins };
-          let changed = false;
-          for (const field of ["request", "deadline"] as const) {
-            const value = String(values.get(field) ?? "").trim();
-            if (value === (facts[field] || "")) continue;
-            changed = true;
-            if (value) {
-              facts[field] = value;
-              origins[field] = "manual";
-            } else {
-              delete facts[field];
-              delete origins[field];
-            }
-          }
-          if (!changed) {
+          if (!changed && !fresh) {
             close();
             return;
           }
+          if (!body.trim()) {
+            setError(
+              "Enter the wording of this request before saving the deadline.",
+            );
+            return;
+          }
+          if (cutoff.trim() && !deadline) {
+            setError("Enter the due date for this time or leave both blank.");
+            return;
+          }
+          const next = setRequest(
+            trip,
+            {
+              filingId: selected,
+              request: body.trim(),
+              deadline: deadline || undefined,
+              cutoff: cutoff.trim() || undefined,
+            },
+            mode,
+            isoToday(),
+          );
           if (
             await app.save(
-              { ...trip, facts, origins, ...reopenRequest(trip) },
+              next,
               undefined,
-              "Request updated",
+              fresh ? "New request saved" : "Request updated",
             )
           )
-            close();
+            saved();
           else
             setError(
               "The request wasn’t saved. Close this window to review the problem.",
             );
         }}
       >
+        <strong>{copyLabel(trip, selected)}</strong>
         <p>
           Copy the relevant wording from the filing office. Leave out names, IDs
           and case numbers.
         </p>
+        {fresh && (
+          <p className="fine">
+            The previous request and response will stay in Request history.
+          </p>
+        )}
         <label>
           Document request
           <textarea
+            required
             name="request"
             rows={5}
             maxLength={2000}
-            defaultValue={trip.facts.request}
+            value={body}
+            onChange={(e) => {
+              const next = e.target.value;
+              if (!cutoff || cutoff === requestCutoff(body))
+                setCutoff(requestCutoff(next));
+              setBody(next);
+            }}
           />
         </label>
         <label>
@@ -182,12 +275,22 @@ function RequestEditor({ app, close }: { app: App; close: () => void }) {
           <input
             type="date"
             name="deadline"
-            defaultValue={trip.facts.deadline}
+            value={deadline}
+            onChange={(e) => setDeadline(e.target.value)}
+          />
+        </label>
+        <label>
+          Time and time zone
+          <input
+            value={cutoff}
+            maxLength={80}
+            placeholder="For example, 3 pm IST"
+            onChange={(e) => setCutoff(e.target.value)}
           />
         </label>
         <p className="fine">
-          Leave the date blank if none was given. Check the exact time and time
-          zone in the original message.
+          Leave missing details blank. Verify the deadline against the original
+          message.
         </p>
         {error && <Notice>{error}</Notice>}
         <button className="primary" disabled={app.busy}>
@@ -202,13 +305,18 @@ function SubmissionEditor({
   app,
   close,
   added,
+  preferredTraveler,
 }: {
   app: App;
   close: () => void;
-  added: (id: string) => void;
+  added: (copy: Submitted) => void;
+  preferredTraveler: string;
 }) {
   const { trip, save, busy } = app;
   const [recordError, setError] = useState("");
+  const [traveler, setTraveler] = useState(preferredTraveler);
+  const [submittedAt, setSubmittedAt] = useState(isoToday);
+  const [allowDuplicate, setAllowDuplicate] = useState(false);
   const versions = [
     { id: "current", label: "Current schedule", days: trip.days },
     { id: "print", label: "Last reviewed PDF", days: trip.lastPrint },
@@ -223,7 +331,13 @@ function SubmissionEditor({
     setRows(rows);
     setModified(true);
   }
-  const [verified, setVerified] = useState(false);
+  const [verified, verify] = useState(false);
+  const setVerified = (value: boolean) => {
+    if (!value) setAllowDuplicate(false);
+    verify(value);
+  };
+  const duplicate = duplicateSubmission(trip, traveler, submittedAt, recording);
+  const person = trip.people.find((p) => p.id === traveler);
   return (
     <Modal title="Record a submission" close={close}>
       <form
@@ -231,8 +345,8 @@ function SubmissionEditor({
         onSubmit={async (e) => {
           e.preventDefault();
           const data = new FormData(e.currentTarget);
-          const p = trip.people.find((p) => p.id === data.get("traveler"))!;
-          const submittedAt = String(data.get("date"));
+          const p = person;
+          if (!p || !verified || (duplicate >= 0 && !allowDuplicate)) return;
           if (!validDate(submittedAt) || submittedAt > isoToday()) {
             setError("Check the submission date.");
             return;
@@ -256,13 +370,20 @@ function SubmissionEditor({
               "A separate copy was recorded.",
             )
           )
-            added(filing.id);
+            added(filing);
           else setError("Unable to save. Close this dialog to see the issue.");
         }}
       >
         <label>
           Traveler
-          <select name="traveler" onChange={() => setVerified(false)}>
+          <select
+            name="traveler"
+            value={traveler}
+            onChange={(e) => {
+              setTraveler(e.target.value);
+              setVerified(false);
+            }}
+          >
             {trip.people.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -276,9 +397,12 @@ function SubmissionEditor({
             required
             type="date"
             name="date"
-            defaultValue={isoToday()}
+            value={submittedAt}
             max={isoToday()}
-            onChange={() => setVerified(false)}
+            onChange={(e) => {
+              setSubmittedAt(e.target.value);
+              setVerified(false);
+            }}
           />
         </label>
         {versions.length > 1 && (
@@ -372,6 +496,31 @@ function SubmissionEditor({
           Notes on any changes made by hand
           <textarea name="note" maxLength={500} rows={2} />
         </label>
+        <p className="subtle">
+          <strong>
+            {person?.name} · {fmt(submittedAt)}
+          </strong>
+          <br />
+          {versions.find((v) => v.id === version)?.label}
+          {modified ? " with your edits" : ""} · {fmt(recording[0]?.date)} –{" "}
+          {fmt(recording.at(-1)?.date)}
+        </p>
+        {duplicate >= 0 && (
+          <Notice>
+            <strong>
+              Copy {duplicate + 1} already has these same rows for{" "}
+              {person?.name} on {fmt(submittedAt)}.
+            </strong>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={allowDuplicate}
+                onChange={(e) => setAllowDuplicate(e.target.checked)}
+              />
+              I submitted these rows again and need a separate record.
+            </label>
+          </Notice>
+        )}
         <label className="check">
           <input
             required
@@ -382,7 +531,10 @@ function SubmissionEditor({
           I submitted this version. The recorded copy cannot be edited.
         </label>
         {recordError && <Notice>{recordError}</Notice>}
-        <button className="primary" disabled={busy || !verified}>
+        <button
+          className="primary"
+          disabled={busy || !verified || (duplicate >= 0 && !allowDuplicate)}
+        >
           <Check />
           Save submitted copy
         </button>
@@ -394,17 +546,30 @@ function SubmissionEditor({
 export function Filing({ app }: { app: App }) {
   const { trip, save, busy } = app;
   const [edit, setEdit] = useState(false);
-  const [manual, setManual] = useState(false);
+  const [manual, setManual] = useState<"new" | "update" | null>(null);
+  const [draftNote, setDraftNote] = useState<{
+    copy: string;
+    value: string;
+  } | null>(null);
   const guide = useGuide();
   const [chosen, choose] = useState(() =>
     trip.editing === "filing-response"
       ? defaultFiling(trip)
-      : (pendingFiling(trip) ?? defaultFiling(trip)),
+      : (app.filingId ??
+        pendingFiling(trip) ??
+        trip.filings.findLast((f) => f.personId === app.travelerId)?.id ??
+        defaultFiling(trip)),
   );
   const selected = guide.target?.filingId ?? chosen;
-  function select(id: string) {
+  function select(
+    id: string,
+    personId = trip.filings.find((f) => f.id === id)?.personId,
+  ) {
     guide.close();
     choose(id);
+    if (personId) app.selectTraveler(personId);
+    app.selectFiling(id);
+    setDraftNote(null);
   }
   const [editing, changeReply] = useState<{
     filingId: string;
@@ -450,18 +615,17 @@ export function Filing({ app }: { app: App }) {
     if (automatic)
       app.autosave(saveReply(trip, selected, digest.signature, value, false));
   }
-  const completed =
-    !!entry?.done &&
-    ready &&
-    !!digest.signature &&
-    entry.signature === digest.signature &&
-    !stale &&
-    !dirty;
-  const deadline = trip.facts.deadline;
+  const completed = !!entry?.done;
+  const { request, deadline, cutoff } = requestFor(trip, selected);
+  const note = draftNote?.copy === selected ? draftNote.value : "";
   useDirty(dirty);
   const discard = () => !dirty || confirm("Discard the unsaved response?");
   function switchCopy(id: string) {
-    if (id === selected) return true;
+    if (id === selected) {
+      if (linked) app.selectTraveler(linked.personId);
+      app.selectFiling(id);
+      return true;
+    }
     if (!discard()) return false;
     select(id);
     changeReply(null);
@@ -482,8 +646,8 @@ export function Filing({ app }: { app: App }) {
           </div>
           {deadline && !completed && (
             <button className="link" onClick={() => follow(selected)}>
-              Follow-up · {deadlineLabel(deadline, isoToday())} ·{" "}
-              {fmt(deadline)}
+              {copyLabel(trip, selected)} ·{" "}
+              {deadlineLabel(deadline, isoToday())} · {fmt(deadline)} {cutoff}
               <ArrowRight />
             </button>
           )}
@@ -514,7 +678,12 @@ export function Filing({ app }: { app: App }) {
               (s) =>
                 s.days.length && (s.kind === "schedule" || s.kind === "mixed"),
             ) ? (
-            <button className="border-btn" onClick={() => setEdit(true)}>
+            <button
+              className="border-btn"
+              onClick={() => {
+                if (discard()) setEdit(true);
+              }}
+            >
               <Plus />
               Record a submission
             </button>
@@ -531,56 +700,9 @@ export function Filing({ app }: { app: App }) {
         </section>
         <section id="follow-up" tabIndex={-1} className="card pad stack">
           <PanelTitle title="Follow-up request">
-            The request and deadline apply to this trip. Each submission keeps
-            its own response and completion status.
+            Select the copy that received this request. Each copy keeps its own
+            deadline and reply.
           </PanelTitle>
-          {(trip.facts.request || deadline) && (
-            <div className="subtle">
-              {deadline && (
-                <>
-                  <b>
-                    {completed
-                      ? "Marked complete"
-                      : deadlineLabel(deadline, isoToday())}{" "}
-                    · {fmt(deadline)}
-                  </b>
-                  <p className="fine">
-                    Check the exact time and time zone in the original message.
-                  </p>
-                </>
-              )}
-              {trip.facts.request && <p>{trip.facts.request}</p>}
-              {trip.facts.request &&
-                /schedule of stay|itinerary/i.test(trip.facts.request) && (
-                  <button
-                    className="link"
-                    onClick={() => {
-                      if (discard()) app.go("Schedule");
-                    }}
-                  >
-                    Review schedule for this request <ArrowRight />
-                  </button>
-                )}
-              {!deadline && (
-                <p className="fine">
-                  No deadline recorded. Check the original message.
-                </p>
-              )}
-            </div>
-          )}
-          <div className="row wrap">
-            <button className="link" onClick={() => setManual(true)}>
-              Edit request
-            </button>
-            <button
-              className="link"
-              onClick={() => {
-                if (discard()) app.go("Documents");
-              }}
-            >
-              Import message <ArrowRight />
-            </button>
-          </div>
           {!!trip.filings.length && (
             <label>
               Related submission
@@ -597,16 +719,110 @@ export function Filing({ app }: { app: App }) {
               </select>
             </label>
           )}
+          {completed && (
+            <p className="subtle" role="status">
+              <strong>
+                {entry.completedAt
+                  ? "Completed " + fmt(entry.completedAt)
+                  : "Completed · date unknown"}
+              </strong>{" "}
+              · Recorded outside Gateleaf
+            </p>
+          )}
+          {(request || deadline) && (
+            <div className="subtle">
+              {deadline && (
+                <>
+                  <b>
+                    {completed
+                      ? "Due"
+                      : deadlineLabel(deadline, isoToday()) + " ·"}{" "}
+                    {fmt(deadline)} {cutoff}
+                  </b>
+                  <p className="fine">
+                    Check the exact time and time zone in the original message.
+                  </p>
+                </>
+              )}
+              {request && <p>{request}</p>}
+              {request && /schedule of stay|itinerary/i.test(request) && (
+                <button
+                  className="link"
+                  onClick={() => {
+                    if (discard()) app.go("Schedule");
+                  }}
+                >
+                  Review schedule for this request <ArrowRight />
+                </button>
+              )}
+              {!deadline && (
+                <p className="fine">
+                  No deadline recorded. Check the original message.
+                </p>
+              )}
+            </div>
+          )}
+          <div className="row wrap">
+            {(request || deadline || completed) && (
+              <button
+                className="link"
+                onClick={() => {
+                  if (discard()) setManual("new");
+                }}
+              >
+                New request
+              </button>
+            )}
+            <button
+              className="link"
+              onClick={() => {
+                if (discard()) setManual("update");
+              }}
+            >
+              Edit request
+            </button>
+            <button
+              className="link"
+              onClick={() => {
+                if (discard()) {
+                  app.selectFiling(selected);
+                  app.go("Documents");
+                }
+              }}
+            >
+              Import message <ArrowRight />
+            </button>
+          </div>
           {stale && (
             <Notice>
-              The paperwork changed. Review and edit the response or prepare a
-              new draft before downloading it.
+              The paperwork changed.{" "}
+              {completed && "Your previous completion stays on record. "}Review
+              and edit the response or prepare a new draft before downloading
+              it.
             </Notice>
           )}
           {ready && !digest.signature && (
             <Notice>
               Use a secure connection to verify the response against this copy.
             </Notice>
+          )}
+          {request && (
+            <label>
+              What are you providing? (optional)
+              <textarea
+                rows={2}
+                maxLength={1200}
+                value={note}
+                onChange={(e) =>
+                  setDraftNote({ copy: selected, value: e.target.value })
+                }
+                placeholder="Write a sentence to include in your draft. Omit account numbers and IDs."
+              />
+              <span className="fine">
+                Your wording is included when you prepare a draft. Add any files
+                separately when you send it.
+              </span>
+            </label>
           )}
           <button
             className="border-btn"
@@ -616,8 +832,10 @@ export function Filing({ app }: { app: App }) {
                 !text.trim() ||
                 (!automatic && !dirty) ||
                 confirm("Replace this response with a fresh draft?")
-              )
-                editReply(prepareReply(trip, linked));
+              ) {
+                editReply(prepareReply(trip, linked, note, selected));
+                setDraftNote(null);
+              }
             }}
           >
             Prepare response draft
@@ -679,7 +897,7 @@ export function Filing({ app }: { app: App }) {
               Download text
             </button>
           </div>
-          {(trip.facts.request || deadline || saved) && (
+          {(request || deadline || saved) && (
             <label className="check">
               <input
                 type="checkbox"
@@ -704,6 +922,7 @@ export function Filing({ app }: { app: App }) {
         </section>
       </div>
       <aside className="stack">
+        <RequestHistory trip={trip} />
         <section className="card pad stack">
           <PanelTitle title="Print changes">
             Compared with your last reviewed PDF.
@@ -731,17 +950,31 @@ export function Filing({ app }: { app: App }) {
           </a>
         </Notice>
       </aside>
-      {manual && <RequestEditor app={app} close={() => setManual(false)} />}
+      {manual && (
+        <RequestEditor
+          app={app}
+          selected={selected}
+          mode={manual}
+          close={() => setManual(null)}
+          saved={() => {
+            changeReply(null);
+            setDraftNote(null);
+            setManual(null);
+            select(selected);
+          }}
+        />
+      )}
       {edit && (
         <SubmissionEditor
           app={app}
           close={() => setEdit(false)}
-          added={(id) => {
+          preferredTraveler={
+            guide.target?.filingId && linked ? linked.personId : app.travelerId
+          }
+          added={(copy) => {
             setEdit(false);
-            if (!trip.response && !dirty && !trip.requestDone) {
-              select(id);
-              changeReply(null);
-            }
+            select(copy.id, copy.personId);
+            changeReply(null);
           }}
         />
       )}
