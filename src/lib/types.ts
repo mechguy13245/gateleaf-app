@@ -169,7 +169,12 @@ export type Workspace = {
   expires?: Record<string, number>;
 };
 export type Action =
-  | { action: "register" | "login"; username: string; password: string }
+  | {
+      action: "register" | "login";
+      username: string;
+      password: string;
+      offerRecovery?: boolean;
+    }
   | { action: "logout" }
   | { action: "recoveryCode"; password: string }
   | { action: "reset"; username: string; code: string; password: string }

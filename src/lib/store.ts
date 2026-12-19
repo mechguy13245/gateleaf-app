@@ -24,6 +24,7 @@ const bodySchema = z.discriminatedUnion("action", [
   z.object({
     action: z.enum(["register", "login"]),
     username: z.string().max(64),
+    offerRecovery: z.boolean().optional(),
     password,
   }),
   z.object({ action: z.literal("logout") }),
@@ -112,7 +113,11 @@ export async function handleWorkspace(req: Request) {
     }
     if ("username" in input) {
       const { user, cookie } = await authenticate(req, input);
-      return json(workspace(user), 200, cookie);
+      const recoveryCode =
+        input.action === "register" && input.offerRecovery
+          ? issueRecoveryCode(user.id)
+          : undefined;
+      return json({ ...workspace(user), recoveryCode }, 200, cookie);
     }
     if (input.action === "logout") {
       if (req.headers.has("X-Gateleaf-User") && currentUser(req))

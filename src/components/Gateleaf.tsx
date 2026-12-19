@@ -58,7 +58,7 @@ import Guidance from "./Guidance";
 import { nextStep } from "@/lib/guidance";
 import Checks from "./Checks";
 import Schedule from "./Schedule";
-import { People, Filing } from "./People";
+import { People, Filing, InvitationPreview } from "./People";
 
 type Dialog =
   | "login"
@@ -128,6 +128,10 @@ export default function Gateleaf() {
     latest.current = selected;
   }, [selected]);
   const [section, setSection] = useState<Section>("Documents");
+  const [travelerId, setTravelerId] = useState("");
+  const [filingId, selectFiling] = useState<string>();
+  const [signupCode, setSignupCode] = useState("");
+  const [scheduleUndo, setScheduleUndo] = useState<App["scheduleUndo"]>(null);
   const [entered, setEntered] = useState(false);
   const [demo, setDemo] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -201,6 +205,9 @@ export default function Gateleaf() {
   }
   function choose(t: Trip, tab?: Section, fiction = false) {
     writer.current = null;
+    setTravelerId("");
+    selectFiling(undefined);
+    setScheduleUndo(null);
     setSaveStatus("idle");
     select(t);
     setDemo(fiction);
@@ -239,16 +246,25 @@ export default function Gateleaf() {
         if (!current) return;
         setWorkspace(w);
         const resume = position(w.trips);
-        const initial = resume?.trip ?? w.trips[0] ?? newTrip();
+        const start = location.hash === "#start";
+        const signin = location.hash === "#signin";
+        const initial = start
+          ? newTrip()
+          : (resume?.trip ?? w.trips[0] ?? newTrip());
         select(initial);
         setSection(
-          resume?.section ??
-            editor(initial) ??
-            (initial.version ? nextStep(initial).section : "Documents"),
+          start
+            ? "Documents"
+            : (resume?.section ??
+                editor(initial) ??
+                (initial.version ? nextStep(initial).section : "Documents")),
         );
         if (!location.hash) focusEditor(resume?.field ?? initial.editing);
         const code = new URLSearchParams(location.hash.slice(1)).get("join");
-        if (code) {
+        if (start || signin) {
+          if (signin && !w.user) setDialog("login");
+          history.replaceState(null, "", location.pathname + location.search);
+        } else if (code) {
           setInvite(code);
           setDialog(w.user ? "invite" : "login");
           history.replaceState(null, "", location.pathname);
@@ -395,6 +411,9 @@ export default function Gateleaf() {
     const data = new FormData(event.currentTarget);
     const r = await send({
       action: dialog === "register" ? "register" : "login",
+      ...(dialog === "register" && data.get("offerRecovery")
+        ? { offerRecovery: true }
+        : {}),
       username: String(data.get("username")).trim(),
       password: String(data.get("password")),
     });
@@ -420,6 +439,10 @@ export default function Gateleaf() {
     } else if (r.trips.length && !demo && !pendingInput.current)
       choose(r.trips[0]);
     else notice("Signed in as " + r.user?.username);
+    if (r.recoveryCode) {
+      setSignupCode(r.recoveryCode);
+      setDialog("recovery");
+    }
   }
   async function erase(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -443,6 +466,17 @@ export default function Gateleaf() {
   const Screen = section === "Documents" ? null : screens[section];
   const expiry = workspace.expires?.[trip.id];
   const app: App = {
+    travelerId:
+      trip.people.find((p) => p.id === travelerId)?.id ?? trip.people[0].id,
+    selectTraveler: (id) => {
+      setTravelerId(id);
+      selectFiling(undefined);
+    },
+    filingId:
+      filingId === "" ? "" : trip.filings.find((f) => f.id === filingId)?.id,
+    selectFiling,
+    scheduleUndo,
+    setScheduleUndo,
     autosave,
     saveStatus,
     pendingInput: (has) => {
@@ -701,7 +735,11 @@ export default function Gateleaf() {
         <Recovery
           app={app}
           warning={warning}
-          close={() => open(null)}
+          initialCode={signupCode}
+          close={() => {
+            setSignupCode("");
+            open(signupCode && invite ? "invite" : null);
+          }}
           login={() => open("login")}
         />
       )}
@@ -722,7 +760,7 @@ export default function Gateleaf() {
                 ? "We’ll save this guest trip to your account after you sign in. Unconfirmed files and notes stay in this tab."
                 : dialog === "login"
                   ? "Sign in to save trips and review documents with AI."
-                  : "Use an alias. After signing up, get a recovery code from your account in case you forget your password."}
+                  : "Use an alias and save your recovery code somewhere private."}
           </p>
           <form onSubmit={authenticate} className="stack">
             {warning}
@@ -751,6 +789,18 @@ export default function Gateleaf() {
                 }
               />
             </label>
+            {dialog === "register" && (
+              <label className="check">
+                <input type="checkbox" name="offerRecovery" />
+                <span>
+                  Show my one-time recovery code after sign-up
+                  <small className="muted">
+                    You can get it later in Account. Without a code, a forgotten
+                    password means losing your saved trips.
+                  </small>
+                </span>
+              </label>
+            )}
             <button className="primary" disabled={busy}>
               {busy && spin}
               {dialog === "login" ? "Sign in" : "Create account"}
@@ -925,7 +975,7 @@ export default function Gateleaf() {
           </button>
         </Modal>
       )}
-      {dialog === "invite" && (
+      {dialog === "invite" && active && (
         <Modal
           title="Join this trip?"
           close={() => {
@@ -934,14 +984,12 @@ export default function Gateleaf() {
           }}
         >
           {warning}
-          <p>
-            The organizer can see your username and the status you share. You
-            get your own private documents, checklist and filing record.
-          </p>
-          <button
-            className="primary"
-            disabled={busy}
-            onClick={async () => {
+          <InvitationPreview
+            token={invite}
+            username={active.username}
+            request={request}
+            busy={busy}
+            accept={async () => {
               const r = await send({ action: "accept", token: invite });
               if (r) {
                 const t = r.trips.find(
@@ -951,9 +999,7 @@ export default function Gateleaf() {
                 setInvite("");
               }
             }}
-          >
-            Accept invitation
-          </button>
+          />
         </Modal>
       )}
       {dialog === "privacy" && (

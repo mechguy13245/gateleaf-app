@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { X, ChevronRight, LoaderCircle, Check, CircleHelp } from "lucide-react";
 import { fmt } from "@/lib/trip";
-import type { Trip, Action, Reply, Workspace } from "@/lib/types";
+import type { Day, Trip, Action, Reply, Workspace } from "@/lib/types";
 export const sections = [
   "Documents",
   "Checks",
@@ -12,6 +12,12 @@ export const sections = [
 export type Section = (typeof sections)[number];
 export type App = {
   trip: Trip;
+  travelerId: string;
+  selectTraveler: (id: string) => void;
+  filingId?: string;
+  selectFiling: (id: string) => void;
+  scheduleUndo: { tripId: string; before: Day[]; after: Day[] } | null;
+  setScheduleUndo: (undo: App["scheduleUndo"]) => void;
   workspace: Workspace;
   busy: boolean;
   demo: boolean;

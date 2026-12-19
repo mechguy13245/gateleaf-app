@@ -5,14 +5,16 @@ export function Recovery({
   app,
   close,
   login,
+  initialCode = "",
   warning,
 }: {
   app: App;
   close: () => void;
   login: () => void;
+  initialCode?: string;
   warning: React.ReactNode;
 }) {
-  const [code, setCode] = useState("");
+  const [code, setCode] = useState(initialCode);
   const [error, setError] = useState("");
   const reset = !app.workspace.user;
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -69,7 +71,10 @@ export function Recovery({
             />
           </label>
           <p className="muted">
-            This code is shown once. Your previous code has expired.
+            This code is shown once.{" "}
+            {initialCode
+              ? "Save it before continuing."
+              : "Your previous code has expired."}
           </p>
           <button
             className="border-btn"
