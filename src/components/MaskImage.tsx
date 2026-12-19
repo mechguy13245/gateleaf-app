@@ -39,6 +39,8 @@ export default function MaskImage({
   const ref = useRef<HTMLCanvasElement>(null);
   const [image, setImage] = useState<ImageBitmap>();
   const [boxes, setBoxes] = useState<Box[]>([]);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState(false);
   const [drag, setDrag] = useState<Box>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -103,38 +105,94 @@ export default function MaskImage({
   }
 
   return (
-    <Modal title="Hide private details" close={close} wide>
+    <Modal
+      title="Hide private details"
+      close={() => {
+        if (
+          !busy &&
+          (!boxes.length ||
+            confirm(
+              "Discard your redaction boxes? The original image will remain selected.",
+            ))
+        )
+          close();
+      }}
+      wide
+    >
       <p>
         Drag a box over each name, ID, barcode or booking reference. Check every
         box before continuing. Your original file stays on your device.
       </p>
       {error && <Notice>{error}</Notice>}
       {!image && !error && <span role="status">Opening image…</span>}
-      <canvas
-        hidden={!image}
-        ref={ref}
-        aria-label="Image to redact"
-        className={styles.preview}
-        onPointerDown={(event) => {
-          if (!event.isPrimary || event.button !== 0 || busy) return;
-          event.currentTarget.setPointerCapture(event.pointerId);
-          const point = position(event);
-          setDrag({ from: point, to: point });
-        }}
-        onPointerMove={(event) => {
-          if (event.isPrimary && drag)
-            setDrag({ ...drag, to: position(event) });
-        }}
-        onPointerCancel={() => setDrag(undefined)}
-        onPointerUp={(event) => {
-          if (!event.isPrimary || !drag) return;
-          const { from } = drag;
-          const to = position(event);
-          if (Math.abs(from.x - to.x) >= 2 && Math.abs(from.y - to.y) >= 2)
-            setBoxes([...boxes, { from, to }]);
-          setDrag(undefined);
-        }}
-      />
+      {image && (
+        <div className="row split wrap">
+          <label>
+            Zoom{" "}
+            <select
+              aria-label="Image zoom"
+              value={zoom}
+              onChange={(e) => {
+                setZoom(+e.target.value);
+                setPan(false);
+              }}
+            >
+              <option value={1}>Fit image</option>
+              <option value={2}>2×</option>
+              <option value={3}>3×</option>
+              <option value={4}>4×</option>
+            </select>
+          </label>
+          {zoom > 1 && (
+            <button
+              type="button"
+              className="border-btn"
+              aria-pressed={pan}
+              onClick={() => setPan(!pan)}
+            >
+              {pan ? "Draw boxes" : "Move around image"}
+            </button>
+          )}
+        </div>
+      )}
+      <div className={styles.viewport}>
+        <canvas
+          hidden={!image}
+          ref={ref}
+          aria-label="Image to redact"
+          className={styles.preview}
+          style={
+            zoom === 1
+              ? undefined
+              : {
+                  width: zoom * 100 + "%",
+                  maxWidth: "none",
+                  maxHeight: "none",
+                  touchAction: pan ? "pan-x pan-y" : "none",
+                  cursor: pan ? "default" : "crosshair",
+                }
+          }
+          onPointerDown={(event) => {
+            if (pan || !event.isPrimary || event.button !== 0 || busy) return;
+            event.currentTarget.setPointerCapture(event.pointerId);
+            const point = position(event);
+            setDrag({ from: point, to: point });
+          }}
+          onPointerMove={(event) => {
+            if (event.isPrimary && drag)
+              setDrag({ ...drag, to: position(event) });
+          }}
+          onPointerCancel={() => setDrag(undefined)}
+          onPointerUp={(event) => {
+            if (!event.isPrimary || !drag) return;
+            const { from } = drag;
+            const to = position(event);
+            if (Math.abs(from.x - to.x) >= 2 && Math.abs(from.y - to.y) >= 2)
+              setBoxes([...boxes, { from, to }]);
+            setDrag(undefined);
+          }}
+        />
+      </div>
       <div className="row split wrap">
         <button
           className="link"

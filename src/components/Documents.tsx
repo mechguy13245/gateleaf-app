@@ -729,8 +729,8 @@ export default function Documents({
               }
             >
               {started
-                ? "Add confirmations and a draft itinerary. Use one file per stay."
-                : "Use one file per stay. You can start a checklist before booking."}
+                ? "Add a flight, a hotel confirmation, a draft schedule or a message from the filing office."
+                : "Start with flight and hotel bookings. You can make a checklist before booking."}
             </PanelTitle>
             {app.demo ? (
               <Notice>
@@ -741,6 +741,27 @@ export default function Documents({
               </Notice>
             ) : (
               <>
+                <div className="intake-note">
+                  <LockKeyhole aria-hidden />
+                  <div>
+                    <strong>Keep passports and bank records offline.</strong>
+                    <p>
+                      {workspace.user
+                        ? "AI review"
+                        : "AI review requires sign-in and"}{" "}
+                      sends your input to {provider}. Raw files aren’t saved.
+                    </p>
+                    <details>
+                      <summary>How to prepare your files</summary>
+                      <p>
+                        Use one file per stay. Remove names, IDs and booking
+                        codes. You can cover details on JPG and PNG images here.
+                        For a PDF, remove private details first, paste just the
+                        travel text or redact a screenshot.
+                      </p>
+                    </details>
+                  </div>
+                </div>
                 <input
                   ref={input}
                   hidden
@@ -775,10 +796,13 @@ export default function Documents({
                     <b>Choose files</b> or drop them here
                   </span>
                   <small>PDF up to 4 MiB · JPG or PNG up to 3.5 MiB</small>
+                  <small>One confirmation per stay</small>
                 </button>
                 {!started && !hasInput && (
                   <div className="sampletip">
-                    No files handy?{" "}
+                    {workspace.user
+                      ? "Try the AI reader."
+                      : "Try the AI reader after sign-in."}{" "}
                     <button className="link" onClick={loadExample}>
                       Load sample files
                     </button>
@@ -871,14 +895,12 @@ export default function Documents({
                     </button>
                   </div>
                 ) : null}
-                <div className="fine row">
-                  <LockKeyhole />
-                  <p>
-                    Check for names, IDs and booking codes. Automatic checks can
-                    miss details, especially in scans. AI review sends your
-                    input to {provider}. Raw files aren’t saved.
+                {hasInput && (
+                  <p className="fine">
+                    Check for names, IDs and booking codes before sending.
+                    Automatic checks can miss details, especially in scans.
                   </p>
-                </div>
+                )}
                 {issue && !progress && (
                   <Notice>
                     <strong>
@@ -907,15 +929,11 @@ export default function Documents({
                 ) : (
                   <button
                     className="primary full"
-                    disabled={app.busy}
-                    onClick={() =>
-                      hasInput ? analyze() : input.current?.click()
-                    }
+                    disabled={app.busy || !hasInput}
+                    onClick={analyze}
                   >
                     <ScanLine />
-                    {hasInput && !workspace.user
-                      ? "Sign in to review"
-                      : "Review with AI"}
+                    {!workspace.user ? "Sign in to review" : "Review with AI"}
                     <ArrowRight />
                   </button>
                 )}
@@ -1039,7 +1057,7 @@ export default function Documents({
             </section>
             <button className="example" onClick={example}>
               <span>
-                <small>FICTIONAL TRIP</small>
+                <small>FICTIONAL TRIP · NO SIGN-IN</small>
                 <strong>
                   Explore an example <ArrowRight />
                 </strong>

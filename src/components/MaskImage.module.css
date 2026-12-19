@@ -6,3 +6,15 @@
   touch-action: none;
   outline: 1px solid var(--border);
 }
+.viewport {
+  overflow: auto;
+  overscroll-behavior: contain;
+  max-height: 52vh;
+  width: 100%;
+  min-width: 0;
+}
+.viewport canvas:not([hidden]) {
+  display: block;
+  margin-inline: auto;
+  height: auto;
+}

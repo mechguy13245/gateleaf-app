@@ -701,8 +701,9 @@ export default function Gateleaf() {
               <em>in order.</em>
             </h1>
             <p>
-              Turn bookings and notes into a checked
-              <br className="desktop" /> Schedule of Stay for Japan.
+              Prepare a Schedule of Stay for Japan.
+              <br className="desktop" /> For self-funded adults without a
+              guarantor.
             </p>
           </section>
         )}

@@ -1230,3 +1230,29 @@ details p {
   flex: 1 1 160px;
   min-width: 0;
 }
+.intake-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.intake-note strong,
+.intake-note summary {
+  color: var(--ink);
+}
+.intake-note svg {
+  flex: none;
+  margin-top: 2px;
+  width: 17px;
+  height: 17px;
+}
+.intake-note summary {
+  cursor: pointer;
+  margin-top: 5px;
+}
+.check small.muted {
+  display: block;
+  margin-top: 4px;
+}
