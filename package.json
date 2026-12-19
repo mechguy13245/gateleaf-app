@@ -17,7 +17,11 @@
     "test:e2e": "playwright test",
     "test:live": "GATELEAF_LIVE_AI=1 playwright test live.spec.ts",
     "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run test:e2e",
-    "samples": "tsx scripts/examples.ts"
+    "samples": "tsx scripts/examples.ts",
+    "eval": "tsx evals/run.ts",
+    "eval:live": "tsx evals/run.ts --live",
+    "ralph": "tsx scripts/ralph.ts",
+    "eval:report": "tsx scripts/eval-report.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",

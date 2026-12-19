@@ -1,0 +1,224 @@
+[
+  {
+    "id": "blind-winter-tickets",
+    "category": "flight",
+    "format": "pdf",
+    "text": "E-ticket itinerary / all times local\nOutbound flight\nDepart Delhi (DEL) 31 December 2027 at 22:35\nArrive Tokyo Haneda (HND) 1 January 2028 at 09:10\nReturn flight\nDepart Osaka Kansai (KIX) 10 January 2028 at 23:15\nArrive Bangkok (BKK) 11 January 2028 at 03:20\nDepart Bangkok (BKK) 11 January 2028 at 06:05\nArrive Delhi (DEL) 11 January 2028 at 09:15",
+    "fields": {
+      "departure": "2027-12-31",
+      "arrival": "2028-01-01",
+      "returnDate": "2028-01-10"
+    },
+    "absent": [
+      "draftArrival",
+      "draftReturn"
+    ],
+    "days": []
+  },
+  {
+    "id": "blind-compact-airline-receipt",
+    "category": "flight",
+    "text": "Confirmed one-way flight to Japan\nDeparture from Bengaluru, India on 6 April 2028 at 21:10\nArrival at Tokyo Narita, Japan at 08:25 (+1)\nAll times shown in local time.",
+    "fields": {
+      "departure": "2028-04-06"
+    },
+    "absent": [
+      "arrival",
+      "returnDate",
+      "draftArrival",
+      "draftReturn"
+    ],
+    "days": []
+  },
+  {
+    "id": "blind-connecting-fragment",
+    "category": "flight",
+    "text": "Your flights to Fukuoka, Japan\nAirline confirmation, segment 1 of 2\nDepart Mumbai (BOM) 18 May 2027 23:45\nArrive Singapore (SIN) 19 May 2027 07:50\nSee separate ticket for your onward flight to Fukuoka.",
+    "fields": {
+      "departure": "2027-05-18"
+    },
+    "absent": [
+      "arrival",
+      "returnDate",
+      "draftArrival",
+      "draftReturn"
+    ],
+    "days": []
+  },
+  {
+    "id": "blind-property-confirmation",
+    "category": "hotel",
+    "format": "pdf",
+    "text": "Hotel reservation confirmed\nProperty name: Hinoki Bay Hotel\nLocation: Kobe, Japan\nCheck-in: 16 June 2027\nCheck-out: 20 June 2027\nProperty email: desk@hinokibay.example",
+    "fields": {
+      "hotel": "Hinoki Bay Hotel",
+      "checkIn": "2027-06-16",
+      "checkOut": "2027-06-20",
+      "contact": "desk@hinokibay.example"
+    },
+    "absent": [
+      "draftHotel",
+      "arrival",
+      "returnDate"
+    ],
+    "days": []
+  },
+  {
+    "id": "blind-partial-room-voucher",
+    "category": "hotel",
+    "text": "Booked on 10 March 2027\nReservation confirmed at Maple Quay Inn, Nagasaki, Japan\nCheck-in date: 8 September 2027\nCheck-out time: by 11:00\nFree cancellation ends 3 September 2027.",
+    "fields": {
+      "hotel": "Maple Quay Inn",
+      "checkIn": "2027-09-08"
+    },
+    "absent": [
+      "checkOut",
+      "contact",
+      "arrival",
+      "departure",
+      "returnDate",
+      "draftHotel"
+    ],
+    "days": []
+  },
+  {
+    "id": "blind-kyoto-plan",
+    "category": "schedule",
+    "text": "Japan visa application - Draft Schedule of Stay\nProposed arrival in Japan: 7 October 2027\nProposed departure from Japan: 9 October 2027\nProposed hotel: Amber Lane Kyoto\nDate | Activity | Contact | Accommodation\n7 October 2027 | Arrive at Kansai Airport | | Amber Lane Kyoto\n8 October 2027 | Walk along the Kamo River | | Amber Lane Kyoto\n9 October 2027 | Depart Japan from Kansai Airport | |",
+    "fields": {
+      "draftArrival": "2027-10-07",
+      "draftReturn": "2027-10-09",
+      "draftHotel": "Amber Lane Kyoto"
+    },
+    "absent": [
+      "departure",
+      "arrival",
+      "returnDate",
+      "checkIn",
+      "checkOut",
+      "hotel"
+    ],
+    "days": [
+      {
+        "date": "2027-10-07",
+        "activity": "Arrive at Kansai Airport",
+        "contact": "",
+        "accommodation": "Amber Lane Kyoto"
+      },
+      {
+        "date": "2027-10-08",
+        "activity": "Walk along the Kamo River",
+        "contact": "",
+        "accommodation": "Amber Lane Kyoto"
+      },
+      {
+        "date": "2027-10-09",
+        "activity": "Depart Japan from Kansai Airport",
+        "contact": "",
+        "accommodation": ""
+      }
+    ]
+  },
+  {
+    "id": "blind-missing-rows",
+    "category": "schedule",
+    "format": "pdf",
+    "text": "Draft Schedule of Stay in Japan - selected activities\nDate | Activity\n28 February 2028 | Visit the Otaru Canal\n1 March 2028 | Visit the Sapporo Clock Tower",
+    "absent": [
+      "departure",
+      "arrival",
+      "returnDate",
+      "checkIn",
+      "checkOut",
+      "hotel",
+      "draftHotel",
+      "draftArrival",
+      "draftReturn"
+    ],
+    "days": [
+      {
+        "date": "2028-02-28",
+        "activity": "Visit the Otaru Canal",
+        "contact": "",
+        "accommodation": ""
+      },
+      {
+        "date": "2028-03-01",
+        "activity": "Visit the Sapporo Clock Tower",
+        "contact": "",
+        "accommodation": ""
+      }
+    ]
+  },
+  {
+    "id": "blind-document-reminder",
+    "category": "request",
+    "text": "Japan visa application - additional documents\nSent: 1 July 2027\nRequested document: Revised Schedule of Stay\nSubmission deadline: 6 July 2027 at 16:30 local time\nYour original appointment was on 29 June 2027.",
+    "fields": {
+      "request": "Revised Schedule of Stay",
+      "deadline": "2027-07-06"
+    },
+    "absent": [
+      "departure",
+      "arrival",
+      "returnDate",
+      "draftArrival",
+      "draftReturn"
+    ],
+    "days": []
+  },
+  {
+    "id": "blind-appointment-message",
+    "category": "request",
+    "text": "Visa section / Japan\nFollow-up to your appointment on 22 November 2027\nRequested paperwork: Updated accommodation confirmation\nPlease quote your file reference when replying.",
+    "fields": {
+      "request": "Updated accommodation confirmation"
+    },
+    "absent": [
+      "deadline",
+      "checkIn",
+      "checkOut",
+      "hotel"
+    ],
+    "days": []
+  },
+  {
+    "id": "blind-insurance-certificate",
+    "category": "policy",
+    "format": "pdf",
+    "text": "Travel insurance certificate - Japan\nDate issued: 9 January 2027\nCoverage starts: 28 April 2027\nCoverage ends: 3 May 2027",
+    "fields": {
+      "policyStart": "2027-04-28",
+      "policyEnd": "2027-05-03"
+    },
+    "absent": [
+      "departure",
+      "arrival",
+      "returnDate",
+      "checkIn",
+      "checkOut"
+    ],
+    "days": []
+  },
+  {
+    "id": "blind-insurance-excerpt",
+    "category": "policy",
+    "text": "International travel insurance - Japan\nCertificate reprinted 15 May 2027\nPolicy effective from 30 August 2027\nEnd of coverage: see attached endorsement\nEmergency help line available 24 hours a day.",
+    "fields": {
+      "policyStart": "2027-08-30"
+    },
+    "absent": [
+      "policyEnd",
+      "departure",
+      "arrival",
+      "returnDate"
+    ],
+    "days": []
+  },
+  {
+    "id": "blind-identity-on-voucher",
+    "category": "guard",
+    "text": "Japan hotel voucher\nProperty: Snow Bell Lodge\nPassport number: Z0000000\nCheck-in: 17 March 2028\nCheck-out: 20 March 2028",
+    "reject": "redacted travel document"
+  }
+]
