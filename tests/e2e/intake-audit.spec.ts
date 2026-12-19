@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import { createCanvas } from "@napi-rs/canvas";
 import { readFile } from "node:fs/promises";
 import { contextualWarnings } from "../../src/lib/ai/grounding";
 import { unverifiedField } from "../../src/lib/evidence-review";
@@ -66,14 +67,49 @@ test("the landing links lead to intake guidance and optional signup recovery, th
   const task = getDocument({
     data: new Uint8Array(await readFile(path)),
     useSystemFonts: false,
+    disableFontFace: true,
     verbosity: 0,
   });
   try {
     const doc = await task.promise;
-    const content = await (await doc.getPage(1)).getTextContent();
+    const sheet = await doc.getPage(1);
+    const content = await sheet.getTextContent();
     const text = content.items.map((x) => ("str" in x ? x.str : "")).join("");
     expect(text).toContain("浅草寺");
     expect(text).toContain("京都駅");
+
+    // Searchable PDF text can survive even when the glyphs print blank.
+    // Render without system fonts and look inside each full-width character.
+    const scale = 3;
+    const viewport = sheet.getViewport({ scale });
+    const canvas = createCanvas(viewport.width, viewport.height);
+    const ctx = canvas.getContext("2d");
+    await sheet.render({
+      canvas: null,
+      canvasContext: ctx as unknown as CanvasRenderingContext2D,
+      viewport,
+      intent: "print",
+    }).promise;
+    let printed = "";
+    for (const item of content.items) {
+      if (!("str" in item) || !/^[浅草寺京都駅]+$/u.test(item.str)) continue;
+      const width = item.width / item.str.length;
+      for (let i = 0; i < item.str.length; i++) {
+        const { data } = ctx.getImageData(
+          (item.transform[4] + i * width + 1) * scale,
+          viewport.height - (item.transform[5] + 8) * scale,
+          (width - 2) * scale,
+          8 * scale,
+        );
+        const ink = data.filter((value, n) => n % 4 === 0 && value < 150);
+        expect(
+          ink.length,
+          item.str[i] + " should be visible in print",
+        ).toBeGreaterThan(40);
+        printed += item.str[i];
+      }
+    }
+    expect(printed).toBe("浅草寺京都駅");
   } finally {
     await task.destroy();
   }

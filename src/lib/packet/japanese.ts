@@ -20,5 +20,7 @@ export async function japaneseFont(doc: PDFDocument) {
     bytes(),
   ]);
   doc.registerFontkit(fontkit);
-  return doc.embedFont(font, { subset: true });
+  // The subsetter drops outlines from this TrueType font even though
+  // search and copy still work. Preserve the complete glyph table for print.
+  return doc.embedFont(font, { subset: false });
 }
