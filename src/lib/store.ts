@@ -6,7 +6,9 @@ import {
   requireUser,
   sameOrigin,
   signOut,
-  verifyErase,
+  verifyPassword,
+  issueRecoveryCode,
+  resetPassword,
 } from "./server/auth";
 import { rateLimit, StoreError } from "./server/db";
 import { eraseAccount, mutate, purgeExpired, workspace } from "./server/trips";
@@ -26,6 +28,13 @@ const bodySchema = z.discriminatedUnion("action", [
   }),
   z.object({ action: z.literal("logout") }),
   z.object({ action: z.literal("erase"), password }),
+  z.object({ action: z.literal("recoveryCode"), password }),
+  z.object({
+    action: z.literal("reset"),
+    username: z.string().max(64),
+    code: z.string().max(100),
+    password,
+  }),
   z.object({
     action: z.literal("save"),
     trip: tripSchema.extend({ id: tripId }),
@@ -92,6 +101,12 @@ export async function handleWorkspace(req: Request) {
       throw new StoreError(403, "Please use Gateleaf from the original site.");
     const input = await readAction(req);
     purgeExpired();
+    if (input.action === "reset") {
+      if (currentUser(req))
+        throw new StoreError(409, "Sign out before resetting a password.");
+      const recoveryCode = await resetPassword(input);
+      return json({ ...workspace(null), recoveryCode });
+    }
     if ("username" in input) {
       const { user, cookie } = await authenticate(req, input);
       return json(workspace(user), 200, cookie);
@@ -103,8 +118,15 @@ export async function handleWorkspace(req: Request) {
     }
     const user = requireUser(req);
     rateLimit("workspace/" + user.id, 240, 60_000);
+    if (input.action === "recoveryCode") {
+      await verifyPassword(req, user, input.password);
+      return json({
+        ...workspace(user),
+        recoveryCode: issueRecoveryCode(user.id),
+      });
+    }
     if (input.action === "erase") {
-      await verifyErase(req, user, input.password);
+      await verifyPassword(req, user, input.password);
       eraseAccount(user);
       return json(workspace(null), 200, signOut(req));
     }

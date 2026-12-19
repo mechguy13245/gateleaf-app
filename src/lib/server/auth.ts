@@ -170,7 +170,9 @@ export async function authenticate(
     } else {
       if (
         !valid ||
-        !db.prepare("SELECT 1 FROM users WHERE id=?").get(previous.id)
+        !db
+          .prepare("SELECT 1 FROM users WHERE id=? AND verifier=?")
+          .get(previous.id, previous.verifier)
       ) {
         throw new StoreError(401, signInError);
       }
@@ -190,8 +192,12 @@ export async function authenticate(
   });
 }
 
-export async function verifyErase(req: Request, user: User, password: string) {
-  rateLimit("erase/" + user.id, 5, 5 * 60_000);
+export async function verifyPassword(
+  req: Request,
+  user: User,
+  password: string,
+) {
+  rateLimit("verify/" + user.id, 5, 5 * 60_000);
   const row = database()
     .prepare("SELECT salt, verifier FROM users WHERE id=?")
     .get(user.id) as Credentials;
@@ -200,6 +206,53 @@ export async function verifyErase(req: Request, user: User, password: string) {
     requireUser(req).id !== user.id ||
     !timingSafeEqual(candidate, Buffer.from(row.verifier, "hex"))
   ) {
-    throw new StoreError(403, "Check your password to delete this account.");
+    throw new StoreError(403, "Check your password and try again.");
   }
+}
+
+// A traveler can generate a replacement after re-authenticating. Only the
+// verifier is durable. Treat the displayed code like the password itself.
+export function issueRecoveryCode(account: string) {
+  const code = randomBytes(20).toString("hex").match(/.{5}/g)!.join("-");
+  database()
+    .prepare(
+      `INSERT INTO recovery(account,code) VALUES(?,?)
+       ON CONFLICT(account) DO UPDATE SET code=excluded.code`,
+    )
+    .run(account, digest("recovery", code));
+  return code;
+}
+
+export async function resetPassword(input: {
+  username: string;
+  password: string;
+  code: string;
+}) {
+  const login = digest("login", input.username.trim().toLowerCase());
+  rateLimit("recovery", 40, 60_000);
+  rateLimit("recovery/" + login, 5, 5 * 60_000);
+  if (input.password.length < 10 || input.password.length > 128)
+    throw new StoreError(400, "Use a password with 10–128 characters.");
+  const code = digest("recovery", input.code.trim().toLowerCase());
+  const salt = randomBytes(16).toString("hex");
+  const verifier = (await derive(input.password, salt)).toString("hex");
+  return transaction((db) => {
+    const row = db
+      .prepare(
+        `SELECT id FROM users JOIN recovery ON account=id
+      WHERE login=? AND code=?`,
+      )
+      .get(login, code);
+    if (!row)
+      throw new StoreError(400, "Check your username and recovery code.");
+    const account = String(row.id);
+    db.prepare("UPDATE users SET salt=?, verifier=? WHERE id=?").run(
+      salt,
+      verifier,
+      account,
+    );
+    db.prepare("DELETE FROM sessions WHERE account=?").run(account);
+    db.prepare("DELETE FROM invitations WHERE account=?").run(account);
+    return issueRecoveryCode(account);
+  });
 }

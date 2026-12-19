@@ -22,6 +22,7 @@ type RecordRow = {
   version: number;
   room: string;
   organizer: number;
+  expires: number;
 };
 
 function context(account: string, id: string, version: number) {
@@ -118,13 +119,14 @@ function save(user: User, trip: Trip) {
   const update = database()
     .prepare(
       `
-    UPDATE trips SET version=?,data=?,modified=? WHERE account=? AND id=? AND version=?
+    UPDATE trips SET version=?,data=?,modified=?,expires=? WHERE account=? AND id=? AND version=?
   `,
     )
     .run(
       next.version,
       encodeTrip(user.id, next),
       Date.now(),
+      Date.now() + 30 * day,
       user.id,
       trip.id,
       trip.version,
@@ -271,6 +273,7 @@ export function workspace(user: User | null): Reply {
   `);
   for (const row of rows) {
     data.trips.push(readTrip(row));
+    (data.expires ??= {})[row.id] = row.expires;
     data.members[row.id] = group
       .all(row.room, user.id, row.organizer)
       .map((person) => ({
@@ -284,7 +287,10 @@ export function workspace(user: User | null): Reply {
 
 type Mutation = Exclude<
   Action,
-  { action: "logout" | "login" | "register" | "erase" }
+  {
+    action:
+      "logout" | "login" | "register" | "erase" | "reset" | "recoveryCode";
+  }
 >;
 
 export function mutate(user: User, action: Mutation): Reply {

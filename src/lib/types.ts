@@ -54,6 +54,7 @@ export const sourceSchema = extractionSchema.extend({
   id,
   name: line,
   addedAt: line,
+  textPages: z.array(z.number().int().min(1).max(12)).max(12).optional(),
 });
 export type Source = z.infer<typeof sourceSchema>;
 export const factsSchema = z.partialRecord(
@@ -130,13 +131,16 @@ export type Workspace = {
   user: { username: string } | null;
   trips: Trip[];
   members: Record<string, Member[]>;
+  expires?: Record<string, number>;
 };
 export type Action =
   | { action: "register" | "login"; username: string; password: string }
   | { action: "logout" }
+  | { action: "recoveryCode"; password: string }
+  | { action: "reset"; username: string; code: string; password: string }
   | { action: "erase"; password: string }
   | { action: "save"; trip: Trip }
   | { action: "delete" | "invite" | "revoke"; tripId: string; version?: number }
   | { action: "accept"; token: string }
   | { action: "status"; tripId: string; done: boolean };
-export type Reply = Workspace & { token?: string };
+export type Reply = Workspace & { token?: string; recoveryCode?: string };

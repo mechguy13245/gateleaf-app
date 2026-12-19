@@ -450,3 +450,80 @@ test("an account change in a second browser tab cannot redirect a stale form sub
     200,
   );
 });
+
+test("only a successful save renews the deletion date, including for legacy trips", async () => {
+  const session = await register("RenewedTrip");
+  const trip = (await request(session, { action: "save", trip: fixture() }))
+    .trips[0];
+  const soon = Date.now() + 3_600_000;
+  database()
+    .prepare("UPDATE trips SET expires=? WHERE id=?")
+    .run(soon, trip.id);
+  assert.equal((await request(session)).expires?.[trip.id], soon);
+  await request(
+    session,
+    { action: "save", trip: { ...trip, version: 0 } },
+    409,
+  );
+  assert.equal((await request(session)).expires?.[trip.id], soon);
+  const now = Date.now();
+  const updated = await request(session, {
+    action: "save",
+    trip: { ...trip, title: "Later trip" },
+  });
+  const expiry = updated.expires![trip.id];
+  assert.ok(
+    expiry >= now + 30 * 86400000 && expiry <= Date.now() + 30 * 86400000,
+  );
+  assert.deepEqual(Object.keys(updated.expires!), [trip.id]);
+});
+
+test("reset codes require password confirmation, rotate atomically and revoke every old session", async () => {
+  const username = "Recovery_test";
+  const owner = await register(username);
+  const second = { cookie: "" };
+  await request(second, { action: "login", username, password });
+  const trip = (await request(owner, { action: "save", trip: fixture() }))
+    .trips[0];
+  const { token } = await request(owner, { action: "invite", tripId: trip.id });
+  await request(owner, { action: "recoveryCode", password: "wrong" }, 403);
+  const issue = async () =>
+    (await request(owner, { action: "recoveryCode", password })).recoveryCode!;
+  const replaced = await issue();
+  const code = await issue();
+  assert.notEqual(code, replaced);
+  assert.ok(code.length > 40);
+  assert.ok(!JSON.stringify(await request(owner)).includes(code));
+  assert.ok(!readFileSync(join(directory, "gateleaf.sqlite")).includes(code));
+  const reset = {
+    action: "reset",
+    username,
+    code,
+    password: randomBytes(20).toString("hex"),
+  };
+  const anon = { cookie: "" };
+  await request(anon, { ...reset, code: replaced }, 400);
+  await request(anon, { ...reset, username: "missing_user" }, 400);
+  const next = await request(anon, reset);
+  assert.equal(next.user, null);
+  assert.equal(anon.cookie, "");
+  assert.notEqual(next.recoveryCode, code);
+  assert.ok(next.recoveryCode);
+  assert.equal((await request(owner)).user, null);
+  assert.equal((await request(second)).user, null);
+  await request(anon, reset, 400);
+  await request(anon, { action: "login", username, password }, 401);
+  const restored = await request(anon, {
+    action: "login",
+    username,
+    password: reset.password,
+  });
+  assert.deepEqual(restored.trips, [trip]);
+  await request(
+    await register("OtherRecovery"),
+    { action: "accept", token },
+    404,
+  );
+  await request(anon, { action: "erase", password: reset.password });
+  await request(anon, { ...reset, code: next.recoveryCode }, 400);
+});
