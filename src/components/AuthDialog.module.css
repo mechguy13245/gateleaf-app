@@ -1,0 +1,70 @@
+/* Google's light-theme sign-in button: white fill, #747775 outline,
+   #1F1F1F label and the unmodified multicolour mark. */
+.google {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 16px;
+  gap: 12px;
+  border-radius: 10px;
+  border: 1px solid #747775;
+  background: #fff;
+  color: #1f1f1f;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.google:hover:not(:disabled) {
+  color: #1f1f1f;
+  background: #f8faff;
+  box-shadow:
+    0 1px 2px #3c404333,
+    0 1px 3px 1px #3c404320;
+}
+.google:disabled {
+  color: #1f1f1f;
+}
+.mark {
+  width: 20px;
+  height: 20px;
+}
+.or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 520;
+}
+.or::before,
+.or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.join {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--soft);
+  border: 1px solid #e6e9df;
+}
+.join strong {
+  color: var(--ink);
+}
+.redirect {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #fff2dd;
+  color: #7a421d;
+  font-size: 14px;
+}
+.redirect p {
+  color: inherit;
+}
+.redirect strong {
+  color: #6a3412;
+}

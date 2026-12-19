@@ -120,7 +120,7 @@ test("the landing links lead to intake guidance and optional signup recovery, th
   await button("Keep longer").click();
   await field("Keep this private trip through").fill("2029-02-15");
   await button("Extend storage").click();
-  const expiry = page.getByText(/Auto-deletes 15 Feb 2029/);
+  const expiry = page.getByText("Kept until 15 Feb 2029 (the date you chose)");
   await expect(expiry).toBeVisible();
   await page.reload();
   await expect(expiry).toBeVisible();

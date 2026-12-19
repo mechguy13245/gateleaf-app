@@ -1,0 +1,21 @@
+.actions {
+  margin-top: 10px;
+  gap: 8px 14px;
+  align-items: center;
+}
+.actions :global(.link) {
+  align-self: center;
+}
+.warning {
+  color: #913b1f;
+  font-weight: 620;
+}
+.row {
+  flex-basis: 100%;
+  gap: 8px 14px;
+  align-items: center;
+  padding-top: 2px;
+}
+.row :global(.link) {
+  align-self: center;
+}

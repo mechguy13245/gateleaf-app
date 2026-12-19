@@ -46,16 +46,31 @@ import { findings } from "@/lib/rules";
 import Documents from "./Documents";
 import Planner from "./Planner";
 import { forgetDraft, keepDraft, recoverDraft } from "@/lib/draft-recovery";
+import {
+  adoptGuestDraft,
+  inAppBrowser,
+  rememberGoogleReturn,
+  takeGoogleReturn,
+  type GoogleReturn,
+} from "@/lib/google-return";
 import { privateDraft } from "@/lib/draft-privacy";
 import { useMetrics, metricsEnabled } from "./useMetrics";
 import { Recovery } from "./Recovery";
 import {
   Retention,
-  expiresOn,
   exportTrip,
   OpenCopy,
   RestoreTrip,
+  TripListRetention,
+  TripListWarning,
 } from "./Retention";
+import AuthDialog, {
+  joinTitle,
+  unfinishedDraft,
+  type AuthContext,
+  type JoinPreview,
+} from "./AuthDialog";
+import SharedTrip from "./SharedTrip";
 import { DraftWriter, type SaveStatus } from "@/lib/drafts";
 import {
   position,
@@ -203,9 +218,21 @@ export default function Gateleaf() {
   const [googleNotice, setGoogleNotice] = useState("");
   const [googleReturn, setGoogleReturn] = useState(false);
   const [googleConfirmed, setGoogleConfirmed] = useState(false);
+  // GL-043: why the sign-in dialog opened, and the invitation it is about.
+  const [authContext, setAuthContext] = useState<AuthContext>("signin");
+  const [joinPreview, setJoinPreview] = useState<JoinPreview>();
+  const joinRequest = useRef(0);
+  // GL-044: work a same-tab Google redirect cannot bring back, awaiting a
+  // choice, and the context restored after this tab's own redirect returns.
+  const [googleLosing, setGoogleLosing] = useState<string[] | null>(null);
+  const [googleResume, setGoogleResume] = useState<GoogleReturn | null>(null);
+  // GL-041: a companion who chose to start a plan of their own.
+  const [ownPlan, setOwnPlan] = useState<string | null>(null);
   const googleFlow = useRef<string | null>(null);
   const googleCancellation = useRef<string | null>(null);
   const googlePopup = useRef<Window | null>(null);
+  // Set only for a deliberate same-tab Google redirect the traveler chose.
+  const redirecting = useRef(false);
   const googleCompletion = useRef<Promise<{
     auth: string;
     username?: string;
@@ -233,8 +260,36 @@ export default function Gateleaf() {
   };
   const open = (key: Dialog) => {
     setProblem("");
+    setGoogleLosing(null);
+    if (key === "login" || key === "register") setAuthContext("signin");
     setDialog(key);
   };
+  // A guest saving, an invitation or a feature gate starts with an account;
+  // only an explicit sign-in opens on the sign-in form.
+  const openAuth = (context: AuthContext, mode?: "login" | "register") => {
+    open(mode ?? (context === "signin" ? "login" : "register"));
+    setAuthContext(context);
+  };
+  async function loadJoinPreview(token: string, username: string | null) {
+    const attempt = ++joinRequest.current;
+    setJoinPreview({ token });
+    try {
+      const { invitation } = await request(
+        { action: "previewInvite", token },
+        username ?? undefined,
+      );
+      if (!invitation) throw Error("Invitation unavailable.");
+      if (attempt === joinRequest.current)
+        setJoinPreview({ token, invitation });
+    } catch (e) {
+      if (attempt === joinRequest.current)
+        setJoinPreview({
+          token,
+          error:
+            e instanceof Error ? e.message : "Couldn’t check the invitation.",
+        });
+    }
+  }
   function discardPending() {
     if (
       copyAtRisk(unavailable, expiry) &&
@@ -363,6 +418,17 @@ export default function Gateleaf() {
     return () => clearTimeout(timeout);
   }, [googlePending]);
   useEffect(() => {
+    // Coming back from Google's page through the back button restores this
+    // page as it was; it is no longer leaving for a redirect.
+    const restored = (event: PageTransitionEvent) => {
+      if (!event.persisted || !redirecting.current) return;
+      redirecting.current = false;
+      setGooglePending(false);
+    };
+    window.addEventListener("pageshow", restored);
+    return () => window.removeEventListener("pageshow", restored);
+  }, []);
+  useEffect(() => {
     const flush = () => {
       if (writer.current?.pending) void writer.current.flush();
     };
@@ -455,6 +521,20 @@ export default function Gateleaf() {
         const start = location.hash === "#start";
         const signin = location.hash === "#signin";
         const pricing = location.hash === "#pricing";
+        // GL-044: this tab's own same-page Google redirect has returned.
+        let returned: GoogleReturn | undefined;
+        try {
+          returned = auth ? takeGoogleReturn(sessionStorage, flow) : undefined;
+          if (
+            returned &&
+            auth === "google-success" &&
+            w.user?.provider === "google" &&
+            w.user.username === completedUsername
+          )
+            adoptGuestDraft(sessionStorage, w.user.username);
+        } catch {
+          returned = undefined;
+        }
         let recovered: ReturnType<typeof recoverDraft>;
         try {
           recovered = start ? undefined : recoverDraft(sessionStorage, w);
@@ -491,7 +571,13 @@ export default function Gateleaf() {
           history.replaceState(null, "", location.pathname + location.search);
         } else if (code) {
           setInvite(code);
-          setDialog(w.user ? "invite" : "login");
+          void loadJoinPreview(code, w.user?.username ?? null);
+          // GL-043: a new visitor is invited to create an account and join.
+          if (w.user) setDialog("invite");
+          else {
+            setAuthContext("join");
+            setDialog("register");
+          }
           history.replaceState(null, "", location.pathname);
         }
         if (
@@ -524,10 +610,27 @@ export default function Gateleaf() {
             });
             channel.close();
           }
-          if (result === "google-success") setGoogleReturn(true);
-          else {
+          if (result === "google-success") {
+            if (returned) setGoogleResume(returned);
+            else setGoogleReturn(true);
+          } else {
             setProblem(googleError(result));
-            setDialog("login");
+            if (returned?.invite) {
+              setInvite(returned.invite);
+              void loadJoinPreview(returned.invite, w.user?.username ?? null);
+              setAuthContext("join");
+              setDialog(w.user ? "invite" : "register");
+            } else if (returned?.context === "erase" && w.user) {
+              setDialog("erase");
+            } else {
+              setDialog(
+                returned && returned.context !== "signin"
+                  ? "register"
+                  : "login",
+              );
+              if (returned && returned.context !== "erase")
+                setAuthContext(returned.context);
+            }
           }
         }
       })
@@ -564,10 +667,64 @@ export default function Gateleaf() {
     const timer = setTimeout(() => setInfo(""), 4600);
     return () => clearTimeout(timer);
   }, [info]);
+  useEffect(() => {
+    if (!ready || !googleResume) return;
+    const pending = googleResume;
+    queueMicrotask(() => {
+      setGoogleResume(null);
+      void resumeAfterGoogle(pending);
+    });
+    // resumeAfterGoogle reads the current render's workspace and trip.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, googleResume]);
+  // GL-041: an invited traveler sees the organizer's changes without
+  // reloading. Refresh only the shared view and group, never the open trip.
+  const companionTrip =
+    !!selected &&
+    !demo &&
+    !!active &&
+    !!workspace.members[selected.id]?.some(
+      (m) => !m.owner && m.username === active.username,
+    );
+  useEffect(() => {
+    if (!companionTrip || !active) return;
+    const owner = active.username;
+    let stopped = false;
+    const refresh = async () => {
+      if (document.visibilityState !== "visible" || lock.current) return;
+      try {
+        const r = await request();
+        if (
+          stopped ||
+          r.user?.username !== owner ||
+          accountOwner.current !== owner
+        )
+          return;
+        setWorkspace((w) => ({
+          ...w,
+          members: r.members,
+          sharing: r.sharing,
+          shared: r.shared,
+        }));
+      } catch {
+        /* The next explicit action reports connection problems. */
+      }
+    };
+    const timer = setInterval(refresh, 30_000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [companionTrip, active]);
   const unsavedGuest =
     !!selected && !demo && !selected.version && hasWork(selected);
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (redirecting.current) return;
       if (
         unsavedGuest ||
         copyAtRisk(unavailable, expiry) ||
@@ -630,6 +787,9 @@ export default function Gateleaf() {
         trips: r.trips,
         members: r.members,
         expires: r.expires,
+        retention: r.retention,
+        sharing: r.sharing,
+        shared: r.shared,
       });
       accountOwner.current = r.user?.username ?? null;
       workspaceKnown.current = true;
@@ -728,10 +888,15 @@ export default function Gateleaf() {
       return;
     }
     const requestedSave = saveAfterLogin;
+    const joining = authContext === "join";
     setSaveAfterLogin(false);
     open(null);
-    if (invite) {
+    if (invite && joining && r.user) {
+      // The traveler created an account or signed in to join this trip.
+      await joinInvite(invite, r.user.username, r.trips);
+    } else if (invite) {
       select(r.trips[0] ?? newTrip());
+      if (r.user) void loadJoinPreview(invite, r.user.username);
       setDialog("invite");
     } else if (selected && !demo && privateDraft(selected)) {
       notice(
@@ -770,6 +935,58 @@ export default function Gateleaf() {
       setSignupCode(r.recoveryCode);
       setDialog("recovery");
     }
+  }
+  async function joinInvite(token: string, username: string, known: Trip[]) {
+    const r = await send({ action: "accept", token }, username);
+    if (!r) {
+      setDialog("invite");
+      return false;
+    }
+    const before = new Set(known.map((t) => t.id));
+    const joined = r.trips.find((t) => !before.has(t.id));
+    choose(joined ?? r.trips[0] ?? newTrip(), "Plan");
+    setInvite("");
+    setJoinPreview(undefined);
+    notice(
+      r.shared?.[joined?.id ?? ""]
+        ? "You joined the trip. The shared details are at the top."
+        : "You joined the trip",
+    );
+    return true;
+  }
+  // GL-044: finish what this tab was doing before its Google redirect.
+  async function resumeAfterGoogle(pending: GoogleReturn) {
+    const user = workspace.user;
+    if (!user) return;
+    if (pending.context === "erase") {
+      setGoogleConfirmed(true);
+      setDialog("erase");
+      return;
+    }
+    if (pending.invite && pending.context === "join") {
+      setInvite(pending.invite);
+      setAuthContext("join");
+      await joinInvite(pending.invite, user.username, workspace.trips);
+      return;
+    }
+    const t = latest.current;
+    if (t && !t.version && !demo && hasWork(t)) {
+      if (privateDraft(t)) {
+        notice(
+          "Signed in. Remove private identifiers from your unfinished text before it can be saved.",
+        );
+        return;
+      }
+      const stored = await send({ action: "save", trip: t }, user.username);
+      const saved = stored?.trips.find((x) => x.id === t.id);
+      if (saved) {
+        latest.current = saved;
+        select(saved);
+        notice("Signed in with Google. Your trip is saved.");
+      }
+      return;
+    }
+    notice("Signed in with Google");
   }
   async function authenticate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -813,22 +1030,112 @@ export default function Gateleaf() {
       setGooglePending(!!googleCancellation.current);
     }
   }
+  // GL-044: what a same-tab redirect cannot bring back. Planning and note
+  // drafts return through the existing tab recovery (GL-020); confirmed
+  // facts, schedules, checklists and selected files deliberately do not.
+  function redirectLoses(t: Trip | null) {
+    const items: string[] = [];
+    // Unsent notes come back with tab recovery; selected files never do.
+    if (pendingInput.current)
+      items.push(
+        t?.intake?.notes ? "any files you selected" : "selected files",
+      );
+    if (!t || demo || t.version) return items;
+    // Tab recovery refuses text the privacy check flags (GL-022).
+    if (privateDraft(t)) items.push(unfinishedDraft);
+    if (Object.keys(t.facts).length || t.additionalStays?.length)
+      items.push("the dates and hotels you entered");
+    if (t.days.length) items.push("your Schedule of Stay");
+    if (t.sources.length) items.push("reviewed documents");
+    if (
+      t.people.length > 1 ||
+      t.people.some(
+        (p) =>
+          p.checked.length ||
+          p.scopeConfirmed !== undefined ||
+          p.name !== "Traveler 1",
+      )
+    )
+      items.push("checklist answers");
+    return items;
+  }
+  async function googleRedirect(confirmed = false) {
+    if (busy) return;
+    const t = latest.current ?? selected;
+    const losing = redirectLoses(t);
+    // Deleting an account needs no warning about tab-only work.
+    if (!confirmed && dialog !== "erase" && losing.length) {
+      setGoogleLosing(losing);
+      return;
+    }
+    setGoogleLosing(null);
+    setProblem("");
+    setGooglePending(true);
+    try {
+      if (writer.current?.pending && (await writer.current.flush()) === false)
+        throw Error(
+          "Your latest change isn’t saved yet. Retry the save, then sign in with Google.",
+        );
+      const res = await fetch("/auth/google", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          ...(active
+            ? { "X-Gateleaf-User": encodeURIComponent(active.username) }
+            : {}),
+        },
+        body: "{}",
+        signal: AbortSignal.timeout(20000),
+      });
+      const result = await res.json();
+      if (
+        !res.ok ||
+        typeof result.url !== "string" ||
+        typeof result.flow !== "string"
+      )
+        throw Error(
+          result.error || "Google sign-in is unavailable. Please try again.",
+        );
+      const url = new URL(result.url);
+      if (url.protocol !== "https:")
+        throw Error("Google sign-in is unavailable. Please try again.");
+      try {
+        if (t && !demo)
+          keepDraft(sessionStorage, t, active?.username ?? null, section);
+        rememberGoogleReturn(sessionStorage, {
+          flow: result.flow,
+          context: dialog === "erase" ? "erase" : authContext,
+          ...(invite && authContext === "join" && dialog !== "erase"
+            ? { invite }
+            : {}),
+        });
+      } catch {
+        void cancelGoogleFlow(result.flow).catch(() => {});
+        throw Error(
+          "This browser is blocking storage, so Google can’t bring you back here. Use a username instead.",
+        );
+      }
+      redirecting.current = true;
+      location.assign(url.href);
+    } catch (e) {
+      setGooglePending(false);
+      error(e instanceof Error ? e.message : "Google sign-in is unavailable.");
+    }
+  }
   async function googleSignIn() {
     if (googlePending || busy) return;
     setProblem("");
     setGoogleNotice("");
     setGoogleConfirmed(false);
-    // Open during the click so popup blocking can be reported before leaving
-    // any private files or unsaved guest work behind.
-    const popup = window.open(
-      "about:blank",
-      "_blank",
-      "popup,width=520,height=700",
-    );
+    // In-app browsers (Instagram, WhatsApp and similar) often block or break
+    // popups, so they use a same-tab redirect. Elsewhere, open the popup
+    // during the click and fall back to the redirect if it is blocked.
+    const popup = inAppBrowser(navigator.userAgent)
+      ? null
+      : window.open("about:blank", "_blank", "popup,width=520,height=700");
     if (!popup) {
-      error(
-        "Allow popups for Gateleaf, then try Google sign-in again. Your work is still here.",
-      );
+      await googleRedirect();
       return;
     }
     popup.opener = null;
@@ -933,9 +1240,19 @@ export default function Gateleaf() {
   if (!ready || !selected)
     return <main className="startup">{spin} Opening Gateleaf…</main>;
   const trip = selected;
+  // GL-041: before a companion starts a plan of their own, their Plan tab
+  // shows the organizer's shared trip instead of a blank planner.
+  const sharedHome =
+    companionTrip &&
+    section === "Plan" &&
+    !!workspace.shared?.[trip.id] &&
+    !trip.planning?.prompt &&
+    !trip.planning?.plan &&
+    ownPlan !== trip.id;
   const started =
     demo ||
     entered ||
+    companionTrip ||
     section !== "Plan" ||
     !!trip.planning?.plan ||
     !!trip.sources.length ||
@@ -971,7 +1288,7 @@ export default function Gateleaf() {
     notice,
     error,
     send,
-    auth: () => open("login"),
+    auth: () => openAuth("account"),
     plan: (prompt) => startPlanning(prompt),
   };
   const warning = problem && (
@@ -1188,7 +1505,7 @@ export default function Gateleaf() {
                     if (active) void save(trip);
                     else {
                       setSaveAfterLogin(true);
-                      open("login");
+                      openAuth("save");
                     }
                   }}
                 >
@@ -1237,13 +1554,22 @@ export default function Gateleaf() {
             to your original Gateleaf tab, or continue here.
           </Notice>
         )}
+        {companionTrip && (
+          <SharedTrip
+            key={"shared-" + trip.id}
+            app={app}
+            section={section}
+            home={sharedHome}
+            ownPlan={() => setOwnPlan(trip.id)}
+          />
+        )}
         <Guidance
           key={trip.id}
           app={app}
           section={section}
           started={started && section !== "Plan"}
         >
-          {section === "Plan" && (
+          {section === "Plan" && !sharedHome && (
             <Planner
               key={trip.id}
               app={app}
@@ -1297,124 +1623,47 @@ export default function Gateleaf() {
         />
       )}
       {(dialog === "login" || dialog === "register") && (
-        <Modal
-          title={
-            dialog === "login" ? "Welcome back" : "Create a private workspace"
-          }
+        <AuthDialog
+          mode={dialog}
+          context={authContext}
+          join={authContext === "join" ? joinPreview : undefined}
+          google={{
+            enabled: !!workspace.googleSignIn,
+            pending: googlePending,
+            cancelling: googleCancelling,
+            notice: googleNotice,
+            inApp: inAppBrowser(navigator.userAgent),
+            losing: googleLosing,
+            start: () => void googleSignIn(),
+            confirmRedirect: () => void googleRedirect(true),
+            cancelRedirect: () => setGoogleLosing(null),
+            cancel: () => void cancelGoogle(),
+          }}
+          busy={busy}
+          warning={warning}
+          submit={authenticate}
+          switchMode={(mode) => {
+            setProblem("");
+            setGoogleLosing(null);
+            setDialog(mode);
+          }}
+          forgot={() => open("recovery")}
+          retryJoin={() => {
+            if (invite) void loadJoinPreview(invite, null);
+          }}
           close={() => {
             if (googleCancelling) return;
             void cancelGoogle();
             setSaveAfterLogin(false);
+            // Closing the join dialog declines the invitation for now; a
+            // later sign-in must never join it without asking.
+            if (authContext === "join") {
+              setInvite("");
+              setJoinPreview(undefined);
+            }
             open(null);
           }}
-        >
-          <p>
-            {invite
-              ? "Sign in to accept your invitation."
-              : saveAfterLogin
-                ? "We’ll save this guest trip to your account after you sign in. Unconfirmed files and notes stay in this tab."
-                : dialog === "login"
-                  ? "Sign in to save trips and review documents with AI."
-                  : "Use an alias and save your recovery code somewhere private."}
-          </p>
-          {workspace.googleSignIn && (
-            <div className="stack small">
-              <button
-                className="border-btn"
-                onClick={() => void googleSignIn()}
-                disabled={busy || googlePending}
-              >
-                {googlePending && spin}
-                Continue with Google
-              </button>
-              <small className="muted">
-                Google opens in another window. Your work stays in this tab.
-                Existing username accounts use the form below.
-              </small>
-              {googleNotice && <p role="status">{googleNotice}</p>}
-              {googlePending && (
-                <>
-                  <p role="status">
-                    Finish signing in with Google, then return here.
-                  </p>
-                  <button
-                    className="link"
-                    onClick={() => void cancelGoogle()}
-                    disabled={busy || googleCancelling}
-                  >
-                    Cancel Google sign-in
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-          <form onSubmit={authenticate} className="stack">
-            {warning}
-            <label>
-              Username
-              <input
-                required
-                minLength={3}
-                maxLength={40}
-                name="username"
-                autoComplete="username"
-                placeholder="At least 3 characters"
-              />
-            </label>
-            <label>
-              Password
-              <input
-                type="password"
-                name="password"
-                required
-                minLength={10}
-                maxLength={128}
-                placeholder="At least 10 characters"
-                autoComplete={
-                  dialog === "login" ? "current-password" : "new-password"
-                }
-              />
-            </label>
-            {dialog === "register" && (
-              <div className="stack tiny">
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    name="offerRecovery"
-                    aria-describedby="recovery-note"
-                  />
-                  Show my one-time recovery code after sign-up
-                </label>
-                <small className="muted" id="recovery-note">
-                  You can get it later in Account. Without a code, a forgotten
-                  password means losing your saved trips.
-                </small>
-              </div>
-            )}
-            <button className="primary" disabled={busy || googlePending}>
-              {busy && spin}
-              {dialog === "login" ? "Sign in" : "Create account"}
-            </button>
-          </form>
-          {dialog === "login" && (
-            <button
-              className="link"
-              onClick={() => open("recovery")}
-              disabled={googlePending}
-            >
-              Forgot password?
-            </button>
-          )}
-          <button
-            className="link"
-            disabled={googlePending}
-            onClick={() => open(dialog === "login" ? "register" : "login")}
-          >
-            {dialog === "login"
-              ? "New here? Create account"
-              : "Already registered? Sign in"}
-          </button>
-        </Modal>
+        />
       )}
       {dialog === "erase" && (
         <Modal
@@ -1585,9 +1834,10 @@ export default function Gateleaf() {
                 <strong>{t.title}</strong>
                 <span className="muted">{tripDates(t)}</span>
                 {workspace.expires?.[t.id] && (
-                  <small className="muted">
-                    Deletes {expiresOn(workspace.expires[t.id])}
-                  </small>
+                  <TripListRetention
+                    expiry={workspace.expires[t.id]}
+                    basis={workspace.retention?.[t.id]}
+                  />
                 )}
               </button>
               <button
@@ -1607,6 +1857,13 @@ export default function Gateleaf() {
               >
                 <Trash2 />
               </button>
+              {workspace.expires?.[t.id] && (
+                <TripListWarning
+                  trip={t}
+                  expiry={workspace.expires[t.id]}
+                  app={app}
+                />
+              )}
             </div>
           ))}
           {active && !workspace.trips.length && <p>No trips saved yet.</p>}
@@ -1671,27 +1928,22 @@ export default function Gateleaf() {
       )}
       {dialog === "invite" && active && (
         <Modal
-          title="Join this trip?"
+          title={joinTitle(
+            joinPreview?.token === invite ? joinPreview : undefined,
+          )}
           close={() => {
             setInvite("");
+            setJoinPreview(undefined);
             open(null);
           }}
         >
           {warning}
           <InvitationPreview
-            token={invite}
-            username={active.username}
-            request={request}
+            preview={joinPreview?.token === invite ? joinPreview : undefined}
             busy={busy}
+            retry={() => void loadJoinPreview(invite, active.username)}
             accept={async () => {
-              const r = await send({ action: "accept", token: invite });
-              if (r) {
-                const t = r.trips.find(
-                  (t) => !workspace.trips.some((old) => old.id === t.id),
-                );
-                choose(t ?? r.trips[0] ?? newTrip(), "Documents");
-                setInvite("");
-              }
+              await joinInvite(invite, active.username, workspace.trips);
             }}
           />
         </Modal>

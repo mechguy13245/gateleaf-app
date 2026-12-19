@@ -110,6 +110,7 @@ When changing a decision, add a dated entry or amendment, identify its source an
 - **User consequence:** an invite is not a shared editable itinerary or access to someone else's bookings. Explain the empty copy and self-declared completion rather than implying that “complete” is verified approval.
 - **Acceptance:** verify invitation context before joining, expired/replaced links, two-account isolation, explicit sharing and truthful progress after incomplete work. Organizer deletion must not delete another adult's private copy.
 - **Supersession:** none. Any future shared planning model requires a separate adopted decision.
+- **Amended by GL-041 (19 December 2026):** while the organizer shares, invited travelers also see a whitelisted, read-only view of the organizer's plan, flights, stays and itinerary. Private paperwork stays private as above.
 
 ## GL-011 — Explicit retention and recoverable exports
 
@@ -119,6 +120,7 @@ When changing a decision, add a dated entry or amendment, identify its source an
 - **User consequence:** a trip can expire before travel unless intentionally extended; download and restore need clear labels and limits. Local alias recovery requires a saved one-use code; Google recovery stays with Google.
 - **Acceptance:** verify visible expiry/extension, backup warning and restore preview, expired open tabs and account-specific recovery. Do not claim that simulated expiry proves every long-running operational condition.
 - **Supersession:** none.
+- **Amended by GL-042 (19 December 2026):** the 30-days-after-save default is replaced. A dated trip is kept until 30 days after it ends, and never less than 30 days after the last save. An undated trip is kept 90 days after the last save.
 
 ## GL-012 — Keep the free plan and distinguish prepared from live
 
@@ -424,6 +426,102 @@ Reserved entry numbers for the parallel work streams: GL-031–GL-033 document u
 - **User consequence:** the request box never shows machine labels. The header title matches the newest plan unless the traveler renamed the trip. Optional details take a few taps and stay optional. Supplied core answers are still never asked again, and flexible or unsure answers remain valid (GL-026/GL-028). A budget chip is the traveler’s stated preference, not a quote. The planner now tells the latest change from the original request by the previous outline and paragraph order rather than an explicit label. The engine work stream may want its instructions to name the final paragraph as the latest change.
 - **Acceptance evidence:** eight unit cases in [plan-display.test.ts](../tests/plan-display.test.ts) cover the request text, title rule, route grouping, rupee formatting, older outlines, the brief-derived placeholder and chip serialization. Browser cases in [plan-screens.spec.ts](../tests/e2e/plan-screens.spec.ts) and [planning.spec.ts](../tests/e2e/planning.spec.ts) cover the request text after a rework, the renamed trip, the re-extracted changes, the chip payloads, unlisted answers and the sticky action. On the isolated instance, a live Bedrock rework (HTTP 200, about 11.3 s) kept the traveler’s words in the request bar and textarea. The model kept the same plan title on that rework, so the title change itself was verified with mocked responses, not live.
 - **Supersession:** replaces the machine-labelled `refinePrompt` format, the rule that renamed a trip only while it was titled “Japan”, the fixed “Seven days…” placeholder, and the review step’s free-text interests, free-text budget and pace select introduced with GL-026/GL-028. GL-026/GL-028’s question order, brief recovery, privacy checks and 21-day outline limit are unchanged.
+
+## GL-041 — Invited travelers see the organizer's trip details, read-only and live
+
+- **Date/source:** 19 December 2026. The user's instruction on ICP finding 5: an invited partner joined on iPhone and got an empty "private copy" workspace. The instruction explicitly supersedes GL-010. Implemented 20 December 2026 on branch `fix/sharing-accounts`. References: [whitelist and copy](../src/lib/shared-trip.ts), [server](../src/lib/server/trips.ts), [shared view](../src/components/SharedTrip.tsx), [sharing controls](../src/components/People.tsx), [Postgres migration](../supabase/migrations/202612190041_gateleaf_shared_trips_retention.sql).
+- **Status:** accepted. **Implementation:** implemented; merged to `main` on 20 December 2026. Local automated and background-browser checks are recorded below. The coordinator applied `202612190041_gateleaf_shared_trips_retention` to hosted Postgres before the release push. The hosted database then held 1 account and no trips, invitations or plan links, so the one-time unshare step changed no rows. The hosted check is recorded with the closing acceptance.
+- **Decision and rationale:** under GL-010 a joined adult got a blank copy, so a couple had to retype everything. While the organizer shares, each companion's workspace response now carries a projection of the organizer's trip, built on the server from an explicit whitelist:
+  - the plan outline: title, numbered days with place, activity and overnight base, transport advice and tips. The summary and assumptions stay private because they restate the organizer's planning answers (party, departure, budget);
+  - confirmed flight dates: leaving India, arriving in Japan, leaving Japan;
+  - confirmed stays: check-in and check-out dates, hotel name or address, and contact;
+  - Schedule of Stay days: date, activity, accommodation and contact.
+
+  Nothing else crosses accounts. That includes documents, source names, excerpts and warnings, source references, people and checklist answers, filings, requests and replies, intake notes, and planning prompts and answers (party, budget, refinements). AI follow-up questions, rough INR estimates, insurance and draft dates, deadlines, hotel exceptions and review markers stay private too. Every shared string also passes the existing privacy detector before it is shortened: booking references and identity numbers are masked as `[hidden]`, and financial-record text is dropped. The view is read-only. A companion can only save their own row, and only the organizer can invite, revoke or change sharing. It refreshes on focus and every 30 seconds while open.
+- **Copying, control and endings:**
+  - **Copy into my trip** copies flights, stays and itinerary (not the plan) into the companion's own trip, so their checks and their own Schedule of Stay export use them. The copied values count as entered by the companion, schedule review is cleared and travel-dependent checklist ticks reopen.
+  - Copying never clears a section the organizer has not filled in. Replacing different details of the companion's own needs confirmation.
+  - The copy records a fingerprint of each section. A later organizer change to flights, stays or itinerary is shown with **Copy the latest**; plan changes simply show live.
+  - In Travelers the organizer sees what the group sees ("Kabir will see your plan, flights, hotels and itinerary. Your documents and checklist stay private."), a summary of the shared parts, and **Stop sharing trip details** or **Share plan, flights, hotels and itinerary**. The switch is per trip (`trips.shared` on the organizer row).
+  - New trips and solo trips share by default; the invitation panel says so before a link exists. Groups with a companion or a pending link when the migration runs start unshared, because those invitations promised status-only sharing; their organizer can opt in.
+  - Links issued from this release are marked `invitations.disclosed`. The earlier release keeps serving between the hosted migration and the deploy. A Postgres trigger keeps the room of any link that release issues (`disclosed` = 0) unshared, so no group formed in that window starts shared without consent.
+  - Closing the join dialog declines the invitation for now. A later sign-in, sign-up or Google return never joins without the traveler choosing to join.
+  - A companion can **Leave this trip**. They keep their own trip, documents, checklist and copied details, and leave the organizer's list. Organizer deletion, account erasure or expiry detaches companions as before; their copies remain and sharing ends at once.
+  - One-use 24-hour links, replacement, revocation, the five-account limit and expired/used rejection are unchanged.
+- **User consequence:** Kabir opens Ishita's link, creates an account and lands on "Shared by Ishita · Read-only" with her plan, flights, hotels and itinerary. He copies them, runs his own checks and downloads his own visa itinerary. His paperwork stays invisible to Ishita, and hers to him. Shared values are what the organizer entered or confirmed, so a companion should still check them against their own bookings. The detector's known limits apply to the masking.
+- **Acceptance evidence (local, 20 December):**
+  - Unit tests: [whitelist, masking, copy and change detection](../tests/shared-trip.test.ts), with a private marker in every excluded field. [Server cases](../tests/store.test.ts): the companion receives exactly the projection with no private marker; cannot edit, toggle sharing or invite; sees an organizer save on the next read; stop and resume sharing; leaving; organizer deletion; expired and used links before and after sign-in. [Legacy migration](../tests/sharing-migration.test.ts): earlier groups and pending links start unshared, and reopening is idempotent.
+  - Browser: [collaboration](../tests/e2e/collaboration.spec.ts) at 390px. A new visitor joins, the panel has no inputs, the response omits the organizer's note, copy → checks → PDF works, stop sharing and organizer deletion behave as described, and a used link explains itself.
+  - A background WebKit iPhone 15 walkthrough with screenshots is kept outside the repository by the coordinator.
+  - The Postgres migration, its status-only invitation trigger (run as the restricted `gateleaf_app` role) and the new runtime statements were run against PGlite (Postgres 17 in WebAssembly), not a deployed database.
+  - An independent code review on 20 December found eight issues, all now fixed: a dismissed invitation could later be joined, flagged notes could be lost silently in a redirect, the preview limit could lock out real invitees, the hosted deploy window, the deletion re-check, back-button restores, truncation before masking, and summary/assumptions repeating private planning answers.
+  - Not yet repeated on a served coordinator build or hosted.
+- **Supersession:** supersedes GL-010's blank-copy, status-only rule where the organizer shares. Preserves its separate accounts, private paperwork, explicit status sharing, invitation constraints and organizer-deletion behavior, plus GL-007 and GL-022 privacy boundaries.
+
+## GL-042 — Keep trips until after travel, with a week's warning
+
+- **Date/source:** 19 December 2026. The user's instruction on ICP finding 6: a December plan for an April trip said "Auto-deletes 18 Jan 2027". Supersedes GL-011's default. The app-shell work stream's Help copy states the same rule. Implemented 20 December 2026. References: [rule](../src/lib/retention.ts), [server](../src/lib/server/trips.ts), [display](../src/components/Retention.tsx).
+- **Status:** accepted. **Implementation:** implemented, enforced on the server for SQLite and Postgres alike; merged to `main` on 20 December 2026, with the hosted migration applied as in GL-041.
+- **Rule:**
+  - **Trip with known dates:** keep it until 30 days after the trip ends, and never less than 30 days after the last save. The trip end is the latest known travel date: departure, return, stays, schedule days or draft dates. Insurance dates, deadlines and filing records do not count.
+  - **Trip with no dates yet:** keep it 90 days after the last save.
+  - Recompute on every save, so moving dates earlier can move the date earlier. Never shorten a date the owner extended with **Keep longer** (`trips.kept`).
+- **Implementation bounds:**
+  - A kept date lasts to 23:59:59.999 India time (UTC+05:30) on that day.
+  - A computed date is capped at two years after the save, so a mistyped year cannot keep paperwork for centuries. Each save recomputes it.
+  - Rows saved under the 30-day rule (`kept` NULL) move to the date their last save would now earn, both when read and before purge. Their old date stays as a floor and the calculation never uses the time of reading, so reads still never renew a trip. An inactive traveler's April trip is therefore not deleted on its old January date.
+- **Display:** for example "Kept until 13 May 2027 (30 days after your trip)". Other reasons read "(90 days after your last change)", "(30 days after your last change)", "(the date you chose)" and "(2 years after your last change)". From seven days before deletion, the open trip and My trips warn and offer a one-tap "Keep until" date 30 days later, plus **Keep longer** for a chosen date; the open trip also offers a backup. No emails are sent.
+- **User consequence:** Ishita's April trip saved in December is kept until 13 May 2027, and a dateless idea for 90 days. She sees why, and is warned a week ahead with an extension one tap away.
+- **Acceptance evidence (local, 20 December):**
+  - [Rule cases](../tests/retention.test.ts).
+  - [Server cases](../tests/store.test.ts): an April trip, earlier dates, Keep longer surviving a save, an undated plan, and a companion's copy becoming trip-based.
+  - [Legacy migration](../tests/sharing-migration.test.ts): a legacy April row at its old date survives purge until 13 May, a legacy undated row moves to 90 days, and a legacy extension survives a later save.
+  - Browser: [retention](../tests/e2e/retention-audit.spec.ts) against the real server. The April trip shows 13 May and the dateless plan 90 days. With the browser clock at 9 May 2027 as the test seam, the open trip and My trips warn, and the one-tap extension gives 12 Jun 2027. [Persistence](../tests/e2e/persistence.spec.ts) and [intake](../tests/e2e/intake-audit.spec.ts) were updated.
+  - Simulated time does not prove every long-running operational condition.
+- **Supersession:** supersedes GL-011's 30-days-after-save default. Preserves explicit extension, no renewal on reads or sign-in, backup and restore, and no reminder emails.
+
+## GL-043 — Sign-up by context: account creation first, Google first
+
+- **Date/source:** 19 December 2026. The user's instruction on ICP finding 11: first-time visitors and invited partners saw "Welcome back", **Create account** was the last link, Google had no logo and the recovery warning frightened people. Implemented 20 December 2026. References: [dialog](../src/components/AuthDialog.tsx), [join flow](../src/components/Gateleaf.tsx).
+- **Status:** accepted. **Implementation:** implemented; merged to `main` on 20 December 2026. Phone OTP is **proposed only**.
+- **Dialog titles by context:**
+  - "Save your trip" when a guest saves.
+  - "Join <organizer>’s trip" for an invitation. A random Google alias is not shown as a name, so it reads "Join this trip".
+  - "Welcome back" only for an explicit sign-in: the header button, `#signin` or "Already have an account? Sign in".
+  - "Create your account" for other prompts, such as the AI review gate.
+
+  Every context except an explicit sign-in opens on account creation.
+- **Google and recovery:** when Google is enabled, **Continue with Google** comes first. It uses Google's light-theme button with the unmodified multicolour "G" as inline SVG. On the create-account form the username form is one tap away ("Use a username and password instead"); sign-in shows both. The recovery copy now reads: "Save this code somewhere safe — it’s the only way to reset your password if you forget it."
+- **Invitations:**
+  - Anyone holding an unused link can see its title, organizer alias and whether trip details are shared before signing in. The preview is rate limited per link, with a high service-wide ceiling, so guessing at links cannot lock out a real invitee. The link itself remains the secret.
+  - **Create account and join** or **Sign in and join** completes joining in one step and lands on the shared view.
+  - An expired or used link says so, suggests asking for a new one and offers **Plan my own trip**. A temporary failure to check the link keeps account creation available; joining checks the link again.
+- **Rationale:** most people arriving from Instagram or WhatsApp have no account. Telling them "Welcome back" or hiding sign-up made joining a partner's trip look like the wrong door.
+- **Proposed, not implemented:** phone OTP sign-in. It needs an SMS provider, cost and abuse controls, and a consent and privacy review. There is no commitment or code.
+- **Acceptance evidence (local, 20 December):**
+  - [Google browser cases](../tests/e2e/google-auth.spec.ts): the "Save your trip" title; Create account with Google and the official mark first; username one tap away; calm recovery copy; "Welcome back" only on sign-in.
+  - [Collaboration](../tests/e2e/collaboration.spec.ts): the join title and copy for a new visitor, and a used link.
+  - [Server cases](../tests/store.test.ts): the anonymous preview response.
+  - Existing specs were updated where they expected the old defaults. Desktop and iPhone screenshots of each context were reviewed.
+- **Supersession:** supersedes the earlier dialog defaults and copy. It also supersedes GL-010's rule that only a signed-in recipient sees the invitation title and organizer alias.
+
+## GL-044 — A same-tab Google fallback for blocked popups and in-app browsers
+
+- **Date/source:** 19 December 2026. The ICP report notes the audience arrives in Instagram and WhatsApp in-app browsers, where popups are often blocked or broken. Implemented 20 December 2026. References: [fallback](../src/lib/google-return.ts), [flow](../src/components/Gateleaf.tsx).
+- **Status:** accepted. **Implementation:** implemented; merged to `main` on 20 December 2026. The server flow is unchanged. A real Google sign-in and real in-app browsers remain untested.
+- **Decision and rationale:**
+  - Google opens in a popup first. If the popup is blocked, or the user agent is a known in-app browser, it opens in the same tab. Known in-app browsers are Instagram, Facebook (FBAN/FBAV), WhatsApp, LINE, Snapchat, LinkedIn, WeChat, X, TikTok and Android WebView.
+  - Before leaving, the dialog names any tab-only work that would not come back: selected files, dates and hotels entered, the Schedule of Stay, reviewed documents and checklist answers. Plans and notes that the privacy check flags are named too, because tab recovery refuses to keep them (GL-022). It offers **Continue to Google** or **Use a username instead**.
+  - Planning and note drafts return through the existing GL-020 tab recovery. A ten-minute tab marker bound to this flow ID records why the tab left: saving, joining or confirming account deletion. Only that flow's own return can use it.
+  - On return, the guest draft is bound to the account that just signed in, then saved. A draft that belongs to another account is never moved (GL-021). An invitation finishes joining only when joining was what the tab was doing. A Google re-check for deletion goes straight to Google and reopens the deletion dialog afterwards. A page the browser restores with the back button is treated as no longer leaving.
+  - In-app browsers get a note that Google may refuse embedded browsers, with Chrome, Safari or a username as alternatives.
+- **Account boundaries:** GL-009 is unchanged: the same PKCE flow, Gateleaf-only cookies, local sign-out of the temporary Supabase session and the existing cancellation decisions.
+- **User consequence:** a visitor in Instagram's browser can sign in with Google without a popup and keep their plan. They are told before leaving if anything would be lost.
+- **Acceptance evidence (local, 20 December):**
+  - [Unit cases](../tests/google-return.test.ts): user-agent detection, single use and expiry of the marker, and guest-draft adoption only.
+  - [Browser cases](../tests/e2e/google-auth.spec.ts) with a mocked provider: a blocked popup redirects, then the plan returns and is saved under the Google account; an Instagram user agent names the dates and hotels that would be lost, falls back to a username form and opens no popup. The existing popup, cancellation and deletion cases still pass.
+  - **Not verified:** a real Google sign-in roundtrip (no test Google account) and real Instagram or WhatsApp browsers. Google may still refuse OAuth inside some embedded browsers ("disallowed_useragent"), which this fallback cannot fix.
+- **Supersession:** extends GL-009 and GL-020/GL-021 to the redirect path. It does not change shared Supabase settings or redirect allowlists.
 
 ## GL-048 — Make the Japan visa itinerary embassy-ready without inventing bookings
 

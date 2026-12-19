@@ -60,7 +60,6 @@ test("sign-in returns to a focused explicit review; failure and retry preserve t
   const notes = page.getByLabel(/Paste booking text/);
   await notes.fill(prompt);
   await button(page, "Sign in to review").click();
-  await button(page, "New here? Create account").click();
   await page
     .getByLabel("Username", { exact: true })
     .fill("intake_" + randomUUID().slice(0, 8));
@@ -151,7 +150,10 @@ test("a planning prompt in document notes routes away from extraction before sig
 });
 
 async function createAccount(page: Page, recovery = false) {
-  await button(page, "New here? Create account").click();
+  // An explicit sign-in opens on the sign-in form; other prompts start with
+  // account creation (GL-043).
+  const signup = button(page, "New here? Create account");
+  if (await signup.isVisible()) await signup.click();
   await page
     .getByLabel("Username", { exact: true })
     .fill("draft_" + randomUUID().slice(0, 8));

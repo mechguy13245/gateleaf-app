@@ -138,7 +138,51 @@ function initialize() {
     db.close();
     throw new Error("Gateleaf encryption key does not match this database");
   }
+  addSharingAndRetention(db);
   return { db, key };
+}
+
+// GL-041/GL-042, matching supabase/migrations/202612190041. `shared` is the
+// organizer's switch for showing trip details to the group; groups formed
+// before it existed were promised status-only sharing, so they start off.
+// `kept` protects a Keep longer date; NULL marks a row saved under the
+// earlier 30-day rule, which trips.ts upgrades without shortening.
+// `invitations.disclosed` marks links issued with the sharing disclosure.
+function addSharingAndRetention(db: DatabaseSync) {
+  const columns = (table = "trips") =>
+    new Set(
+      db
+        .prepare("PRAGMA table_info(" + table + ")")
+        .all()
+        .map((column) => String(column.name)),
+    );
+  const done = () =>
+    columns().has("shared") &&
+    columns().has("kept") &&
+    columns("invitations").has("disclosed");
+  if (done()) return;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    if (!columns("invitations").has("disclosed"))
+      db.exec(
+        "ALTER TABLE invitations ADD COLUMN disclosed INTEGER NOT NULL DEFAULT 0",
+      );
+    const existing = columns();
+    if (!existing.has("shared")) {
+      db.exec(
+        "ALTER TABLE trips ADD COLUMN shared INTEGER NOT NULL DEFAULT 1 CHECK(shared IN (0,1))",
+      );
+      db.exec(
+        "UPDATE trips SET shared=0 WHERE organizer=1 AND (room IN (SELECT room FROM trips WHERE organizer=0) OR room IN (SELECT room FROM invitations))",
+      );
+    }
+    if (!existing.has("kept"))
+      db.exec("ALTER TABLE trips ADD COLUMN kept INTEGER");
+    db.exec("COMMIT");
+  } catch (error) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    throw error;
+  }
 }
 
 // Lazy initialization also keeps the build process out of personal data directories.
@@ -246,7 +290,9 @@ function normalize(rows: Record<string, unknown>[]): Row[] {
       Object.fromEntries(
         Object.entries(row).map(([name, value]) => {
           if (
-            ["expires", "modified", "created_order", "n"].includes(name) &&
+            ["expires", "modified", "created_order", "n", "kept"].includes(
+              name,
+            ) &&
             typeof value === "string"
           ) {
             const number = Number(value);
@@ -352,6 +398,14 @@ async function initializeRemote() {
     );
     if (actual.rows[0]?.check_value !== expected)
       throw new Error("Gateleaf encryption key does not match this database");
+    // Fail closed rather than run against a schema without the columns this
+    // release reads (GL-041/GL-042).
+    const migration = await client.query(
+      "SELECT 1 FROM gateleaf.schema_migrations WHERE version=$1",
+      ["202612190041_gateleaf_shared_trips_retention"],
+    );
+    if (!migration.rowCount)
+      throw new Error("Apply the Gateleaf sharing and retention migration");
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});

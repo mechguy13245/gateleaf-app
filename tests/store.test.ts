@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { GET, POST } from "../src/app/api/workspace/route";
 import { database } from "../src/lib/server/db";
 import { requireUser, sameOrigin } from "../src/lib/store";
-import type { Reply, Trip } from "../src/lib/types";
+import { copySharedTrip, shareTrip } from "../src/lib/shared-trip";
+import { tripSchema, type Reply, type Trip } from "../src/lib/types";
 const directory = mkdtempSync(join(tmpdir(), "gateleaf-workspace-"));
 process.env.GATELEAF_DATA_DIR = directory;
 delete process.env.GATELEAF_ENCRYPTION_KEY;
@@ -272,14 +273,20 @@ test("private group membership, single-use codes, rotation, revocation and organ
   await request(guest, { action: "accept", token: rotated.token }, 404);
   await request(owner, { action: "accept", token: current.token }, 409);
   const preview = { action: "previewInvite", token: current.token };
-  await request({ cookie: "" }, preview, 401);
+  // GL-043: the link holder sees who invited them before creating an account.
+  assert.deepEqual(await request({ cookie: "" }, preview), {
+    user: null,
+    trips: [],
+    members: {},
+    invitation: { title: saved.title, organizer: "GroupOwner", shares: true },
+  });
   await request(owner, preview, 409);
   const brief = await request(guest, preview);
   assert.deepEqual(brief, {
     user: { username: "GroupCompanion" },
     trips: [],
     members: {},
-    invitation: { title: saved.title, organizer: "GroupOwner" },
+    invitation: { title: saved.title, organizer: "GroupOwner", shares: true },
   });
   assert.deepEqual(await request(guest, preview), brief);
   assert.equal((await request(owner)).members[tripId].length, 1);
@@ -291,7 +298,24 @@ test("private group membership, single-use codes, rotation, revocation and organ
   assert.equal(joined.trips[0].title, saved.title);
   assert.equal(joined.trips[0].people[0].name, "GroupCompanion");
   assert.equal(joined.trips[0].filings.length, 0);
-  assert.doesNotMatch(JSON.stringify(joined), /Private|Filed document/);
+  // The companion's own trip starts empty; the organizer's whitelisted
+  // details arrive beside it, without people, filings or notes (GL-041).
+  assert.doesNotMatch(JSON.stringify(joined.trips), /Private|Filed document/);
+  assert.deepEqual(joined.shared?.[tripId], {
+    from: "GroupOwner",
+    title: saved.title,
+    flights: {},
+    stays: [{ checkIn: "", checkOut: "", hotel: "Private Inn", contact: "" }],
+    days: [
+      {
+        date: "2027-04-12",
+        activity: "Private activity",
+        contact: "Private contact",
+        accommodation: "Private Inn",
+      },
+    ],
+  });
+  assert.doesNotMatch(JSON.stringify(joined), /Private applicant|Filed/);
   await request(outsider, preview, 404);
   await request(outsider, { action: "accept", token: current.token }, 404);
   await request(guest, { action: "invite", tripId }, 403);
@@ -315,6 +339,7 @@ test("private group membership, single-use codes, rotation, revocation and organ
   assert.deepEqual(retained.members[tripId], [
     { username: "GroupCompanion", owner: true, done: false },
   ]);
+  assert.equal(retained.shared, undefined);
   await request(outsider, { action: "accept", token: pending.token }, 404);
 });
 test("member departure, expiry and authenticated account erasure", async () => {
@@ -474,15 +499,16 @@ test("ordinary reads and rejected saves do not renew a legacy trip", async () =>
     409,
   );
   assert.equal((await request(session)).expires?.[trip.id], soon);
-  const now = Date.now();
   const updated = await request(session, {
     action: "save",
     trip: { ...trip, title: "Later trip" },
   });
-  const expiry = updated.expires![trip.id];
-  assert.ok(
-    expiry >= now + 30 * 86400000 && expiry <= Date.now() + 30 * 86400000,
+  // GL-042: a save keeps the trip until 30 days after its last day.
+  assert.equal(
+    updated.expires![trip.id],
+    Date.parse("2027-05-12T23:59:59.999+05:30"),
   );
+  assert.deepEqual(updated.retention, { [trip.id]: "trip" });
   assert.deepEqual(Object.keys(updated.expires!), [trip.id]);
 });
 test("reset codes require password confirmation, rotate atomically and revoke every old session", async () => {
@@ -585,4 +611,302 @@ test("recovery is optional at registration and a login cannot issue a replacemen
     password: randomUUID(),
   });
   assert.ok(reset.recoveryCode);
+});
+
+// GL-041: a synthetic organizer trip with a private marker in every field
+// that must stay in the organizer's account.
+function organizerTrip(): Trip {
+  const self = {
+    id: randomUUID(),
+    name: "SECRET-PERSON Ishita",
+    previousPassport: "yes" as const,
+    scopeConfirmed: true,
+    taxReturn: "yes" as const,
+    checked: ["passport"],
+  };
+  return tripSchema.parse({
+    id: randomUUID(),
+    version: 0,
+    title: "Kyoto spring",
+    people: [self],
+    facts: {
+      departure: "2027-04-02",
+      arrival: "2027-04-03",
+      returnDate: "2027-04-06",
+      checkIn: "2027-04-03",
+      checkOut: "2027-04-06",
+      hotel: "Synthetic Inn Tokyo",
+      contact: "+81 3 0000 0000",
+      policyEnd: "2027-04-30",
+      draftHotel: "SECRET-DRAFT-HOTEL",
+      request: "SECRET-REQUEST bank statements",
+    },
+    origins: { arrival: "SECRET-SOURCE" },
+    days: ["2027-04-03", "2027-04-04", "2027-04-05", "2027-04-06"].map(
+      (date) => ({
+        date,
+        activity: "Synthetic day " + date,
+        contact: "+81 3 0000 0000",
+        accommodation: "Synthetic Inn Tokyo",
+      }),
+    ),
+    sources: [
+      {
+        id: "SECRET-SOURCE",
+        name: "SECRET-FILENAME.pdf",
+        kind: "flight",
+        addedAt: "2026-12-19",
+        warnings: [],
+        days: [],
+        fields: [
+          {
+            key: "arrival",
+            value: "2027-04-03",
+            evidence: "SECRET-EXCERPT arrive NRT",
+            page: 1,
+          },
+        ],
+      },
+    ],
+    filings: [
+      {
+        id: randomUUID(),
+        personId: self.id,
+        name: "SECRET-FILER",
+        submittedAt: "2026-12-18",
+        days: [],
+        note: "SECRET-FILING-NOTE",
+      },
+    ],
+    lastPrint: [],
+    reviewed: true,
+    response: "SECRET-RESPONSE",
+    requestDone: false,
+    scopeConfirmed: true,
+    intake: { notes: "SECRET-NOTES", reviewRequested: false },
+    planning: {
+      prompt: "SECRET-PROMPT with my partner",
+      context: {
+        timing: "April",
+        duration: "4 days",
+        party: "SECRET-PARTY",
+        departure: "Delhi",
+        interests: "food",
+        budget: "SECRET-BUDGET",
+        pace: "relaxed",
+      },
+      plan: {
+        title: "Kyoto spring",
+        summary: "Four relaxed days.",
+        assumptions: [],
+        questions: ["SECRET-QUESTION"],
+        days: [{ day: 1, place: "Tokyo", activity: "Arrive" }],
+      },
+    },
+  });
+}
+async function group(prefix: string) {
+  const owner = await register(prefix + "Owner");
+  const guest = await register(prefix + "Guest");
+  const trip = organizerTrip();
+  const saved = (await request(owner, { action: "save", trip })).trips[0];
+  const { token } = await request(owner, { action: "invite", tripId: trip.id });
+  const joined = await request(guest, { action: "accept", token });
+  return { owner, guest, saved, joined, tripId: trip.id };
+}
+
+test("an invited traveler sees the organizer's whitelisted details read-only and live", async () => {
+  const { owner, guest, saved, joined, tripId } = await group("Live");
+  assert.equal(joined.sharing?.[tripId], true);
+  assert.deepEqual(joined.shared?.[tripId], shareTrip(saved, "LiveOwner"));
+  assert.equal(joined.shared?.[tripId].days.length, 4);
+  assert.equal(joined.shared?.[tripId].plan?.days[0].place, "Tokyo");
+  // Documents, excerpts, people, checklists, filings, notes, prompts and
+  // source references never reach the companion's response.
+  assert.doesNotMatch(JSON.stringify(joined), /SECRET/);
+  assert.doesNotMatch(JSON.stringify(await request(guest)), /SECRET/);
+  // Read-only: the companion's saves only ever change their own copy, and
+  // only the organizer controls sharing and invitations.
+  const mine = joined.trips[0];
+  await request(guest, {
+    action: "save",
+    trip: { ...mine, facts: { hotel: "Companion's own hotel" } },
+  });
+  assert.deepEqual((await request(owner)).trips, [saved]);
+  assert.equal(
+    (await request(guest)).shared?.[tripId].stays[0].hotel,
+    "Synthetic Inn Tokyo",
+  );
+  await request(guest, { action: "sharing", tripId, shared: false }, 403);
+  await request(guest, { action: "invite", tripId }, 403);
+  // Live: the organizer's next save shows up on the companion's next read.
+  await request(owner, {
+    action: "save",
+    trip: {
+      ...saved,
+      facts: { ...saved.facts, hotel: "Synthetic Inn Shinjuku" },
+    },
+  });
+  assert.equal(
+    (await request(guest)).shared?.[tripId].stays[0].hotel,
+    "Synthetic Inn Shinjuku",
+  );
+  const view = await request(owner);
+  assert.equal(view.sharing?.[tripId], true);
+  assert.equal(view.shared, undefined);
+});
+
+test("an unreadable organizer record never blocks the companion's own trip", async () => {
+  const { owner, guest, joined, tripId } = await group("Broken");
+  const organizer = await requireUser(new Request(url, { headers: owner }));
+  database()
+    .prepare("UPDATE trips SET data='corrupt' WHERE account=? AND id=?")
+    .run(organizer.id, tripId);
+  const view = await request(guest);
+  assert.deepEqual(view.trips, joined.trips);
+  assert.equal(view.shared, undefined);
+  assert.equal(view.sharing?.[tripId], false);
+});
+
+test("stopping sharing hides the organizer's details and keeps the companion's copy", async () => {
+  const { owner, guest, joined, tripId } = await group("Stop");
+  const copy = copySharedTrip(
+    joined.trips[0],
+    joined.shared![tripId],
+    "2026-12-20T05:00:00.000Z",
+  );
+  const mine = (await request(guest, { action: "save", trip: copy })).trips[0];
+  assert.equal(mine.facts.arrival, "2027-04-03");
+  assert.equal(mine.days.length, 4);
+  // The copy now has dates, so it is kept until 30 days after the trip.
+  assert.equal(
+    (await request(guest)).expires?.[tripId],
+    Date.parse("2027-05-06T23:59:59.999+05:30"),
+  );
+  const stopped = await request(owner, {
+    action: "sharing",
+    tripId,
+    shared: false,
+  });
+  assert.equal(stopped.sharing?.[tripId], false);
+  const after = await request(guest);
+  assert.equal(after.shared, undefined);
+  assert.equal(after.sharing?.[tripId], false);
+  assert.deepEqual(after.trips, [mine]);
+  const link = await request(owner, { action: "invite", tripId });
+  const preview = await request(
+    { cookie: "" },
+    { action: "previewInvite", token: link.token },
+  );
+  assert.equal(preview.invitation?.shares, false);
+  await request(owner, { action: "sharing", tripId, shared: true });
+  assert.equal((await request(guest)).sharing?.[tripId], true);
+  assert.ok((await request(guest)).shared?.[tripId]);
+});
+
+test("a companion can leave and keep their trip; organizer deletion ends sharing", async () => {
+  const { owner, guest, joined, tripId } = await group("Leave");
+  await request(owner, { action: "leave", tripId }, 409);
+  const left = await request(guest, { action: "leave", tripId });
+  assert.deepEqual(left.trips, joined.trips);
+  assert.deepEqual(left.members[tripId], [
+    { username: "LeaveGuest", owner: true, done: false },
+  ]);
+  assert.equal(left.shared, undefined);
+  assert.equal((await request(owner)).members[tripId].length, 1);
+  await request(guest, { action: "leave", tripId }, 409);
+
+  const second = await register("LeaveSecond");
+  const { token } = await request(owner, { action: "invite", tripId });
+  await request(second, { action: "accept", token });
+  assert.ok((await request(second)).shared?.[tripId]);
+  await request(owner, { action: "delete", tripId });
+  const orphan = await request(second);
+  assert.equal(orphan.trips.length, 1);
+  assert.equal(orphan.shared, undefined);
+  assert.deepEqual(orphan.members[tripId], [
+    { username: "LeaveSecond", owner: true, done: false },
+  ]);
+});
+
+test("expired and used invitations stay unusable before and after sign-in", async () => {
+  const owner = await register("InviteOwner");
+  const trip = organizerTrip();
+  await request(owner, { action: "save", trip });
+  const anonymous = { cookie: "" };
+  const expired = await request(owner, { action: "invite", tripId: trip.id });
+  database().prepare("UPDATE invitations SET expires=0").run();
+  for (const session of [anonymous, await register("InviteLate")]) {
+    await request(
+      session,
+      { action: "previewInvite", token: expired.token },
+      404,
+    );
+  }
+  const used = await request(owner, { action: "invite", tripId: trip.id });
+  const first = await register("InviteFirst");
+  await request(first, { action: "accept", token: used.token });
+  await request(anonymous, { action: "previewInvite", token: used.token }, 404);
+  await request(
+    await register("InviteSecond"),
+    { action: "accept", token: used.token },
+    404,
+  );
+  // An anonymous preview never signs anyone in or creates a trip.
+  assert.equal(anonymous.cookie, "");
+  await request(anonymous, { action: "accept", token: used.token }, 401);
+});
+
+test("every save recomputes retention from the trip dates without shortening a chosen date", async () => {
+  const session = await register("RetentionOwner");
+  const trip = { ...organizerTrip(), filings: [] };
+  const april = await request(session, { action: "save", trip });
+  const saved = april.trips[0];
+  assert.equal(
+    april.expires![trip.id],
+    Date.parse("2027-05-06T23:59:59.999+05:30"),
+  );
+  assert.equal(april.retention![trip.id], "trip");
+  // Moving the trip earlier recomputes to an earlier date.
+  const march = await request(session, {
+    action: "save",
+    trip: {
+      ...saved,
+      facts: { arrival: "2027-03-01", returnDate: "2027-03-05" },
+      days: [],
+    },
+  });
+  assert.equal(
+    march.expires![trip.id],
+    Date.parse("2027-04-04T23:59:59.999+05:30"),
+  );
+  // A Keep longer date survives saves with earlier dates.
+  const chosen = Date.parse("2027-12-31T23:59:59+05:30");
+  await request(session, {
+    action: "extend",
+    tripId: trip.id,
+    previous: march.expires![trip.id],
+    expires: chosen,
+  });
+  const later = await request(session, {
+    action: "save",
+    trip: { ...march.trips[0], title: "Still March" },
+  });
+  assert.equal(later.expires![trip.id], chosen);
+  assert.equal(later.retention![trip.id], "chosen");
+  // An undated plan is kept 90 days after its save.
+  const before = Date.now();
+  const undated = await request(session, {
+    action: "save",
+    trip: {
+      ...fixture(),
+      days: [],
+      filings: [],
+      planning: { prompt: "Japan, dates later" },
+    },
+  });
+  const id = undated.trips.find((t) => t.title === "Synthetic trip label")!.id;
+  assert.ok(undated.expires![id] >= before + 90 * 86400000);
+  assert.ok(undated.expires![id] <= Date.now() + 90 * 86400000);
+  assert.equal(undated.retention![id], "undated");
 });

@@ -29,6 +29,11 @@ export default defineConfig({
     env: {
       GATELEAF_DATA_DIR: join(tmpdir(), "gateleaf-check-" + process.pid),
       GATELEAF_ORIGIN: url,
+      // Next also loads a developer's ignored .env, which may switch Google
+      // sign-in on and change the sign-in dialog (GL-043). Specs that need
+      // Google mock it (google-auth.spec.ts), so the server flag stays off
+      // and local runs match clean checkouts and CI.
+      GATELEAF_GOOGLE_ENABLED: "0",
     },
     url: url,
     timeout: 30000,
