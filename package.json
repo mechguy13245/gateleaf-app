@@ -27,7 +27,8 @@
     "restore": "tsx scripts/archive.ts restore",
     "start:managed": "node scripts/supervise.mjs",
     "eval:extended": "tsx scripts/extended/run.ts",
-    "eval:journeys": "GATELEAF_EXTENDED=1 playwright test tests/e2e/extended-journeys.spec.ts --workers=2"
+    "eval:journeys": "GATELEAF_EXTENDED=1 playwright test tests/e2e/extended-journeys.spec.ts --workers=2",
+    "metrics": "tsx scripts/metrics.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",

@@ -37,6 +37,7 @@ import type { Trip, Action, Reply, Workspace } from "@/lib/types";
 import { newTrip, sample, reopenTasks } from "@/lib/trip";
 import { findings } from "@/lib/rules";
 import Documents from "./Documents";
+import { useMetrics, metricsEnabled } from "./useMetrics";
 import { Recovery } from "./Recovery";
 import { Retention, expiresOn, exportTrip } from "./Retention";
 import { DraftWriter, type SaveStatus } from "@/lib/drafts";
@@ -130,6 +131,7 @@ export default function Gateleaf() {
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
   const [saveAfterLogin, setSaveAfterLogin] = useState(false);
   const active = workspace.user;
+  useMetrics(selected, section, demo, saveStatus);
   const error = (s: string) => {
     setProblem(s);
     setInfo("");
@@ -961,6 +963,14 @@ export default function Gateleaf() {
             and replies save automatically. Files and unconfirmed notes stay in
             this tab. Download or delete saved trips in My trips.
           </p>
+          {metricsEnabled && (
+            <p>
+              <strong>Usage counts.</strong> Gateleaf counts visits to each step
+              and broad timing ranges. These totals contain no account IDs or
+              document information. We honor Do Not Track and Global Privacy
+              Control.
+            </p>
+          )}
           <p>
             <strong>Working with others.</strong> A traveler added to your own
             checklist is visible in your account. Use a private invitation when

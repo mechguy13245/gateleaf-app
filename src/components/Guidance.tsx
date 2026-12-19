@@ -84,6 +84,7 @@ export default function Guidance({
     : null;
   const canUndo = !local && undo && draftKey(trip) === undo.key;
   function visit(next: Step) {
+    window.dispatchEvent(new Event("gateleaf:guidance"));
     aim(next);
     if (section !== next.section) app.go(next.section);
   }
