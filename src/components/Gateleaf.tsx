@@ -1253,13 +1253,19 @@ export default function Gateleaf() {
           <div
             hidden={
               section !== "Documents" &&
-              !(section === "Plan" && !trip.planning?.plan)
+              !(
+                section === "Plan" &&
+                !trip.planning?.plan &&
+                !trip.planning?.collecting
+              )
             }
           >
             <Documents
               active={
                 section === "Documents" ||
-                (section === "Plan" && !trip.planning?.plan)
+                (section === "Plan" &&
+                  !trip.planning?.plan &&
+                  !trip.planning?.collecting)
               }
               app={app}
               started={started}

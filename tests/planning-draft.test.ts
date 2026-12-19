@@ -13,6 +13,8 @@ import {
   applyPlanningDays,
 } from "../src/lib/planning-draft";
 import { tripSchema, type Workspace } from "../src/lib/types";
+import { planningContextSchema } from "../src/lib/planning";
+import { completeDateDuration, calendarDays } from "../src/lib/planning-dates";
 import { privateDraft } from "../src/lib/draft-privacy";
 const plan = {
   title: "A relaxed Japan visit",
@@ -174,4 +176,75 @@ test("detected sensitive pending text is not cached, including full-record line 
     keepDraft(storage, trip, null, "Plan");
     assert.equal(storage.getItem(recoveryKey), null);
   }
+});
+
+test("unfinished trip choices recover without becoming confirmed travel facts", () => {
+  const storage = memory();
+  const context = planningContextSchema.parse({
+    timing: "Flexible",
+    party: "Partner",
+    departure: "Delhi",
+  });
+  const trip = {
+    ...newTrip(),
+    planning: {
+      prompt: "Japan",
+      context,
+      briefFrom: "Japan",
+      collecting: true,
+    },
+  };
+  keepDraft(storage, trip, null, "Plan", 100);
+  const recovered = recoverDraft(storage, guest, 101)!;
+  assert.deepEqual(recovered.trip.planning, trip.planning);
+  assert.deepEqual(recovered.trip.facts, {});
+  assert.deepEqual(recovered.trip.days, []);
+});
+
+test("every private trip choice blocks recovery at the raw field boundary", () => {
+  for (const field of [
+    "timing",
+    "duration",
+    "party",
+    "departure",
+    "interests",
+    "budget",
+    "pace",
+  ] as const) {
+    const context = planningContextSchema.parse({
+      [field]: "Bank statement\nJanuary transactions",
+    });
+    const trip = {
+      ...newTrip(),
+      planning: { prompt: "Japan", context, collecting: true },
+    };
+    assert.equal(privateDraft(trip), true, field);
+    const storage = memory();
+    keepDraft(storage, trip, null, "Plan", 100);
+    assert.equal(storage.getItem(recoveryKey), null, field);
+  }
+});
+
+test("unambiguous dates supply inclusive length without replacing an explicit choice", () => {
+  const context = planningContextSchema.parse({
+    timing: "2027-04-01 to 2027-04-07",
+    party: "Partner",
+  });
+  assert.equal(completeDateDuration(context).duration, "7 days");
+  assert.equal(
+    completeDateDuration({ ...context, duration: context.timing }).duration,
+    "7 days",
+  );
+  assert.equal(
+    completeDateDuration({ ...context, duration: "5 days" }).duration,
+    "5 days",
+  );
+  assert.equal(
+    completeDateDuration({ ...context, duration: "Not sure yet" }).duration,
+    "Not sure yet",
+  );
+  assert.equal(calendarDays("2027-02-30 to 2027-03-05"), null);
+  assert.equal(calendarDays("2027-04-07 to 2027-04-01"), null);
+  assert.equal(calendarDays("next spring"), null);
+  assert.equal(calendarDays("2027-01-01 to 2027-02-01"), 32);
 });

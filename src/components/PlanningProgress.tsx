@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   CalendarDays,
   Clock3,
@@ -64,9 +64,12 @@ export default function PlanningProgress({
   onCancel,
 }: PlanningProgressProps) {
   const headingId = useId();
+  const card = useRef<HTMLElement>(null);
   const [elapsed, setElapsed] = useState(0);
 
   useEffect(() => {
+    card.current?.focus({ preventScroll: true });
+    card.current?.scrollIntoView({ block: "start" });
     const startedAt = Date.now();
     const timer = window.setInterval(() => {
       setElapsed(Math.floor((Date.now() - startedAt) / 1000));
@@ -85,13 +88,24 @@ export default function PlanningProgress({
   );
 
   return (
-    <section className={styles.card} aria-labelledby={headingId}>
+    <section
+      ref={card}
+      tabIndex={-1}
+      className={styles.card}
+      aria-labelledby={headingId}
+    >
       <div className={styles.topline}>
         <span className={styles.eyebrow}>Your Japan journey</span>
-        <span className={styles.elapsed} role="timer" aria-live="off">
-          <Clock3 aria-hidden="true" />
-          <span>{elapsedLabel} elapsed</span>
-        </span>
+        <div className={styles.controls}>
+          <span className={styles.elapsed} role="timer" aria-live="off">
+            <Clock3 aria-hidden="true" />
+            <span>{elapsedLabel} elapsed</span>
+          </span>
+          <button type="button" className={styles.stop} onClick={onCancel}>
+            <Square aria-hidden="true" />
+            Stop planning
+          </button>
+        </div>
       </div>
 
       <div className={styles.body}>
@@ -202,10 +216,6 @@ export default function PlanningProgress({
 
       <div className={styles.footer}>
         <p>You’re in control. Stop whenever you need to change something.</p>
-        <button type="button" className={styles.stop} onClick={onCancel}>
-          <Square aria-hidden="true" />
-          Stop planning
-        </button>
       </div>
     </section>
   );

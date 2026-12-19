@@ -14,6 +14,8 @@ export function privateDraft(trip: Trip) {
     planning?.prompt,
     planning?.refinement,
     planning?.generatedFrom,
+    planning?.briefFrom,
+    ...Object.values(planning?.context ?? {}),
     plan?.title,
     plan?.summary,
     ...(plan?.assumptions ?? []),

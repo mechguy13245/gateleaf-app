@@ -1,13 +1,22 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowRight, Download, MapPinned, X } from "lucide-react";
-import { planningPlanSchema } from "@/lib/planning";
+import { ArrowRight, Download, MapPinned } from "lucide-react";
+import {
+  planningBriefSchema,
+  planningPlanSchema,
+  missingPlanningContext,
+} from "@/lib/planning";
 import {
   planText,
   refinePrompt,
   applyPlanningDays,
 } from "@/lib/planning-draft";
-import { privateDraft, privateDraftText } from "@/lib/draft-privacy";
-import { download, spin, type App } from "./shared";
+import { privateDraft } from "@/lib/draft-privacy";
+import { download, type App } from "./shared";
+import PlanningQuestions from "./PlanningQuestions";
+import { completeDateDuration } from "@/lib/planning-dates";
+import PlanningProgress from "./PlanningProgress";
+
+type PlanningPhase = "brief" | "plan" | "refine";
 import styles from "./Planner.module.css";
 
 export default function Planner({
@@ -18,7 +27,9 @@ export default function Planner({
   storageAvailable: boolean;
 }) {
   const planning = app.trip.planning ?? { prompt: "" };
-  const [working, setWorking] = useState(false);
+  const [phase, setPhase] = useState<PlanningPhase | null>(null);
+  const working = phase !== null;
+  const [retryPhase, setRetryPhase] = useState<PlanningPhase>("brief");
   const [problem, setProblem] = useState("");
   const [arrival, setArrival] = useState("");
   const [conversionError, setConversionError] = useState("");
@@ -57,22 +68,26 @@ export default function Planner({
   function change(next: Partial<NonNullable<App["trip"]["planning"]>>) {
     app.autosave({ ...app.trip, planning: { ...planning, ...next } });
   }
-  async function plan(event?: FormEvent, refine = false) {
+  async function plan(action: PlanningPhase, event?: FormEvent) {
     event?.preventDefault();
-    if (working) return;
+    if (controller.current || app.busy) return;
+    setRetryPhase(action);
     if (editing !== null) {
       setProblem(
         "Finish or cancel your day edit before asking for a new plan.",
       );
       return;
     }
+    const refine = action === "refine";
     const prompt = refine
       ? refinePrompt(planning.prompt, planning.refinement ?? "")
       : planning.prompt.trim();
-    if (
-      privateDraftText(prompt) ||
-      (refine && privateDraft({ ...app.trip, intake: undefined }))
-    ) {
+    const inputTrip = {
+      ...app.trip,
+      intake: undefined,
+      planning: action === "brief" ? { prompt } : { ...planning, prompt },
+    };
+    if (privateDraft(inputTrip)) {
       setProblem(
         "Remove passport numbers, personal identifiers and financial records before planning. This text stays in the current page and isn’t saved or sent to AI.",
       );
@@ -90,20 +105,55 @@ export default function Planner({
       );
       return;
     }
+    if (
+      action === "brief" &&
+      planning.context &&
+      planning.briefFrom === prompt
+    ) {
+      setProblem("");
+      change({ collecting: true });
+      return;
+    }
+    if (action === "plan" && missingPlanningContext(planning.context).length) {
+      setProblem(
+        "Tell us when, how long and who you’re travelling with first. Flexible or not sure yet is fine.",
+      );
+      return;
+    }
     const request = new AbortController();
+    // Re-extract only refinements made since the reviewed brief. Older prompt
+    // wording must not replace a choice the traveler corrected in that review.
+    const extractionPrompt =
+      action === "brief" &&
+      planning.context &&
+      planning.briefFrom &&
+      prompt.startsWith(`${planning.briefFrom}\n\nMy preferences / answers:`)
+        ? `Japan trip changes:\n${prompt.slice(planning.briefFrom.length).trim()}`
+        : prompt;
     controller.current = request;
-    setWorking(true);
+    setPhase(action);
     setProblem("");
     const tripId = app.trip.id;
+    const owner = app.workspace.user?.username;
+    const isCurrent = () =>
+      latest.current.trip.id === tripId &&
+      latest.current.workspace.user?.username === owner;
     try {
       const response = await fetch("/api/plan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          prompt,
+          mode: action === "brief" ? "brief" : "plan",
+          prompt: action === "brief" ? extractionPrompt : prompt,
+          ...(action !== "brief" && planning.context
+            ? { context: planning.context }
+            : {}),
           ...(refine && planning.plan ? { previousPlan: planning.plan } : {}),
         }),
-        signal: AbortSignal.any([request.signal, AbortSignal.timeout(95000)]),
+        signal: AbortSignal.any([
+          request.signal,
+          AbortSignal.timeout(action === "brief" ? 35000 : 95000),
+        ]),
       });
       const result = await response.json().catch(() => null);
       if (!response.ok)
@@ -111,38 +161,68 @@ export default function Planner({
           result?.error ??
             "The planner couldn’t finish this time. Your request is still here. Try again.",
         );
-      const parsed = planningPlanSchema.safeParse(result?.plan);
-      if (!parsed.success)
-        throw Error(
-          "The plan was incomplete. Your request is still here — try again.",
-        );
+      if (request.signal.aborted || !isCurrent()) return;
       const current = latest.current;
-      if (request.signal.aborted || current.trip.id !== tripId) return;
-      current.autosave({
-        ...current.trip,
-        title:
-          current.trip.title === "Japan"
-            ? parsed.data.title
-            : current.trip.title,
-        planning: {
-          prompt,
-          refinement: "",
-          plan: parsed.data,
-          generatedFrom: prompt,
-        },
-      });
-      setEditing(null);
-      setDayText("");
-      setDayError("");
-      requestAnimationFrame(() => {
-        const result = document.getElementById("plan-result-title");
-        result?.focus({ preventScroll: true });
-        result?.scrollIntoView({ block: "start", behavior: "smooth" });
-      });
+      if (action === "brief") {
+        const parsed = planningBriefSchema.safeParse(result?.brief);
+        if (!parsed.success)
+          throw Error(
+            "We couldn’t read your trip details. Your request is still here — try again.",
+          );
+        current.autosave({
+          ...current.trip,
+          planning: {
+            ...current.trip.planning,
+            prompt,
+            context: completeDateDuration({
+              ...parsed.data.context,
+              ...current.trip.planning?.context,
+              ...Object.fromEntries(
+                Object.entries(parsed.data.context).filter(
+                  ([, value]) => value,
+                ),
+              ),
+            }),
+            briefFrom: prompt,
+            collecting: true,
+          },
+        });
+      } else {
+        const parsed = planningPlanSchema.safeParse(result?.plan);
+        if (!parsed.success)
+          throw Error(
+            "The plan was incomplete. Your request and choices are still here — try again.",
+          );
+        current.autosave({
+          ...current.trip,
+          title:
+            current.trip.title === "Japan"
+              ? parsed.data.title
+              : current.trip.title,
+          planning: {
+            ...current.trip.planning,
+            prompt,
+            refinement: "",
+            plan: parsed.data,
+            generatedFrom: prompt,
+            briefFrom: refine ? planning.briefFrom : prompt,
+            collecting: false,
+          },
+        });
+        setEditing(null);
+        setDayText("");
+        setDayError("");
+        requestAnimationFrame(() => {
+          const result = document.getElementById("plan-result-title");
+          result?.focus({ preventScroll: true });
+          result?.scrollIntoView({ block: "start", behavior: "smooth" });
+        });
+      }
     } catch (error) {
+      if (!isCurrent()) return;
       if (request.signal.aborted)
         setProblem(
-          "Planning stopped. Your request is still here; try again whenever you’re ready.",
+          "Planning stopped. Your request and choices are still here; try again whenever you’re ready.",
         );
       else
         setProblem(
@@ -150,12 +230,12 @@ export default function Planner({
             error.name !== "TimeoutError" &&
             error.name !== "TypeError"
             ? error.message
-            : "The planner couldn’t connect or took too long. Your request is still here. Try again.",
+            : "The planner couldn’t connect or took too long. Your request and choices are still here. Try again.",
         );
     } finally {
       if (controller.current === request) {
         controller.current = null;
-        setWorking(false);
+        setPhase(null);
       }
     }
   }
@@ -172,99 +252,136 @@ export default function Planner({
             : "Let’s plan your Japan trip."}
         </h1>
         <p>
-          Tell us what you have in mind. Dates, bookings and uploads can wait.
+          Start with an idea. We’ll ask about any missing details before
+          building your plan. Flexible dates are welcome; no bookings or uploads
+          needed.
         </p>
       </div>
-      <form onSubmit={(event) => void plan(event)} className={styles.prompt}>
-        {editing !== null && (
-          <p role="status">
-            Finish or cancel your day edit below before generating a new plan.
+      {working ? (
+        <p className={styles.request}>
+          <strong>Your idea</strong>
+          {planning.prompt}
+        </p>
+      ) : planning.collecting &&
+        planning.context &&
+        planning.briefFrom === planning.prompt.trim() ? (
+        <div className={styles.brief}>
+          <p className={styles.request}>
+            <strong>Your idea</strong>
+            {planning.prompt}
           </p>
-        )}
-        <label htmlFor="planning-prompt">
-          What would you like to do in Japan?
-        </label>
-        <textarea
-          id="planning-prompt"
-          rows={3}
-          maxLength={6000}
-          value={planning.prompt}
-          disabled={working}
-          placeholder="Help me plan a journey to Japan. I like food and quiet neighborhoods, but haven’t chosen dates."
-          onChange={(event) => change({ prompt: event.target.value })}
-          aria-describedby="planning-storage"
-        />
-        <div className="row wrap">
-          <button
-            className="primary"
-            disabled={working || app.busy || editing !== null}
-            type="submit"
-          >
-            {working ? (
-              <>{spin} Building your plan…</>
-            ) : (
-              <>
-                {outline ? "Rework my plan" : "Plan my trip"}
-                <ArrowRight />
-              </>
-            )}
-          </button>
-          {working && (
-            <button
-              type="button"
-              className="border-btn"
-              onClick={() => controller.current?.abort()}
-            >
-              <X /> Stop planning
-            </button>
-          )}
           {!working && (
-            <button
-              type="button"
-              className="link"
-              onClick={() => app.go("Documents")}
-            >
-              Review documents
-            </button>
+            <PlanningQuestions
+              key={planning.briefFrom}
+              context={planning.context}
+              onChange={(context) => {
+                setProblem("");
+                change({ context });
+              }}
+              onSubmit={() => void plan("plan")}
+              onBack={() => {
+                setProblem("");
+                change({ collecting: false });
+              }}
+              disabled={app.busy}
+            />
           )}
         </div>
+      ) : (
+        <form
+          onSubmit={(event) => void plan("brief", event)}
+          className={styles.prompt}
+        >
+          {editing !== null && (
+            <p role="status">
+              Finish or cancel your day edit below before generating a new plan.
+            </p>
+          )}
+          <label htmlFor="planning-prompt">
+            What would you like to do in Japan?
+          </label>
+          <textarea
+            id="planning-prompt"
+            rows={3}
+            maxLength={6000}
+            value={planning.prompt}
+            disabled={working}
+            placeholder="Help me plan a journey to Japan. I like food and quiet neighborhoods, but haven’t chosen dates."
+            onChange={(event) => {
+              setProblem("");
+              change({
+                prompt: event.target.value,
+                context: undefined,
+                briefFrom: undefined,
+                collecting: false,
+              });
+            }}
+            aria-describedby="planning-storage"
+          />
+          <div className="row wrap">
+            <button
+              className="primary"
+              disabled={working || app.busy || editing !== null}
+              type="submit"
+            >
+              {working ? (
+                "Getting your trip started…"
+              ) : (
+                <>
+                  {outline ? "Rework my plan" : "Plan my trip"}
+                  <ArrowRight />
+                </>
+              )}
+            </button>
+            {!working && (
+              <button
+                type="button"
+                className="link"
+                onClick={() => app.go("Documents")}
+              >
+                Review documents
+              </button>
+            )}
+          </div>
+        </form>
+      )}
+      {phase && (
+        <PlanningProgress
+          phase={phase}
+          context={phase === "brief" ? undefined : planning.context}
+          onCancel={() => controller.current?.abort()}
+        />
+      )}
+      <div className={styles.disclosures}>
         <small id="planning-storage" className="muted">
-          {privateDraftText(planning.prompt + " " + (planning.refinement ?? ""))
+          {privateDraft({ ...app.trip, intake: undefined })
             ? "Private identifiers were detected. This unfinished text stays in the current page; remove them before saving, reloading or planning."
             : app.demo
               ? "Changes stay in the fictional example."
               : app.workspace.user
-                ? "Your request and plan save to your private workspace."
+                ? "Your request, choices and plan save to your private workspace."
                 : storageAvailable
                   ? "Your planning draft stays in this tab for up to 24 hours, including after reload. Sign in to save it across devices."
                   : "Browser draft recovery is unavailable. Keep this tab open or download your plan."}
         </small>
         <small className="muted">
-          Choosing Plan sends this request to {provider}. Leave out passport
-          numbers and other private identifiers.
+          Starting or building a plan sends your request and choices to{" "}
+          {provider}. Leave out passport numbers and other private identifiers.
         </small>
-        {working && (
-          <p role="status">
-            Creating a provisional route and a few useful next questions. This
-            can take up to 90 seconds.
-          </p>
-        )}
-        {problem && (
-          <div className={styles.error} role="alert">
-            <p>{problem}</p>
-            <button
-              type="button"
-              className="border-btn"
-              disabled={working}
-              onClick={() =>
-                void plan(undefined, !!planning.refinement?.trim())
-              }
-            >
-              Try planning again
-            </button>
-          </div>
-        )}
-      </form>
+      </div>
+      {problem && (
+        <div className={styles.error} role="alert">
+          <p>{problem}</p>
+          <button
+            type="button"
+            className="border-btn"
+            disabled={working || app.busy}
+            onClick={() => void plan(retryPhase)}
+          >
+            Try planning again
+          </button>
+        </div>
+      )}
       {outline && (
         <div className={styles.result}>
           <div className="row split wrap">
@@ -308,7 +425,7 @@ export default function Planner({
           )}
           <form
             className={styles.refine}
-            onSubmit={(event) => void plan(event, true)}
+            onSubmit={(event) => void plan("refine", event)}
           >
             <h3>Make it yours</h3>
             {!!outline.questions.length && (
@@ -333,7 +450,10 @@ export default function Planner({
             <button
               className="border-btn"
               disabled={
-                working || editing !== null || !planning.refinement?.trim()
+                working ||
+                planning.collecting ||
+                editing !== null ||
+                !planning.refinement?.trim()
               }
             >
               Update my plan <ArrowRight />

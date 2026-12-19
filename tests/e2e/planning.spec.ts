@@ -294,7 +294,11 @@ test("reworking a refined request retains its previously supplied trip context",
     context: flexibleContext,
     previousPlan: outline,
   });
-  expect(submitted[3]).toEqual({ mode: "brief", prompt: submitted[2].prompt });
+  expect(submitted[3]).toEqual({
+    mode: "brief",
+    prompt:
+      "Japan trip changes:\nMy preferences / answers: Tokyo only, please.",
+  });
   await btn(page, "Build my Japan plan").click();
   await expect(heading(page, outline.title)).toBeVisible();
   await expect(btn(page, "Rework my plan")).toBeEnabled();
@@ -327,6 +331,7 @@ test("private identifiers added to trip context remain unsent and uncached", asy
   await page.goto("/");
   await beginBrief(page, detailedPrompt);
   await expect(review(page)).toBeVisible();
+  await page.getByText("Make it more personal", { exact: true }).click();
   await page
     .getByLabel("What are you looking forward to?")
     .fill("Passport number A1234567.");
@@ -418,6 +423,7 @@ test("a detailed prompt goes straight to an editable review without redundant qu
   await expect(review(page)).toContainText("April 2027");
   await expect(review(page)).toContainText("2 days");
   await expect(review(page)).toContainText("Partner");
+  await page.getByText("Make it more personal", { exact: true }).click();
   await expect(page.getByLabel("Where are you starting from?")).toHaveValue(
     "Pune",
   );
@@ -697,3 +703,51 @@ for (const phase of ["brief", "plan"] as const)
       }
     },
   );
+
+test("a corrected companion choice survives refinement without old prompt text winning", async ({
+  page,
+}) => {
+  const submitted: Record<string, unknown>[] = [];
+  await page.route("**/api/plan", async (route) => {
+    if (route.request().method() === "GET")
+      return route.fulfill({ json: { provider: "bedrock", configured: true } });
+    const body = route.request().postDataJSON();
+    submitted.push(body);
+    return route.fulfill({
+      json:
+        body.mode === "brief"
+          ? {
+              brief: {
+                context: body.prompt.includes("solo")
+                  ? flexibleContext
+                  : emptyContext,
+              },
+            }
+          : { plan: outline },
+    });
+  });
+  await page.goto("/");
+  await beginBrief(page, "Japan, flexible dates, 2 days, solo.");
+  await btn(page, "Edit travelling with").click();
+  await btn(page, "Partner").click();
+  await btn(page, "Save answer").click();
+  await btn(page, "Build my Japan plan").click();
+  await expect(heading(page, outline.title)).toBeVisible();
+  await page.getByLabel(/Your answers or changes/).fill("Tokyo only, please.");
+  await btn(page, "Update my plan").click();
+  await expect(btn(page, "Rework my plan")).toBeEnabled();
+  await btn(page, "Rework my plan").click();
+  await expect(review(page)).toContainText("Partner");
+  await expect(review(page)).not.toContainText("Solo");
+  expect(submitted[3]).toEqual({
+    mode: "brief",
+    prompt:
+      "Japan trip changes:\nMy preferences / answers: Tokyo only, please.",
+  });
+  await btn(page, "Build my Japan plan").click();
+  await expect(heading(page, outline.title)).toBeVisible();
+  expect(submitted[4].context).toEqual({
+    ...flexibleContext,
+    party: "Partner",
+  });
+});

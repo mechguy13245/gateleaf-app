@@ -1,5 +1,6 @@
 .card {
   width: 100%;
+  scroll-margin-top: 16px;
   min-width: 0;
   overflow: hidden;
   padding: 22px;
@@ -318,4 +319,11 @@
   .pulse {
     animation: none;
   }
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
 }

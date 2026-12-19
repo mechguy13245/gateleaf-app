@@ -130,3 +130,24 @@
     padding: 16px;
   }
 }
+
+.brief {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.request {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.request strong {
+  font-size: 12px;
+  color: var(--muted);
+}
+.disclosures {
+  display: grid;
+  gap: 6px;
+}

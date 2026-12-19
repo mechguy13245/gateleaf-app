@@ -13,6 +13,7 @@ import {
   Users,
 } from "lucide-react";
 import type { PlanningContext } from "@/lib/planning";
+import { calendarDays } from "@/lib/planning-dates";
 import styles from "./PlanningQuestions.module.css";
 
 type CoreField = "timing" | "duration" | "party";
@@ -101,7 +102,7 @@ function needsAnswer(
     const days = value.match(/^(-?\d+(?:\.\d+)?)\s*days?$/i)?.[1];
     if (days) {
       const number = Number(days);
-      return !Number.isInteger(number) || number < 1 || number > 21;
+      return !Number.isInteger(number) || number < 1 || number > 365;
     }
   }
   return false;
@@ -143,11 +144,7 @@ export default function PlanningQuestions({
       /^-?\d+(?:\.\d+)?\s*days?$/i.test(context.duration) &&
       !durationOptions.some((days) => context.duration === `${days} days`),
   );
-  const [optionalOpen, setOptionalOpen] = useState(() =>
-    Boolean(
-      context.departure || context.interests || context.budget || context.pace,
-    ),
-  );
+  const [optionalOpen, setOptionalOpen] = useState(false);
   const [error, setError] = useState("");
   const current = editing || questionOrder[step] || null;
   const range = dateRange(context.timing) || { start: "", end: "" };
@@ -190,7 +187,7 @@ export default function PlanningQuestions({
       ...context,
       timing: next.start || next.end ? `${next.start} to ${next.end}` : "",
       duration: followsDates
-        ? days >= 1 && days <= 21
+        ? days >= 1 && days <= 365
           ? `${days} days`
           : ""
         : context.duration,
@@ -218,8 +215,8 @@ export default function PlanningQuestions({
     }
     if (field === "duration" && customDuration) {
       const days = Number(durationNumber);
-      if (!Number.isInteger(days) || days < 1 || days > 21)
-        return "Choose between 1 and 21 days, or select Not sure yet.";
+      if (!Number.isInteger(days) || days < 1 || days > 365)
+        return "Choose between 1 and 365 days, or select Not sure yet.";
     }
     return "";
   }
@@ -488,9 +485,11 @@ export default function PlanningQuestions({
                 Days in Japan
                 <input
                   id={`${id}-days`}
+                  aria-label="Days in Japan"
+                  aria-describedby={`${id}-days-hint`}
                   type="number"
                   min={1}
-                  max={21}
+                  max={365}
                   step={1}
                   inputMode="numeric"
                   value={durationNumber}
@@ -502,8 +501,9 @@ export default function PlanningQuestions({
                   }
                   aria-invalid={Boolean(error)}
                 />
-                <span className={styles.fieldHint}>
-                  We can draft a route for 1–21 days.
+                <span className={styles.fieldHint} id={`${id}-days-hint`}>
+                  For longer trips, we’ll draft the first 21 days and keep your
+                  full trip length.
                 </span>
               </label>
             )}
@@ -545,7 +545,7 @@ export default function PlanningQuestions({
                   onClick={() =>
                     update(
                       "party",
-                      option === "Not sure yet" || !party.detail
+                      option !== party.base || !party.detail
                         ? option
                         : `${option}: ${party.detail}`,
                     )
@@ -585,6 +585,17 @@ export default function PlanningQuestions({
 
         {!current && (
           <>
+            {calendarDays(context.timing) !== null && (
+              <p className={styles.fieldHint}>
+                Your dates span {calendarDays(context.timing)} days, including
+                arrival and departure. You can edit the trip length if only part
+                of that time is for this route.
+              </p>
+            )}
+            <p className={styles.fieldHint}>
+              We’ll draft up to 21 days at a time. Your full trip length stays
+              in your brief.
+            </p>
             <dl className={styles.brief}>
               {coreFields.map((field) => (
                 <div key={field}>
@@ -625,7 +636,15 @@ export default function PlanningQuestions({
                 <span>
                   Make it more personal{" "}
                   <small>
-                    Starting city, interests, budget and pace · optional
+                    {[
+                      context.departure ? `From ${context.departure}` : "",
+                      context.interests,
+                      context.budget,
+                      context.pace,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") ||
+                      "Starting city, interests, budget and pace · optional"}
                   </small>
                 </span>
               </summary>

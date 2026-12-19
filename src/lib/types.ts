@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { planningPlanSchema } from "./planning";
+import { planningContextSchema, planningPlanSchema } from "./planning";
 
 export const fieldKeys = [
   "departure",
@@ -116,6 +116,9 @@ export const tripSchema = z.object({
       refinement: z.string().max(2000).optional(),
       plan: planningPlanSchema.optional(),
       generatedFrom: z.string().max(6000).optional(),
+      context: planningContextSchema.optional(),
+      briefFrom: z.string().max(6000).optional(),
+      collecting: z.boolean().optional(),
     })
     .optional(),
   intake: z
