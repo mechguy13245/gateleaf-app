@@ -21,7 +21,6 @@ import {
   incompleteContact,
   oldHotel,
   scheduleFilename,
-  scheduleRevision,
 } from "@/lib/schedule-review";
 import { stepForFinding } from "@/lib/guidance";
 import { type App, download, Modal, Notice, PanelTitle } from "./shared";
@@ -103,7 +102,7 @@ export default function Schedule({ app }: { app: App }) {
   // Guest changes stay in the tab so Save trip captures the field being
   // edited. Only the fictional example keeps a separate local scratch copy.
   const automatic = !app.demo;
-  const { preview, visit } = useGuide();
+  const { preview, visit, target, close: closeGuide } = useGuide();
   useEffect(() => () => preview(null), [preview]);
   const [local, setLocal] = useState(trip);
   const [rebuild, confirmRebuild] = useState(false);
@@ -134,7 +133,6 @@ export default function Schedule({ app }: { app: App }) {
   useDirty(dirty);
   const checks = findings(working);
   const issues = checks.filter(blocksReview);
-  const exitWarning = checks.find((f) => f.id === "row-departure");
   const places = staysFor(trip);
   const contacts = days.map((d) =>
     bookingContactForReview(d, places, trip.facts.returnDate),
@@ -241,49 +239,8 @@ export default function Schedule({ app }: { app: App }) {
   return (
     <div className="stack">
       <section className="card pad stack" inert={app.busy || !!loading}>
-        <PanelTitle
-          title="Schedule of Stay"
-          action={
-            <a
-              className="link"
-              target="_blank"
-              rel="noreferrer"
-              href={sources.schedule}
-            >
-              Official template ↗
-            </a>
-          }
-        >
-          Use your real plans, such as a neighborhood visit or a train journey.
-          The overnight stay belongs on the day you check in. Leave the last
-          night blank if you leave Japan that day.
-        </PanelTitle>
-        {exitWarning && (
-          <Notice>
-            {exitWarning.title}. {exitWarning.detail}
-          </Notice>
-        )}
-        {!!issues.length && (
-          <Notice>
-            {issues[0].title}{" "}
-            <button
-              className="link"
-              onClick={() => {
-                if (!dirty || confirm("Leave without saving your edits?"))
-                  app.go("Checks");
-              }}
-            >
-              Review checks
-            </button>
-            {issues.some((issue) => issue.id === "row-dates") &&
-              template.length > 0 && (
-                <button className="link" onClick={() => confirmRebuild(true)}>
-                  Preview updated dates
-                </button>
-              )}
-          </Notice>
-        )}
-        <div className="row split wrap">
+        <PanelTitle title="Schedule of Stay" />
+        <div className="row split wrap schedule-tools">
           <div className="row wrap">
             {days.length > 1 && (
               <button className="link" onClick={() => setBulk(true)}>
@@ -310,7 +267,11 @@ export default function Schedule({ app }: { app: App }) {
               </button>
             )}
             {!template.length && (
-              <button className="link" onClick={() => setManual(true)}>
+              <button
+                className="link"
+                id="schedule-dates"
+                onClick={() => setManual(true)}
+              >
                 Enter travel dates
               </button>
             )}
@@ -336,22 +297,6 @@ export default function Schedule({ app }: { app: App }) {
               <b>
                 {days.length - incomplete.length} of {days.length} days filled
               </b>
-              {incomplete.length > 0 ? (
-                <button className="link" onClick={focusIncomplete}>
-                  Go to missing field
-                </button>
-              ) : (
-                <button
-                  className="link"
-                  onClick={() =>
-                    document
-                      .getElementById("export")
-                      ?.scrollIntoView({ block: "start" })
-                  }
-                >
-                  Jump to export
-                </button>
-              )}
               <button
                 className="border-btn"
                 onClick={save}
@@ -359,6 +304,39 @@ export default function Schedule({ app }: { app: App }) {
               >
                 Save schedule
               </button>
+              <div className="row wrap schedule-jumps">
+                <select
+                  aria-label="Jump to day"
+                  value=""
+                  onChange={(event) => {
+                    if (event.target.value !== "")
+                      focusField("schedule-date-" + event.target.value);
+                  }}
+                >
+                  <option value="" disabled>
+                    Jump to day…
+                  </option>
+                  {days.map((day, index) => (
+                    <option key={index} value={index}>
+                      Day {index + 1}
+                      {validDate(day.date)
+                        ? " · " + fmt(day.date)
+                        : " · Date to confirm"}
+                    </option>
+                  ))}
+                </select>
+                {incomplete.length > 0 && (
+                  <button className="link" onClick={focusIncomplete}>
+                    First incomplete day
+                  </button>
+                )}
+                <button
+                  className="link"
+                  onClick={() => focusField("schedule-pdf")}
+                >
+                  Jump to export
+                </button>
+              </div>
             </div>
             <div className="dayrow titles">
               <span>Date</span>
@@ -507,10 +485,27 @@ export default function Schedule({ app }: { app: App }) {
         )}
         {!days.length && (
           <Notice>
-            Add your dates under Documents to start a daily schedule. You can
-            also add rows here.
+            Enter your travel dates above to create daily rows. If dates are
+            still undecided, you can add a row and leave its date blank.
           </Notice>
         )}
+        <details className="schedule-help">
+          <summary>How to fill the schedule</summary>
+          <p>
+            Use your real plans, such as a neighborhood visit or a train
+            journey. Put the overnight stay on the day you check in. Leave the
+            final night blank if you leave Japan that day. You can download a
+            draft while details are incomplete.
+          </p>
+          <a
+            className="link"
+            target="_blank"
+            rel="noreferrer"
+            href={sources.schedule}
+          >
+            Official template ↗
+          </a>
+        </details>
         <div className="row split wrap">
           <div className="row">
             {dirty && <span className="tag">Unsaved edits</span>}
@@ -527,7 +522,22 @@ export default function Schedule({ app }: { app: App }) {
       </section>
       {!!days.length && (
         <section className="card pad stack" id="export">
-          <PanelTitle title="Review & export">
+          <PanelTitle
+            title="Review & export"
+            action={
+              issues.length > 0 && (
+                <button
+                  className="link"
+                  onClick={() => {
+                    if (!dirty || confirm("Leave without saving your edits?"))
+                      app.go("Checks");
+                  }}
+                >
+                  Review checks
+                </button>
+              )
+            }
+          >
             Downloads include the schedule only. Recording a submission is a
             separate step in Filing.
           </PanelTitle>
@@ -691,7 +701,11 @@ export default function Schedule({ app }: { app: App }) {
               Editable DOCX
             </button>
             {!!trip.lastPrint.length && !exportError && (
-              <span className="fine row">
+              <span
+                className="fine row"
+                role="status"
+                aria-label="Last PDF status"
+              >
                 <Download />
                 <span>
                   <b>
@@ -705,7 +719,8 @@ export default function Schedule({ app }: { app: App }) {
                   {fmt(trip.lastPrint[0].date)} –{" "}
                   {fmt(trip.lastPrint.at(-1)?.date)}
                   {" · "}
-                  {scheduleRevision(trip.lastPrint)}
+                  {trip.lastPrint.length}{" "}
+                  {trip.lastPrint.length === 1 ? "day" : "days"}
                 </span>
               </span>
             )}
@@ -722,16 +737,18 @@ export default function Schedule({ app }: { app: App }) {
             confirmed stays. Rows outside the trip will be removed.
           </p>
           <ChangePreview trip={{ ...trip, days }} days={template} />
-          <button
-            className="primary"
-            disabled={app.busy}
-            onClick={() => {
-              update(template, true);
-              confirmRebuild(false);
-            }}
-          >
-            Use these rows
-          </button>
+          <div className="modal-actions">
+            <button
+              className="primary"
+              disabled={app.busy}
+              onClick={() => {
+                update(template, true);
+                confirmRebuild(false);
+              }}
+            >
+              Use these rows
+            </button>
+          </div>
         </Modal>
       )}
       {bulk && days.length > 0 && (
@@ -749,7 +766,16 @@ export default function Schedule({ app }: { app: App }) {
           }}
         />
       )}
-      {manual && <Manual app={app} close={() => setManual(false)} />}
+      {(manual || target?.editor === "manual") && (
+        <Manual
+          key={target?.focus}
+          app={app}
+          close={() => {
+            setManual(false);
+            closeGuide();
+          }}
+        />
+      )}
     </div>
   );
 }

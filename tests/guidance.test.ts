@@ -4,6 +4,7 @@ import {
   alignChangedStays,
   factId,
   nextStep,
+  nextStepForSection,
   stepForFinding,
 } from "../src/lib/guidance";
 import { checklist, findings } from "../src/lib/rules";
@@ -70,6 +71,58 @@ test("returning travelers start at their first actionable stage, including prebo
   other.previousPassport = "yes";
   other.checked = checklist(other).map((t) => t.id);
   assert.equal(nextStep(trip).focus, "print-list");
+});
+
+test("an empty Schedule starts travel dates instead of repeating passport questions", () => {
+  const trip = newTrip();
+  trip.people[0].scopeConfirmed = true;
+  const person = trip.people[0];
+  assert.equal(nextStep(trip).focus, "passport-history");
+  assert.equal(
+    nextStepForSection(trip, "Travelers", person.id).focus,
+    "passport-history",
+  );
+  const schedule = nextStepForSection(trip, "Schedule");
+  assert.equal(schedule.section, "Schedule");
+  assert.equal(schedule.editor, "manual");
+  assert.equal(schedule.focus, factId("arrival"));
+  assert.match(schedule.message, /undated row/);
+
+  trip.facts.arrival = "2028-02-28";
+  assert.equal(
+    nextStepForSection(trip, "Schedule").focus,
+    factId("returnDate"),
+  );
+  trip.facts.returnDate = "2028-03-02";
+  assert.equal(nextStepForSection(trip, "Schedule").focus, "schedule-rebuild");
+  assert.equal(
+    trip.days.length,
+    0,
+    "guidance does not create or confirm any dates",
+  );
+});
+
+test("Schedule guidance keeps the first incomplete row and reviewed export actionable", () => {
+  const trip = twoStays();
+  trip.days[1].activity = "";
+  const incomplete = nextStepForSection(trip, "Schedule");
+  assert.equal(incomplete.focus, "schedule-activity-1");
+  assert.equal(incomplete.section, "Schedule");
+  trip.days[1].activity = "Visit the gardens";
+  assert.equal(nextStepForSection(trip, "Schedule").focus, "schedule-review");
+  trip.reviewed = true;
+  trip.lastPrint = structuredClone(trip.days);
+  assert.equal(nextStepForSection(trip, "Schedule").focus, "schedule-pdf");
+  assert.equal(
+    nextStep(trip).section,
+    "Travelers",
+    "global return routing remains unchanged",
+  );
+  trip.days[1].accommodation = "A different hotel";
+  assert.equal(
+    nextStepForSection(trip, "Schedule").focus,
+    "schedule-accommodation-1",
+  );
 });
 
 test("a single missing booking contact sends the traveler to that stay, then to the next blank activity", () => {
@@ -256,6 +309,11 @@ test("finishing one request still directs the traveler to another open reply", (
   assert.equal(next.section, "Filing");
   assert.equal(next.filingId, first.id);
   assert.match(next.message, /Dev/);
+  assert.deepEqual(
+    nextStepForSection(trip, "Schedule"),
+    next,
+    "an open request remains visible across tasks",
+  );
   trip.otherReplies[0].done = true;
   assert.equal(nextStep(trip).section, "Checks");
 });

@@ -48,6 +48,11 @@ test("a mismatched hotel blocks reviewed PDF until a traveler fixes or confirms 
   expect(filename).toMatch(
     /^Gateleaf-Schedule-2027-04-12-2027-04-16-[a-z0-9]+\.pdf$/,
   );
+  const pdfStatus = page.getByRole("status", { name: "Last PDF status" });
+  await expect(pdfStatus).toContainText("12 Apr 2027 – 16 Apr 2027 · 5 days");
+  await expect(pdfStatus).not.toContainText(
+    filename.split("-").at(-1)!.replace(".pdf", ""),
+  );
   await field("Accommodation 1").fill("Apricot Hotel Osaka");
   await button("Jump to export").click();
   await expect(review).toHaveCount(0);

@@ -38,7 +38,7 @@ test("phone itinerary with an overnight flight, a missing night, two hotel chang
   await button("Check details").click();
   await expect(page.getByText("Every night has a stay")).toBeVisible();
   await button("Open schedule").click();
-  await button("Go to missing field").click();
+  await button("First incomplete day").click();
   await expect(field("Activity 1")).toBeFocused();
   for (let i = 0; i < 9; i++) {
     const j = Math.floor(i / 3);

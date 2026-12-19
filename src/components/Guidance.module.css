@@ -32,4 +32,17 @@
     gap: 9px;
     margin-bottom: 14px;
   }
+  .taskNext {
+    padding: 10px 12px;
+    gap: 7px;
+    margin-bottom: 12px;
+  }
+  .taskNext p {
+    font-size: 14px;
+    margin-top: 2px;
+    line-height: 1.4;
+  }
+  .taskNext button {
+    min-height: 36px;
+  }
 }

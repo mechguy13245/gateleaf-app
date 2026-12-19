@@ -45,8 +45,21 @@ export function Modal({
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current!;
+    const opener =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     d.showModal();
-    return () => d.close();
+    return () => {
+      d.close();
+      const remaining = document.querySelector("dialog[open]");
+      if (
+        opener?.isConnected &&
+        opener.getClientRects().length > 0 &&
+        (!remaining || remaining.contains(opener))
+      )
+        opener.focus({ preventScroll: true });
+    };
   }, []);
   return (
     <dialog
@@ -55,6 +68,33 @@ export function Modal({
       onCancel={(e) => {
         e.preventDefault();
         close();
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "Tab") return;
+        const controls = Array.from(
+          event.currentTarget.querySelectorAll<HTMLElement>(
+            "a[href],button,input,textarea,select,summary,[tabindex]",
+          ),
+        ).filter(
+          (element) =>
+            element.tabIndex >= 0 &&
+            !element.matches(":disabled") &&
+            !element.closest("[inert]") &&
+            element.getClientRects().length > 0,
+        );
+        const first = controls[0];
+        const last = controls.at(-1);
+        if (event.shiftKey && document.activeElement === first && last) {
+          event.preventDefault();
+          last.focus();
+        } else if (
+          !event.shiftKey &&
+          document.activeElement === last &&
+          first
+        ) {
+          event.preventDefault();
+          first.focus();
+        }
       }}
       aria-label={title}
       onClick={(event) => {
@@ -73,7 +113,7 @@ export function Modal({
             <X />
           </button>
         </div>
-        {children}
+        <div className="modalcontent">{children}</div>
       </div>
     </dialog>
   );

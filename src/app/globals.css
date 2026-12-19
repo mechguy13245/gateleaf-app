@@ -712,6 +712,7 @@ dialog {
   border-radius: 19px;
   background: #fff;
   box-shadow: 0 16px 60px #0a352635;
+  overflow: hidden;
 }
 dialog.wide {
   width: min(690px, 94vw);
@@ -721,10 +722,38 @@ dialog::backdrop {
   backdrop-filter: blur(4px);
 }
 .modalbody {
-  padding: 28px;
   display: flex;
   flex-direction: column;
   gap: 19px;
+  max-height: 90svh;
+}
+.modalcontent {
+  display: flex;
+  flex-direction: column;
+  gap: 19px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 28px 28px;
+  scroll-padding-block: 16px 80px;
+}
+.modalhead {
+  flex: 0 0 auto;
+  padding: 28px 28px 0;
+}
+.modal-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding: 12px 0;
+  background: #fff;
+  box-shadow:
+    0 -1px 0 var(--border),
+    0 -8px 12px #ffffffeb;
+  flex-shrink: 0;
+}
+.modal-actions > .primary {
+  width: 100%;
 }
 .modalbody form {
   gap: 17px;
@@ -1084,9 +1113,14 @@ details p {
   h2 {
     font-size: 25px;
   }
-  .pad,
-  .modalbody {
+  .pad {
     padding: 19px;
+  }
+  .modalhead {
+    padding: 19px 19px 0;
+  }
+  .modalcontent {
+    padding: 0 19px 19px;
   }
   .card {
     border-radius: 15px;
@@ -1242,6 +1276,26 @@ details p {
   min-height: 36px;
   padding: 8px 13px;
 }
+.schedule-jumps {
+  flex-basis: 100%;
+  gap: 8px 14px;
+}
+.schedule-jumps select {
+  width: auto;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 6px 9px;
+  font-size: 14px;
+}
+.schedule-help {
+  font-size: 14px;
+}
+.schedule-help p {
+  margin-top: 8px;
+}
+.dayrow :is(input, textarea) {
+  scroll-margin-top: 150px;
+}
 .plans-preview {
   max-height: 220px;
   overflow: auto;
@@ -1260,8 +1314,27 @@ details p {
   }
   .schedule-progress .link {
     font-size: 13px;
-    order: 3;
-    width: 100%;
+  }
+  .schedule-jumps select {
+    flex: 1 1 150px;
+    width: 150px;
+  }
+  .schedule-tools > .row {
+    display: contents;
+  }
+  .schedule-trip-head {
+    padding: 2px 0 10px;
+    gap: 8px;
+  }
+  .schedule-trip-head .tripName {
+    margin: 5px 0 2px;
+  }
+  .schedule-trip-head .tripName h1 {
+    font-size: 27px;
+  }
+  .schedule-trip-head .retention {
+    gap: 2px 8px;
+    line-height: 1.3;
   }
   .schedule-progress .border-btn {
     font-size: 13px;

@@ -6,7 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { ArrowRight, Undo2 } from "lucide-react";
-import { nextStep, type Step } from "@/lib/guidance";
+import { nextStep, nextStepForSection, type Step } from "@/lib/guidance";
 import { reopenTasks } from "@/lib/trip";
 import { fieldKeys, type Trip } from "@/lib/types";
 import type { App, Section } from "./shared";
@@ -84,12 +84,15 @@ export default function Guidance({
   const [undo, remember] = useState<{ before: Trip; key: string } | null>(null);
   const [local, preview] = useState<Trip | null>(null);
   const step = started
-    ? nextStep(
+    ? nextStepForSection(
         section === "Schedule" && local ? local : trip,
+        section,
         section === "Travelers" ? app.travelerId : undefined,
       )
     : null;
-  const tripWide = section === "Travelers" && step?.personId !== app.travelerId;
+  const tripWide =
+    (step?.filingId !== undefined && section !== "Filing") ||
+    (section === "Travelers" && step?.personId !== app.travelerId);
   const newlyJoined =
     section === "Documents" &&
     !trip.days.length &&
@@ -177,7 +180,12 @@ export default function Guidance({
       }}
     >
       {step && (
-        <section aria-label="Next step" className={styles.next}>
+        <section
+          aria-label="Next step"
+          className={
+            styles.next + (section === "Schedule" ? " " + styles.taskNext : "")
+          }
+        >
           <div className="grow">
             <strong className="eyebrow">
               {tripWide ? "Trip-wide reminder" : "Next step"}

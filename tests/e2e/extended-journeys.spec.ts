@@ -209,7 +209,7 @@ for (const [period, first, move, last] of calendars)
         page.getByText("Every night has a stay", { exact: true }),
       ).toBeVisible();
       await button("Open schedule").click();
-      await button("Go to missing field").click();
+      await button("First incomplete day").click();
       await expect(field("Activity 1")).toBeFocused();
       for (let n = 0; offset(first, n) <= last; n++) {
         const date = offset(first, n);

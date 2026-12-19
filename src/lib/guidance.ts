@@ -17,6 +17,7 @@ import {
   findings,
   missing,
   pageDiff,
+  readyForReview,
   type Finding,
 } from "./rules";
 import {
@@ -286,6 +287,66 @@ function checklistStep(trip: Trip, person: Person): Step | undefined {
 }
 
 export { pendingReply as pendingFiling };
+
+// A selected task keeps its own next action. The global selector below still
+// drives returning-trip entry and deliberate correction auto-advance.
+export function nextStepForSection(
+  trip: Trip,
+  section: Section,
+  travelerId?: string,
+): Step {
+  // A live request remains visible across tasks, explicitly labeled by the UI.
+  if (pendingReply(trip) !== undefined) return nextStep(trip, travelerId);
+  if (section !== "Schedule") return nextStep(trip, travelerId);
+
+  if (!trip.days.length) {
+    const haveDates =
+      datesBetween(trip.facts.arrival, trip.facts.returnDate).length > 0;
+    if (haveDates)
+      return schedule(
+        "Your travel dates are ready. Create the daily rows to start your schedule.",
+        "Create daily rows",
+        "schedule-rebuild",
+      );
+    return {
+      ...schedule(
+        "Start with your travel dates, or add an undated row while you decide.",
+        "Enter travel dates",
+        factId(validDate(trip.facts.arrival) ? "returnDate" : "arrival"),
+      ),
+      editor: "manual",
+    };
+  }
+
+  const concerns = findings(trip).filter(
+    (finding) => finding.level !== "match",
+  );
+  const issue =
+    concerns.find(
+      (finding) => finding.id.startsWith("row-") && blocksReview(finding),
+    ) ??
+    concerns.find((finding) => finding.id === "row-gaps") ??
+    concerns.find(blocksReview);
+  if (issue) return stepForFinding(trip, issue);
+
+  if (!readyForReview(trip, concerns))
+    return schedule(
+      "Review the remaining schedule details. You can download a clearly marked draft meanwhile.",
+      "Review export options",
+      "schedule-pdf",
+    );
+  return trip.reviewed
+    ? schedule(
+        "Your reviewed schedule is ready to download.",
+        "Get reviewed copy",
+        "schedule-pdf",
+      )
+    : schedule(
+        "Check each day before marking this schedule reviewed.",
+        "Review schedule",
+        "schedule-review",
+      );
+}
 
 export function nextStep(trip: Trip, travelerId?: string): Step {
   const { facts, days, filings, people } = trip;
