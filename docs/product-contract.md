@@ -42,11 +42,24 @@ During a real request, distinguish understanding the brief from generating or re
 
 **Historical implementation, superseded by GL-026 for the new first-use flow:** the 13-issue design had a dedicated Plan section, a useful provisional outline before optional follow-up, and a separate Documents path. When duration was unknown, the provider was instructed to suggest a seven-day first visit and disclose the assumption; outlines were limited to 21 consecutive numbered days. Dates remained unknown until supplied. Its tests established that a prompt could produce, refine, download and recover an outline; they did not establish that the outline was sufficiently personalized before generation or that the wait was understandable. Retain that evidence as evidence of its recorded revision, not proof that the latest complaint is resolved.
 
-Adding ideas to Schedule requires an explicit action and a proposed arrival date. It creates unreviewed activity rows with blank accommodation/contact cells and manually attributed draft dates. It does not create flight/stay evidence or change confirmed travel dates. An existing schedule cannot be overwritten by this conversion. A suggested plan is never a reviewed filing document.
+Adding ideas to Schedule requires an explicit action and a proposed arrival date. It creates unreviewed activity rows, one concise definite line per day from that day's own words, and manually attributed draft dates. Accommodation/contact cells stay blank unless a confirmed stay already covers that night (GL-048 amends GL-018). It does not create flight/stay evidence or change confirmed travel dates. An existing schedule cannot be overwritten by this conversion. A suggested plan is never a reviewed filing document.
 
 The privacy detector checks planning input, the seven context fields, follow-up/context and pending notes. Carry eligible answers and the brief's association with its prompt through the existing draft recovery and account-save boundaries; do not silently reuse a previous prompt's brief after the original request changes. When the detector flags sensitive identifiers or financial material, the app blocks recovery caching, workspace saving and the applicable AI request; the unfinished text remains in the current page for correction. Detection is partial and does not make unredacted material safe. The browser recovery copy uses tab storage, not server encryption; signed-in saved records use the existing encrypted store. Recovery and queued autosave results must remain bound to the owning account and trip. Local acceptance includes these context extensions and their regression coverage; the existing 24-hour recovery limit and raw-file exclusions remain unchanged. A new real Google sign-in roundtrip was not part of this acceptance.
 
 The document-first default is superseded as the required product entry experience. The evidence reader's no-invention and review rules remain active; implementing planning must not weaken them. See GL-001 through GL-004.
+
+## Accepted requirement: an embassy-ready Japan visa itinerary
+
+**Status: implemented on the visa-itinerary work stream with a local live-provider walkthrough (GL-048–GL-050); acceptance on the merged served revision and hosted acceptance remain outstanding.**
+
+The Schedule is the **Japan visa itinerary (Schedule of Stay)**. Its export keeps the four official columns (Date, Activity Plan, Contact, Accommodation), fits 10–14 definite days on one or two pages, prints a repeated hotel as “Same as above” and stays marked DRAFT until reviewed. **Make it embassy-ready** must:
+
+- Show every proposed change for the traveler to accept or reject, apply nothing without that action, and leave the schedule unreviewed afterwards.
+- Send only activity text to the configured provider, after the privacy detector, origin and admission checks. Offer a rewritten line only when it is definite and names no place, number or time absent from that day's text, and does not reverse a journey.
+- Fill accommodation and contact only from the single confirmed stay covering that night, never from AI, and never replace the traveler's own entry.
+- Keep unfilled nights, overlapping stays and refused lines visible. Say plainly when the rewrite is unavailable.
+
+The private checklist PDF uses the same type and header, real check boxes, print/carry/confirm groups and each item's official source, and is named from the traveler's alias.
 
 ## Existing promises to preserve
 
@@ -58,7 +71,7 @@ The document-first default is superseded as the required product entry experienc
 - **Provisional, outline-only sharing:** a plan PDF, share-sheet message or link carries only the provisional outline with its "no bookings are confirmed" note. It never includes the request, brief answers, documents, people or account data. A link needs a signed-in owner of a saved trip, shows its end date, can be stopped and ends with its trip (GL-051–GL-053).
 - **Honest availability:** pricing plans, unimplemented capabilities and release status must be labeled accurately. A queued or quota-blocked deployment is not live.
 
-Implementation details and limits are recorded in GL-003 through GL-013, their GL-017–GL-030 amendments, and the linked operations guide. Save feedback must distinguish the fictional example, guest tab and saved private trip. Schedule guidance must support the selected task while labeling live filing requests as trip-wide reminders. Export feedback shows readable dates/day counts; identifying revisions may remain in filenames.
+Implementation details and limits are recorded in GL-003 through GL-013, their GL-017–GL-030 amendments, and the linked operations guide. Save feedback must distinguish the fictional example, guest tab and saved private trip. Schedule guidance must support the selected task while labeling live filing requests as trip-wide reminders. Export feedback shows readable dates/day counts; identifying revisions may remain in filenames, which otherwise read as dates (GL-049).
 
 ## UX acceptance gate
 

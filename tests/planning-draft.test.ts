@@ -130,18 +130,16 @@ test("using suggestions creates unreviewed days without booking facts, stays or 
     () => applyPlanningDays(trip, plan, "2027-02-30"),
     /arrival date/,
   );
-  assert.throws(
-    () =>
-      applyPlanningDays(
-        trip,
-        {
-          ...plan,
-          days: [{ day: 1, place: "Tokyo", activity: "a".repeat(500) }],
-        },
-        "2027-01-11",
-      ),
-    /Shorten Day 1/,
+  const long = applyPlanningDays(
+    trip,
+    {
+      ...plan,
+      days: [{ day: 1, place: "Tokyo", activity: "a".repeat(500) }],
+    },
+    "2027-01-11",
   );
+  assert.ok(long.days[0].activity.length <= 120);
+  assert.match(long.days[0].activity, /^Tokyo — a+$/i);
   const sourced = {
     ...trip,
     facts: { draftArrival: "2027-02-01" },
@@ -152,6 +150,108 @@ test("using suggestions creates unreviewed days without booking facts, stays or 
     "manual",
   );
 });
+test("using suggestions writes one concise, definite line per day from the plan's own words", () => {
+  const outline = {
+    ...plan,
+    days: [
+      {
+        day: 1,
+        place: "Tokyo",
+        activity:
+          "Arrive in Tokyo (morning or afternoon). Settle into central accommodation (Shibuya, Shinjuku or Asakusa area). Rest and light exploration. Early dinner at a casual ramen shop or izakaya near your hotel.",
+        base: "Tokyo",
+      },
+      {
+        day: 2,
+        place: "Tokyo",
+        activity:
+          "Morning: Tsukiji Outer Market or Toyosu Market for street food (tamagoyaki, fresh sushi, seafood snacks). Afternoon: explore Asakusa's quiet backstreets and Senso-ji Temple. Evening: dinner at a local izakaya on Hoppy Street or Asakusa side streets.",
+        base: "Tokyo",
+      },
+      {
+        day: 3,
+        place: "Tokyo to Kanazawa",
+        activity:
+          "Take Shinkansen (bullet train) to Kanazawa (~2.5 hours). Check into ryokan or mid-range hotel. Afternoon/evening: explore Higashi Chaya geisha district—narrow lanes, wooden tea houses, local cafes.",
+        base: "Kanazawa",
+      },
+      {
+        day: 4,
+        place: "Kanazawa to Kyoto",
+        activity: "Limited Express Thunderbird to Kyoto. Check in.",
+        base: "Kyoto",
+      },
+      {
+        day: 5,
+        place: "Nara",
+        activity: "Todai-ji, Nara Park and Kasuga Taisha.",
+        base: "Kyoto",
+      },
+    ],
+  };
+  const days = applyPlanningDays(newTrip(), outline, "2027-04-03").days;
+  assert.deepEqual(
+    days.map((d) => d.activity),
+    [
+      "Arrive in Tokyo. Settle into central accommodation. Rest and light exploration. Early dinner at a casual ramen shop.",
+      "Tokyo — Tsukiji Outer Market, Asakusa, Senso-ji Temple, Hoppy Street",
+      "Tokyo to Kanazawa by Shinkansen — Higashi Chaya",
+      "Kanazawa to Kyoto — Limited Express Thunderbird to Kyoto. Check in.",
+      "Nara — Todai-ji, Nara Park and Kasuga Taisha. Return to Kyoto.",
+    ],
+  );
+  for (const day of days) {
+    assert.ok(day.activity.length <= 120, day.activity);
+    assert.doesNotMatch(day.activity, /\bor\b|\(|~/);
+  }
+});
+
+test("using suggestions copies only confirmed stays into accommodation and contact", () => {
+  const trip = {
+    ...newTrip(),
+    facts: {
+      arrival: "2027-04-03",
+      returnDate: "2027-04-06",
+      checkIn: "2027-04-03",
+      checkOut: "2027-04-05",
+      hotel: "Hotel Gracery Shinjuku, Tokyo",
+      contact: "+81 3-5555-0142",
+    },
+    origins: {
+      checkIn: "manual",
+      checkOut: "manual",
+      hotel: "manual",
+      contact: "manual",
+    },
+  };
+  const outline = {
+    ...plan,
+    days: Array.from({ length: 4 }, (_, i) => ({
+      day: i + 1,
+      place: "Tokyo",
+      activity: "Explore Asakusa.",
+      base: "Hotel Okura",
+    })),
+  };
+  const next = applyPlanningDays(trip, outline, "2027-04-03");
+  assert.deepEqual(
+    next.days.map((d) => [d.date, d.accommodation, d.contact]),
+    [
+      ["2027-04-03", "Hotel Gracery Shinjuku, Tokyo", "+81 3-5555-0142"],
+      ["2027-04-04", "Hotel Gracery Shinjuku, Tokyo", "+81 3-5555-0142"],
+      // No confirmed stay covers this night: it stays blank, never the
+      // plan's suggested base.
+      ["2027-04-05", "", ""],
+      // The departure day.
+      ["2027-04-06", "", ""],
+    ],
+  );
+  assert.equal(next.reviewed, false);
+  assert.deepEqual(next.sources, []);
+  assert.equal(next.facts.hotel, trip.facts.hotel);
+  assert.ok(next.days.every((d) => !d.accommodation.includes("Okura")));
+});
+
 test("refinement and downloaded plan retain uncertainty", () => {
   assert.match(refinePrompt("Japan", "Not sure yet"), /Not sure yet/);
   assert.match(planText(plan), /no bookings are confirmed/);

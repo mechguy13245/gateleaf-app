@@ -268,7 +268,7 @@ test("refinement uses the visible outline; downloads and schedules remain provis
     "2027-01-11",
   );
   await expect(page.getByLabel("Activity 1", { exact: true })).toHaveValue(
-    "Tokyo: Explore Asakusa and the riverside.",
+    "Tokyo — Explore Asakusa and the riverside.",
   );
   await expect(page.getByLabel("Accommodation 1", { exact: true })).toHaveValue(
     "",

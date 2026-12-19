@@ -124,7 +124,7 @@ for (const [profile, passport, tax, qualifier, item] of profiles)
         await button("Download Traveler 1’s checklist (PDF)").click();
         const file = await download;
         expect(file.suggestedFilename()).toBe(
-          "Gateleaf-traveler-01-checklist.pdf",
+          "Gateleaf-checklist-Traveler-1.pdf",
         );
         expect(await file.failure()).toBeNull();
       }

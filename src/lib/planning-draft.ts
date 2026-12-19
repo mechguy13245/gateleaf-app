@@ -1,6 +1,7 @@
 import type { PlanningContext, PlanningPlan } from "./planning";
 import type { Trip } from "./types";
-import { validDate } from "./stays";
+import { staysAt, staysFor, validDate } from "./stays";
+import { conciseActivity } from "./itinerary-text";
 
 // The request box shows the traveler's own words: the original request, then
 // each change on its own paragraph. The previous outline is sent separately,
@@ -25,6 +26,9 @@ export function planText(plan: PlanningPlan) {
 
 // Explicit user action only. Arrival is the traveler's proposed date; do not
 // create flight/hotel facts, source evidence, or a reviewed export.
+// Each row gets one concise, definite line built from that day's own words
+// (GL-048); the full ideas stay in the plan. Accommodation and contact stay
+// blank unless a confirmed stay already covers that night.
 export function applyPlanningDays(
   trip: Trip,
   plan: PlanningPlan,
@@ -35,20 +39,29 @@ export function applyPlanningDays(
     throw Error(
       "This trip already has a schedule. Keep it and edit its activities, or start a separate trip.",
     );
+  const places = staysFor(trip);
+  const leave = trip.facts.returnDate;
   const days = plan.days.map((day, index) => {
     const date = new Date(Date.parse(arrival) + index * 86400000)
       .toISOString()
       .slice(0, 10);
-    const activity = `${day.place}: ${day.activity}`;
     if (!validDate(date))
       throw Error(
         "Choose an arrival date that leaves room for every day in the plan.",
       );
-    if (activity.length > 500)
-      throw Error(
-        `Shorten Day ${day.day}'s ideas before adding them to the schedule (500 characters including the place). Your full plan is still here.`,
-      );
-    return { date, activity, contact: "", accommodation: "" };
+    const activity = conciseActivity(day.place, day.activity, {
+      base: day.base,
+      previousBase: plan.days[index - 1]?.base,
+    });
+    const booked =
+      validDate(leave) && date >= leave ? [] : staysAt(places, date);
+    const stay = booked.length === 1 ? booked[0] : undefined;
+    return {
+      date,
+      activity,
+      contact: stay?.contact.trim() ?? "",
+      accommodation: stay?.hotel.trim() ?? "",
+    };
   });
   return {
     ...trip,

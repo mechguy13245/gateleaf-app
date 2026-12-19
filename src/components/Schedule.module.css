@@ -1,0 +1,198 @@
+/* "Japan visa itinerary (Schedule of Stay)" */
+.title span {
+  font-size: 0.62em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* "Make it embassy-ready" callout in Review & export. */
+.ready {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 20px;
+  align-items: center;
+  padding: 16px 18px;
+  border: 1px solid #d3e3d6;
+  border-radius: 12px;
+  background: #f2f7f1;
+}
+.ready h3 {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.25;
+}
+.ready p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+.ready .action {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  white-space: nowrap;
+}
+.hint {
+  color: var(--ink);
+  font-weight: 560;
+}
+
+/* Preview */
+.rules {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 14px;
+  color: var(--muted);
+  display: grid;
+  gap: 4px;
+}
+.rules b {
+  color: var(--ink);
+}
+.status {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--soft);
+  font-size: 14px;
+}
+.status > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--green);
+  width: 17px;
+  height: 17px;
+}
+.status > .link {
+  margin-left: auto;
+}
+.bulk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+  font-size: 14px;
+  font-weight: 560;
+}
+.days {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.day h3 {
+  margin: 0 0 2px;
+  font: 650 15px/1.3 var(--sans);
+}
+.change {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 11px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+  cursor: pointer;
+}
+.change input {
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--green);
+  cursor: pointer;
+}
+.text {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  font-size: 14px;
+}
+.field small {
+  font-size: 12px;
+}
+.before,
+.after {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  gap: 8px;
+  line-height: 1.45;
+}
+.before {
+  color: var(--muted);
+  font-size: 13px;
+}
+.after {
+  color: var(--ink);
+  font-size: 14.5px;
+  font-weight: 540;
+}
+.tag {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding-top: 2px;
+}
+.change:has(input:not(:checked)) .after {
+  color: var(--muted);
+  text-decoration: line-through;
+  font-weight: 430;
+}
+/* Cover the dialog's bottom padding so rows don't show beneath the bar. */
+.actions.actions {
+  bottom: -28px;
+  padding-bottom: 22px;
+}
+.progress span {
+  white-space: nowrap;
+}
+.progress i {
+  font-style: normal;
+}
+.open {
+  padding: 13px 16px;
+  border-radius: 11px;
+  background: #fff2dd;
+  color: #7a421d;
+  font-size: 14px;
+}
+.open ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+
+@media (max-width: 580px) {
+  /* Two clean lines instead of a stray "hotel" on a phone. */
+  .progress span {
+    display: block;
+  }
+  .progress i {
+    display: none;
+  }
+  .ready {
+    grid-template-columns: 1fr;
+    padding: 14px;
+  }
+  .ready .action {
+    grid-column: auto;
+    grid-row: auto;
+    width: 100%;
+    margin-top: 8px;
+  }
+  .before,
+  .after {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
