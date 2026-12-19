@@ -90,6 +90,25 @@ test("Unicode Word text survives round-trip without markup injection", async () 
   assert.match(xml, /<w:tbl>/);
   assert.equal(xml.match(/<w:tr>/g)?.length, 3);
   assert.match(xml, /w:w="11906" w:h="16838"/);
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  days[1].activity = "浅草寺 and 京都駅";
+  const task = getDocument({
+    data: await schedulePDF(days),
+    useSystemFonts: false,
+    verbosity: 0,
+  });
+  try {
+    const pdf = await task.promise;
+    const page = await pdf.getPage(1);
+    const content = await page.getTextContent();
+    const text = content.items.map((x) => ("str" in x ? x.str : "")).join("");
+    assert.match(text, /上野公園/);
+    assert.match(text, /浅草寺/);
+    assert.match(text, /京都駅/);
+  } finally {
+    await task.destroy();
+  }
+  days[1].activity = "🛩";
   await assert.rejects(schedulePDF(days), /editable Word/);
 });
 

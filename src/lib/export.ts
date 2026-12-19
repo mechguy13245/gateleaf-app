@@ -43,7 +43,7 @@ function requireRows(days: Day[]) {
 
 // Only include the four visible schedule columns. Never serialize the parent
 // trip, source files, private notes, companion records or auth metadata.
-async function paper(documentTitle: string) {
+async function paper(documentTitle: string, userText: string) {
   const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib");
   const doc = await PDFDocument.create();
   doc.setTitle(documentTitle);
@@ -56,6 +56,18 @@ async function paper(documentTitle: string) {
   const ruled = rgb(0.37, 0.42, 0.41);
   const tint = rgb(0.94, 0.96, 0.95);
   const supported = new Set(normal.getCharacterSet());
+  let fallback: PDFFont | undefined;
+  if (Array.from(userText).some((ch) => !supported.has(ch.codePointAt(0)!))) {
+    try {
+      const { japaneseFont } = await import("./packet/japanese");
+      fallback = await japaneseFont(doc);
+    } catch {
+      throw Error(
+        "Couldn’t load the Japanese PDF font. Retry the download or use the editable Word schedule.",
+      );
+    }
+  }
+  const extra = new Set(fallback?.getCharacterSet());
   const createPage = () => doc.addPage([width, height]);
 
   function line(
@@ -69,19 +81,40 @@ async function paper(documentTitle: string) {
     align: "left" | "right" | "center" = "left",
   ) {
     if (!text) return;
+    const runs: { font: PDFFont; text: string }[] = [];
     for (const ch of text) {
-      if (!supported.has(ch.codePointAt(0)!)) {
+      const point = ch.codePointAt(0)!;
+      const face = supported.has(point)
+        ? font
+        : extra.has(point)
+          ? fallback
+          : undefined;
+      if (!face)
         throw new Error(
           documentTitle === title
             ? unsupported
             : "This report contains characters outside the PDF font. Review the checklist and corrections on screen instead.",
         );
-      }
+      const last = runs.at(-1);
+      if (last?.font === face) last.text += ch;
+      else runs.push({ font: face, text: ch });
     }
-    const length = font.widthOfTextAtSize(text, size);
-    const left =
+    const length = runs.reduce(
+      (n, run) => n + run.font.widthOfTextAtSize(run.text, size),
+      0,
+    );
+    let left =
       x - (align === "right" ? length : align === "center" ? length / 2 : 0);
-    page.drawText(text, { x: left, y: height - y, size, color, font });
+    for (const run of runs) {
+      page.drawText(run.text, {
+        x: left,
+        y: height - y,
+        size,
+        color,
+        font: run.font,
+      });
+      left += run.font.widthOfTextAtSize(run.text, size);
+    }
   }
 
   function footer(page: PDFPage, number: number, count: number, note = "") {
@@ -107,7 +140,7 @@ export async function schedulePDF(
   requireRows(days);
   const markDraft = draft || !daysComplete(days);
   const { doc, normal, bold, ink, dim, ruled, tint, createPage, line, footer } =
-    await paper(title);
+    await paper(title, days.flatMap(dayCells).join(""));
   const layout = paginate(days);
   layout.forEach((rows, index) => {
     const page = createPage();
@@ -296,7 +329,10 @@ export async function reportPDF(
   const applicant = trip.people.find((p) => p.id === person.id);
   if (!applicant) throw new Error("Choose an applicant from this trip.");
   const { doc, normal, bold, ink, dim, ruled, createPage, line, footer } =
-    await paper("Paperwork review");
+    await paper(
+      "Paperwork review",
+      applicant.name + JSON.stringify(findings(trip)),
+    );
   let page: PDFPage;
   let y = 0;
   const bottom = height - 62;
@@ -331,11 +367,10 @@ export async function reportPDF(
     y += 8;
   }
   startPage();
+  const label = "Traveler " + (trip.people.indexOf(applicant) + 1);
+  const name = clean(applicant.name);
   item(
-    "Traveler " +
-      (trip.people.indexOf(applicant) + 1) +
-      "  /  " +
-      clean(applicant.name),
+    name && name !== label ? label + "  /  " + name : label,
     "Personal review notes only. A checked box records your own confirmation. Review the originals and current instructions before filing.",
   );
   if (confirmedFor(trip, applicant)) {
