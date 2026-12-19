@@ -208,12 +208,8 @@ export default function PlanShare({
       requestAnimationFrame(() => input.current?.focus());
       setStatus(
         result.created
-          ? "Link created. Anyone with it can view this plan until " +
-              shareDate(result.expires) +
-              "."
-          : "Shared plan updated. The same link now shows this version until " +
-              shareDate(result.expires) +
-              ".",
+          ? "Link created."
+          : "Shared plan updated. The same link now shows this version.",
       );
     } catch (error) {
       setProblem(
