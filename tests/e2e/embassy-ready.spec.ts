@@ -132,7 +132,7 @@ test("when the rewrite is unavailable, a basic clean-up is offered and hotels st
       },
     });
   });
-  const { button, field } = await start(page);
+  const { field } = await start(page);
   await page.locator("#schedule-embassy").click();
   const dialog = page.getByRole("dialog", { name: "Make it embassy-ready" });
   await expect(dialog).toContainText("The itinerary rewrite is busy");
@@ -169,7 +169,7 @@ test("sensitive activity text is never sent", async ({ page }) => {
       json: { provider: "bedrock", configured: true, issue: null },
     });
   });
-  const { button, field } = await start(page);
+  const { field } = await start(page);
   await field("Activity 3").fill("Train to Kyoto. Booking reference: QX7Y2Z9");
   await page.locator("#schedule-embassy").click();
   const dialog = page.getByRole("dialog", { name: "Make it embassy-ready" });
