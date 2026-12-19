@@ -14,6 +14,7 @@ import {
   startGoogle,
   callbackGoogle,
   completeGoogle,
+  cancelGoogle,
 } from "../src/lib/server/google";
 
 const directory = mkdtempSync(join(tmpdir(), "gateleaf-google-flow-"));
@@ -29,6 +30,7 @@ const fetchOriginal = globalThis.fetch;
 let subject = randomUUID();
 let provider = "google";
 let failUser = false;
+let holdToken: (() => Promise<void>) | undefined;
 const requests: Array<{ path: string; body?: Record<string, unknown> }> = [];
 globalThis.fetch = async (input, init) => {
   const url = new URL(String(input));
@@ -48,7 +50,8 @@ globalThis.fetch = async (input, init) => {
     identities: [{ id: subject, user_id: subject, provider }],
     is_anonymous: false,
   };
-  if (url.pathname === "/auth/v1/token")
+  if (url.pathname === "/auth/v1/token") {
+    await holdToken?.();
     return Response.json({
       access_token: "synthetic-access",
       refresh_token: "synthetic-refresh",
@@ -56,6 +59,7 @@ globalThis.fetch = async (input, init) => {
       expires_in: 3600,
       user,
     });
+  }
   if (url.pathname === "/auth/v1/user")
     return failUser
       ? Response.json({ msg: "invalid" }, { status: 401 })
@@ -190,6 +194,15 @@ test("PKCE callback validates identity, uses local Supabase sign-out, then compl
   assert.equal(user?.provider, "google");
   assert.equal(completed.username, user?.username);
   assert.notEqual(user?.id, local.user.id);
+  const lateCancel = await cancelGoogle(
+    request("/auth/google/cancel", cookies(complete), true, undefined, {
+      flow: flow.flow,
+    }),
+  );
+  assert.equal(lateCancel.status, 409);
+  assert.equal((await lateCancel.json()).cancelled, false);
+  assert.equal(lateCancel.headers.getSetCookie().length, 0);
+  assert.deepEqual(currentUser(request("/", cookies(complete))), user);
   const again = await completeGoogle(
     request(
       "/auth/google/complete",
@@ -298,6 +311,7 @@ test("auth endpoints require same-origin initiation and honor the disabled flag"
   });
   assert.equal((await startGoogle(crossSite)).status, 403);
   assert.equal((await completeGoogle(crossSite)).status, 403);
+  assert.equal((await cancelGoogle(crossSite)).status, 403);
   assert.equal(
     (await startGoogle(request("/auth/google", "", false))).status,
     403,
@@ -305,4 +319,61 @@ test("auth endpoints require same-origin initiation and honor the disabled flag"
   process.env.GATELEAF_GOOGLE_ENABLED = "0";
   assert.equal((await startGoogle(request("/auth/google"))).status, 503);
   process.env.GATELEAF_GOOGLE_ENABLED = "1";
+});
+
+test("cancellation survives callbacks before, during and after the provider exchange", async () => {
+  const count = () =>
+    Number(database().prepare("SELECT COUNT(*) n FROM sessions").get()?.n);
+  const before = count();
+  const cancel = async (flow: string, cookie: string) => {
+    const r = await cancelGoogle(
+      request("/auth/google/cancel", cookie, true, undefined, { flow }),
+    );
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { cancelled: true });
+  };
+  const early = await start();
+  await cancel(early.flow, early.cookie);
+  assert.equal(
+    (await callback(early.cookie)).location.searchParams.get("auth"),
+    "google-expired",
+  );
+
+  const during = await start();
+  let release!: () => void;
+  let started!: () => void;
+  const startedPromise = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  holdToken = async () => {
+    started();
+    await blocked;
+  };
+  const callbackPromise = callback(during.cookie);
+  await startedPromise;
+  await cancel(during.flow, during.cookie);
+  release();
+  const interrupted = await callbackPromise;
+  holdToken = undefined;
+  assert.equal(interrupted.location.searchParams.get("auth"), "google-error");
+  assert.ok(
+    interrupted.response.headers
+      .getSetCookie()
+      .every((value) => value.includes("Max-Age=0")),
+  );
+
+  const ready = await start();
+  const pending = await callback(ready.cookie);
+  assert.equal(pending.location.searchParams.get("auth"), "google-ready");
+  await cancel(ready.flow, pending.cookie);
+  const lateCompletion = await completeGoogle(
+    request("/auth/google/complete", pending.cookie, true, undefined, {
+      flow: ready.flow,
+    }),
+  );
+  assert.equal(lateCompletion.status, 400);
+  assert.equal(count(), before);
 });

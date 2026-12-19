@@ -79,8 +79,36 @@ type Dialog =
   | "delete"
   | null;
 const clean: Workspace = { user: null, trips: [], members: {} };
+const googleChannel = "gateleaf-google-sign-in";
+const googleError = (result: string) =>
+  result === "google-expired"
+    ? "Google sign-in expired. Please try again."
+    : "Google sign-in wasn’t completed. Please try again.";
 const icons = [Files, FileCheck2, TableProperties, Users, History];
 const screens = { Checks, Schedule, Travelers: People, Filing };
+async function cancelGoogleFlow(flow: string) {
+  const response = await fetch("/auth/google/cancel", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ flow }),
+    signal: AbortSignal.timeout(20000),
+  }).catch(() => {
+    throw Error(
+      "Couldn’t confirm cancellation. Close the Google window and try cancelling again. Your work is still here.",
+    );
+  });
+  const result = await response.json();
+  if (!response.ok || result.cancelled !== true) {
+    const error = Error(
+      response.status === 409
+        ? "Google sign-in already finished. Sign out of Gateleaf if you no longer want to use that account. Your work is still in this tab."
+        : "Couldn’t confirm cancellation. Close the Google window and try cancelling again. Your work is still here.",
+    );
+    if (response.status === 409) error.name = "GoogleAlreadyCompleted";
+    throw error;
+  }
+}
 async function request(action?: Action, username?: string): Promise<Reply> {
   const res = await fetch(
     "/api/workspace",
@@ -156,6 +184,21 @@ export default function Gateleaf() {
   const writer = useRef<DraftWriter | null>(null);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
   const [saveAfterLogin, setSaveAfterLogin] = useState(false);
+  const [googlePending, setGooglePending] = useState(false);
+  const [googleCancelling, setGoogleCancelling] = useState(false);
+  const [googleNotice, setGoogleNotice] = useState("");
+  const [googleReturn, setGoogleReturn] = useState(false);
+  const [googleConfirmed, setGoogleConfirmed] = useState(false);
+  const googleFlow = useRef<string | null>(null);
+  const googleCancellation = useRef<string | null>(null);
+  const googlePopup = useRef<Window | null>(null);
+  const googleCompletion = useRef<Promise<{
+    auth: string;
+    username?: string;
+  }> | null>(null);
+  const finishGoogle = useRef<
+    (result: string, username?: string) => Promise<void>
+  >(async () => {});
   const active = workspace.user;
   const expiry = selected ? workspace.expires?.[selected.id] : undefined;
   // Refreshing the trip list can remove an expired row while its last copy
@@ -243,6 +286,28 @@ export default function Gateleaf() {
     setInfo("");
   }
   useEffect(() => {
+    if (!googlePending) return;
+    const timeout = setTimeout(() => {
+      const flow = googleFlow.current ?? googleCancellation.current;
+      googleFlow.current = null;
+      googleCancellation.current = null;
+      googlePopup.current?.close();
+      googlePopup.current = null;
+      setGooglePending(false);
+      setInfo("");
+      setProblem(
+        "Google sign-in timed out. Your work is still here. Please try again.",
+      );
+      if (flow)
+        void cancelGoogleFlow(flow).catch(() =>
+          setProblem(
+            "Google sign-in timed out. Close its window before trying again. Your work is still here.",
+          ),
+        );
+    }, 10 * 60_000);
+    return () => clearTimeout(timeout);
+  }, [googlePending]);
+  useEffect(() => {
     const flush = () => {
       if (writer.current?.pending) void writer.current.flush();
     };
@@ -265,8 +330,67 @@ export default function Gateleaf() {
     return () => document.removeEventListener("focusin", capture);
   }, [selected, section, demo]);
   useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel(googleChannel);
+    channel.onmessage = (event: MessageEvent<unknown>) => {
+      const data = event.data;
+      if (
+        data &&
+        typeof data === "object" &&
+        "flow" in data &&
+        "auth" in data &&
+        data.flow === googleFlow.current &&
+        typeof data.auth === "string" &&
+        ["google-success", "google-error", "google-expired"].includes(
+          data.auth,
+        ) &&
+        (data.auth !== "google-success" ||
+          ("username" in data && typeof data.username === "string"))
+      )
+        void finishGoogle.current(
+          data.auth,
+          "username" in data && typeof data.username === "string"
+            ? data.username
+            : undefined,
+        );
+    };
+    return () => channel.close();
+  }, []);
+  useEffect(() => {
     let current = true;
-    request()
+    const query = new URLSearchParams(location.search);
+    let auth = query.get("auth");
+    const flow = query.get("flow");
+    let completedUsername: string | undefined;
+    async function load() {
+      if (auth === "google-ready") {
+        googleCompletion.current ??= (async () => {
+          try {
+            const result = await fetch("/auth/google/complete", {
+              method: "POST",
+              credentials: "same-origin",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ flow }),
+              signal: AbortSignal.timeout(20000),
+            });
+            const data = await result.json();
+            return result.ok &&
+              data.ok === true &&
+              data.flow === flow &&
+              typeof data.username === "string"
+              ? { auth: "google-success", username: data.username }
+              : { auth: "google-error" };
+          } catch {
+            return { auth: "google-error" };
+          }
+        })();
+        const completed = await googleCompletion.current;
+        auth = completed.auth;
+        completedUsername = completed.username;
+      }
+      return request();
+    }
+    load()
       .then((w) => {
         if (!current) return;
         setWorkspace(w);
@@ -293,6 +417,42 @@ export default function Gateleaf() {
           setInvite(code);
           setDialog(w.user ? "invite" : "login");
           history.replaceState(null, "", location.pathname);
+        }
+        if (
+          auth &&
+          ["google-success", "google-error", "google-expired"].includes(auth)
+        ) {
+          query.delete("auth");
+          query.delete("flow");
+          history.replaceState(
+            null,
+            "",
+            location.pathname +
+              (query.size ? "?" + query.toString() : "") +
+              location.hash,
+          );
+          const result =
+            auth === "google-success" &&
+            (w.user?.provider !== "google" ||
+              w.user.username !== completedUsername)
+              ? "google-error"
+              : auth;
+          if (flow && typeof BroadcastChannel !== "undefined") {
+            const channel = new BroadcastChannel(googleChannel);
+            channel.postMessage({
+              auth: result,
+              flow,
+              ...(result === "google-success"
+                ? { username: completedUsername }
+                : {}),
+            });
+            channel.close();
+          }
+          if (result === "google-success") setGoogleReturn(true);
+          else {
+            setProblem(googleError(result));
+            setDialog("login");
+          }
         }
       })
       .catch(() => {
@@ -370,6 +530,7 @@ export default function Gateleaf() {
       if (!r.user) forgetPosition();
       setWorkspace({
         user: r.user,
+        googleSignIn: r.googleSignIn,
         trips: r.trips,
         members: r.members,
         expires: r.expires,
@@ -438,18 +599,21 @@ export default function Gateleaf() {
     );
     return true;
   }
-  async function authenticate(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const r = await send({
-      action: dialog === "register" ? "register" : "login",
-      ...(dialog === "register" && data.get("offerRecovery")
-        ? { offerRecovery: true }
-        : {}),
-      username: String(data.get("username")).trim(),
-      password: String(data.get("password")),
-    });
-    if (!r) return;
+  async function signedIn(r: Reply) {
+    // A different sign-in must never carry an existing account's private copy
+    // into the new account. Guest work stays in this tab throughout Google.
+    if (active && r.user?.username !== active.username) {
+      pendingInput.current = false;
+      setSaveAfterLogin(false);
+      choose(r.trips[0] ?? newTrip());
+      notice("Signed in as " + r.user?.username);
+      return;
+    }
+    if (active?.provider === "google" && r.user?.username === active.username) {
+      setGoogleConfirmed(true);
+      notice("Google sign-in confirmed.");
+      return;
+    }
     const requestedSave = saveAfterLogin;
     setSaveAfterLogin(false);
     open(null);
@@ -476,13 +640,159 @@ export default function Gateleaf() {
       setDialog("recovery");
     }
   }
+  async function authenticate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const r = await send({
+      action: dialog === "register" ? "register" : "login",
+      ...(dialog === "register" && data.get("offerRecovery")
+        ? { offerRecovery: true }
+        : {}),
+      username: String(data.get("username")).trim(),
+      password: String(data.get("password")),
+    });
+    if (r) await signedIn(r);
+  }
+  async function cancelGoogle(cancelServer = true) {
+    const flow = googleFlow.current ?? googleCancellation.current;
+    googleFlow.current = null;
+    googlePopup.current?.close();
+    googlePopup.current = null;
+    if (!cancelServer || !flow) {
+      googleCancellation.current = null;
+      setGooglePending(false);
+      return;
+    }
+    googleCancellation.current = flow;
+    setGoogleCancelling(true);
+    setGoogleNotice("Cancelling Google sign-in…");
+    try {
+      await cancelGoogleFlow(flow);
+      googleCancellation.current = null;
+      setGoogleNotice(
+        "Google sign-in cancelled. Close the Google window if your browser keeps it open.",
+      );
+    } catch (e) {
+      if (e instanceof Error && e.name === "GoogleAlreadyCompleted")
+        googleCancellation.current = null;
+      setGoogleNotice("");
+      error(e instanceof Error ? e.message : "Couldn’t confirm cancellation.");
+    } finally {
+      setGoogleCancelling(false);
+      setGooglePending(!!googleCancellation.current);
+    }
+  }
+  async function googleSignIn() {
+    if (googlePending || busy) return;
+    setProblem("");
+    setGoogleNotice("");
+    setGoogleConfirmed(false);
+    // Open during the click so popup blocking can be reported before leaving
+    // any private files or unsaved guest work behind.
+    const popup = window.open(
+      "about:blank",
+      "_blank",
+      "popup,width=520,height=700",
+    );
+    if (!popup) {
+      error(
+        "Allow popups for Gateleaf, then try Google sign-in again. Your work is still here.",
+      );
+      return;
+    }
+    popup.opener = null;
+    googlePopup.current = popup;
+    setGooglePending(true);
+    try {
+      const res = await fetch("/auth/google", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          ...(active
+            ? { "X-Gateleaf-User": encodeURIComponent(active.username) }
+            : {}),
+        },
+        body: "{}",
+        signal: AbortSignal.timeout(20000),
+      });
+      const result = await res.json();
+      if (
+        !res.ok ||
+        typeof result.url !== "string" ||
+        typeof result.flow !== "string"
+      )
+        throw Error("Google sign-in is unavailable. Please try again.");
+      const url = new URL(result.url);
+      if (url.protocol !== "https:")
+        throw Error("Google sign-in is unavailable. Please try again.");
+      // Closing the dialog while the start request runs cancels this attempt.
+      if (googlePopup.current !== popup) {
+        try {
+          await cancelGoogleFlow(result.flow);
+        } catch (e) {
+          error(
+            e instanceof Error ? e.message : "Couldn’t confirm cancellation.",
+          );
+        }
+        return;
+      }
+      googleFlow.current = result.flow;
+      popup.location.assign(url.href);
+    } catch (e) {
+      if (googlePopup.current !== popup) return;
+      void cancelGoogle(false);
+      error(e instanceof Error ? e.message : "Google sign-in is unavailable.");
+    }
+  }
+  useEffect(() => {
+    finishGoogle.current = async (result: string, username?: string) => {
+      if (!googleFlow.current || lock.current) return;
+      if (result !== "google-success") {
+        void cancelGoogle(false);
+        error(googleError(result));
+        return;
+      }
+      lock.current = true;
+      setBusy(true);
+      setProblem("");
+      try {
+        const r = await request();
+        if (r.user?.provider !== "google" || r.user.username !== username) {
+          void cancelGoogle(false);
+          error(
+            "The signed-in account changed. Your work is still in this tab. Start Google sign-in again.",
+          );
+          return;
+        }
+        void cancelGoogle(false);
+        setWorkspace(r);
+        // signedIn may save the retained guest trip with the new identity.
+        lock.current = false;
+        await signedIn(r);
+      } catch {
+        error(
+          "Couldn’t check Google sign-in. Keep this tab open and try again.",
+        );
+      } finally {
+        lock.current = false;
+        setBusy(false);
+      }
+    };
+  });
   async function erase(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (
-      await send({
-        action: "erase",
-        password: String(new FormData(event.currentTarget).get("password")),
-      })
+      await send(
+        active?.provider === "google"
+          ? { action: "erase", confirmation: "DELETE" }
+          : {
+              action: "erase",
+              password: String(
+                new FormData(event.currentTarget).get("password"),
+              ),
+            },
+      )
     ) {
       choose(newTrip());
       notice("Account deleted");
@@ -750,6 +1060,12 @@ export default function Gateleaf() {
           </section>
         )}
         {!dialog && warning}
+        {googleReturn && (
+          <Notice good>
+            You’re signed in with Google. You can close this window and return
+            to your original Gateleaf tab, or continue here.
+          </Notice>
+        )}
         <Guidance key={trip.id} app={app} section={section} started={started}>
           <div hidden={section !== "Documents"}>
             <Documents
@@ -792,6 +1108,8 @@ export default function Gateleaf() {
             dialog === "login" ? "Welcome back" : "Create a private workspace"
           }
           close={() => {
+            if (googleCancelling) return;
+            void cancelGoogle();
             setSaveAfterLogin(false);
             open(null);
           }}
@@ -805,6 +1123,37 @@ export default function Gateleaf() {
                   ? "Sign in to save trips and review documents with AI."
                   : "Use an alias and save your recovery code somewhere private."}
           </p>
+          {workspace.googleSignIn && (
+            <div className="stack small">
+              <button
+                className="border-btn"
+                onClick={() => void googleSignIn()}
+                disabled={busy || googlePending}
+              >
+                {googlePending && spin}
+                Continue with Google
+              </button>
+              <small className="muted">
+                Google opens in another window. Your work stays in this tab.
+                Existing username accounts use the form below.
+              </small>
+              {googleNotice && <p role="status">{googleNotice}</p>}
+              {googlePending && (
+                <>
+                  <p role="status">
+                    Finish signing in with Google, then return here.
+                  </p>
+                  <button
+                    className="link"
+                    onClick={() => void cancelGoogle()}
+                    disabled={busy || googleCancelling}
+                  >
+                    Cancel Google sign-in
+                  </button>
+                </>
+              )}
+            </div>
+          )}
           <form onSubmit={authenticate} className="stack">
             {warning}
             <label>
@@ -848,18 +1197,23 @@ export default function Gateleaf() {
                 </small>
               </div>
             )}
-            <button className="primary" disabled={busy}>
+            <button className="primary" disabled={busy || googlePending}>
               {busy && spin}
               {dialog === "login" ? "Sign in" : "Create account"}
             </button>
           </form>
           {dialog === "login" && (
-            <button className="link" onClick={() => open("recovery")}>
+            <button
+              className="link"
+              onClick={() => open("recovery")}
+              disabled={googlePending}
+            >
               Forgot password?
             </button>
           )}
           <button
             className="link"
+            disabled={googlePending}
             onClick={() => open(dialog === "login" ? "register" : "login")}
           >
             {dialog === "login"
@@ -869,23 +1223,83 @@ export default function Gateleaf() {
         </Modal>
       )}
       {dialog === "erase" && (
-        <Modal title="Delete account?" close={() => open(null)}>
+        <Modal
+          title="Delete account?"
+          close={() => {
+            if (googleCancelling) return;
+            void cancelGoogle();
+            open(null);
+          }}
+        >
           <p>
             All saved documents, filing records and access for this account will
             be removed. Other travelers keep their own copies.
           </p>
+          {active?.provider === "google" && (
+            <>
+              <p>
+                This deletes your Gateleaf account only. Your Google account and
+                other apps are unaffected. Sign in with Google again if your
+                last sign-in was more than ten minutes ago.
+              </p>
+              {workspace.googleSignIn && (
+                <>
+                  {googleNotice && <p role="status">{googleNotice}</p>}
+                  {googleConfirmed && (
+                    <Notice good>
+                      Google sign-in confirmed. You can now confirm deletion.
+                    </Notice>
+                  )}
+                  <button
+                    className="border-btn"
+                    disabled={busy || googlePending}
+                    onClick={() => void googleSignIn()}
+                  >
+                    Sign in with Google again
+                  </button>
+                  {googlePending && (
+                    <>
+                      <p role="status">
+                        Finish signing in with Google, then return here.
+                      </p>
+                      <button
+                        className="link"
+                        disabled={busy || googleCancelling}
+                        onClick={() => void cancelGoogle()}
+                      >
+                        Cancel Google sign-in
+                      </button>
+                    </>
+                  )}
+                </>
+              )}
+            </>
+          )}
           <form onSubmit={erase} className="stack">
             {warning}
-            <label>
-              Confirm password
-              <input
-                type="password"
-                autoComplete="current-password"
-                name="password"
-                required
-              />
-            </label>
-            <button className="danger" disabled={busy}>
+            {active?.provider === "google" ? (
+              <label>
+                Type DELETE to confirm
+                <input
+                  name="confirmation"
+                  autoComplete="off"
+                  required
+                  pattern="DELETE"
+                  title="Type DELETE in capital letters"
+                />
+              </label>
+            ) : (
+              <label>
+                Confirm password
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  name="password"
+                  required
+                />
+              </label>
+            )}
+            <button className="danger" disabled={busy || googlePending}>
               Permanently delete account
             </button>
           </form>
@@ -895,10 +1309,14 @@ export default function Gateleaf() {
         <Modal title={active?.username || "Account"} close={() => open(null)}>
           {warning}
           <p>Documents and filing records are private to this account.</p>
-          <button className="border-btn" onClick={() => open("recovery")}>
-            <LockKeyhole />
-            Get recovery code
-          </button>
+          {active?.provider === "google" ? (
+            <p>You sign in with Google. Use Google to recover access.</p>
+          ) : (
+            <button className="border-btn" onClick={() => open("recovery")}>
+              <LockKeyhole />
+              Get recovery code
+            </button>
+          )}
           <button
             className="border-btn"
             onClick={async () => {

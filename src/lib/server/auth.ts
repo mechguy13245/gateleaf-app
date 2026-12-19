@@ -170,6 +170,26 @@ export function consumeGoogleFlow(state: string, phase = "callback"): boolean {
   return Number(row?.expires) > Date.now();
 }
 
+export function googleFlowActive(state: string, phase: string): boolean {
+  const row = database()
+    .prepare("SELECT expires FROM limits WHERE bucket=?")
+    .get(digest("google-flow/" + phase, state));
+  return Number(row?.expires) > Date.now();
+}
+
+export function cancelGoogleFlow(state: string): boolean {
+  return transaction((db) => {
+    if (googleFlowActive(state, "finished")) return false;
+    db.prepare(
+      `INSERT INTO limits (bucket,attempts,expires) VALUES (?,0,?)
+      ON CONFLICT(bucket) DO UPDATE SET expires=excluded.expires`,
+    ).run(digest("google-flow/cancelled", state), Date.now() + googleFlowMs);
+    consumeGoogleFlow(state);
+    consumeGoogleFlow(state, "complete");
+    return true;
+  });
+}
+
 // The server callback supplies the verified Supabase origin and account UUID.
 // Never match accounts by email, an alias, or the current browser session.
 export function signInGoogle(
@@ -177,6 +197,7 @@ export function signInGoogle(
   issuer: string,
   subject: string,
   expectedAccount?: string,
+  flow?: string,
 ) {
   if (
     URL.parse(issuer)?.origin !== issuer ||
@@ -189,6 +210,20 @@ export function signInGoogle(
     issuer + "\0" + subject.toLowerCase(),
   );
   return transaction((db) => {
+    if (
+      flow &&
+      (googleFlowActive(flow, "cancelled") ||
+        !consumeGoogleFlow(flow, "complete"))
+    )
+      throw new StoreError(
+        400,
+        "Google sign-in expired or was cancelled. Please start again.",
+      );
+    const finish = (user: User) => {
+      const session = startSession(req, user);
+      if (flow) rememberGoogleFlow(flow, Date.now() + googleFlowMs, "finished");
+      return session;
+    };
     const row = db
       .prepare(
         "SELECT id, name FROM users JOIN google_identities ON account=id WHERE identity=?",
@@ -200,7 +235,7 @@ export function signInGoogle(
         "Choose the Google account already signed in to Gateleaf.",
       );
     if (row) {
-      return startSession(req, {
+      return finish({
         id: row.id,
         username: decrypt("user/" + row.id, row.name),
         provider: "google",
@@ -220,7 +255,7 @@ export function signInGoogle(
     db.prepare(
       "INSERT INTO google_identities (account,identity) VALUES (?,?)",
     ).run(id, identity);
-    return startSession(req, { id, username, provider: "google" });
+    return finish({ id, username, provider: "google" });
   });
 }
 

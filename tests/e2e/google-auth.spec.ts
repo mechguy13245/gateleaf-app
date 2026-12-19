@@ -1,0 +1,286 @@
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import type { Workspace, Trip } from "../../src/lib/types";
+
+const flow = "fictional-google-flow-for-browser-check";
+const googleUser = {
+  username: "Traveler+Fictional",
+  provider: "google" as const,
+};
+const button = (page: Page, name: string) =>
+  page.getByRole("button", { name, exact: true });
+
+async function mockGoogle(
+  context: BrowserContext,
+  signedIn = false,
+  switchAfterCompletion = false,
+) {
+  let workspace: Workspace = {
+    user: signedIn ? googleUser : null,
+    googleSignIn: true,
+    trips: [],
+    members: {},
+  };
+  const saves: Trip[] = [];
+  const headers: string[] = [];
+  const erasures: unknown[] = [];
+  const cancellations: string[] = [];
+  const completions: boolean[] = [];
+  let completed = false;
+  let completionReads = 0;
+  await context.route("**/api/workspace", async (route) => {
+    if (
+      completed &&
+      route.request().method() === "GET" &&
+      ++completionReads > 1 &&
+      switchAfterCompletion
+    )
+      workspace = {
+        ...workspace,
+        user: { ...googleUser, username: "Traveler+DifferentAccount" },
+      };
+    if (route.request().method() === "POST") {
+      const data = route.request().postDataJSON();
+      headers.push(route.request().headers()["x-gateleaf-user"] ?? "");
+      if (data.action === "save") {
+        const trip = { ...data.trip, version: data.trip.version + 1 };
+        saves.push(trip);
+        workspace = { ...workspace, trips: [trip] };
+      } else if (data.action === "erase") {
+        erasures.push(data);
+        workspace = { ...workspace, user: null, trips: [] };
+      }
+    }
+    await route.fulfill({ json: workspace });
+  });
+  await context.route("**/auth/google", async (route) => {
+    headers.push(route.request().headers()["x-gateleaf-user"] ?? "");
+    await route.fulfill({
+      json: { url: "https://accounts.google.invalid/fictional-sign-in", flow },
+    });
+  });
+  await context.route("https://accounts.google.invalid/**", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: "<title>Fictional sign-in</title><p>Fictional provider page</p>",
+    }),
+  );
+  await context.route("**/auth/google/complete", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({ flow });
+    const allowed = !cancellations.includes(flow);
+    completions.push(allowed);
+    if (!allowed) {
+      await route.fulfill({
+        status: 400,
+        json: { error: "Google sign-in expired. Please start again." },
+      });
+      return;
+    }
+    workspace = { ...workspace, user: googleUser };
+    completed = true;
+    await route.fulfill({
+      json: { ok: true, flow, username: googleUser.username },
+    });
+  });
+  await context.route("**/auth/google/cancel", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({ flow });
+    cancellations.push(flow);
+    await route.fulfill({ json: { cancelled: true } });
+  });
+  return { saves, headers, erasures, cancellations, completions };
+}
+
+test("Google popup preserves a guest trip and unconfirmed notes through same-origin completion", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const state = await mockGoogle(context);
+  await page.goto("/");
+  await button(page, "Enter manually").click();
+  for (const [label, value] of [
+    ["Depart India", "2028-06-01"],
+    ["Arrive in Japan", "2028-06-02"],
+    ["Depart Japan", "2028-06-03"],
+    ["Check-in", "2028-06-02"],
+    ["Checkout", "2028-06-03"],
+    ["Accommodation", "Fictional Nara Stay"],
+    ["Contact in Japan", "stay@example.org"],
+  ])
+    await page.getByLabel(label, { exact: true }).fill(value);
+  await button(page, "Check details").click();
+  await button(page, "Documents").click();
+  await page.locator("textarea").fill("Private note kept only in this tab");
+  await button(page, "Save trip").click();
+  const popupPromise = page.waitForEvent("popup");
+  await button(page, "Continue with Google").click();
+  const popup = await popupPromise;
+  await expect(popup.getByText("Fictional provider page")).toBeVisible();
+  await page.evaluate(() => {
+    const channel = new BroadcastChannel("gateleaf-google-sign-in");
+    channel.postMessage({ auth: "google-success", flow: "different-flow" });
+    channel.close();
+  });
+  await expect(page.locator(".account")).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await popup.goto(String(baseURL) + "/?auth=google-ready&flow=" + flow, {
+    waitUntil: "domcontentloaded",
+  });
+  await expect(page.locator(".account")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator("textarea")).toHaveValue(
+    "Private note kept only in this tab",
+  );
+  expect(state.saves).toHaveLength(1);
+  expect(state.saves[0].facts.hotel).toBe("Fictional Nara Stay");
+  expect(state.headers).toContain(encodeURIComponent(googleUser.username));
+  expect(
+    await page.evaluate(() => JSON.stringify(sessionStorage)),
+  ).not.toContain("Private note");
+});
+
+test("an account change after Google completion preserves the pending guest save", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const state = await mockGoogle(context, false, true);
+  await page.goto("/");
+  await button(page, "Enter manually").click();
+  await page
+    .getByLabel("Accommodation", { exact: true })
+    .fill("Private guest hotel");
+  await button(page, "Check details").click();
+  await button(page, "Save trip").click();
+  const popupPromise = page.waitForEvent("popup");
+  await button(page, "Continue with Google").click();
+  const popup = await popupPromise;
+  await expect(popup.getByText("Fictional provider page")).toBeVisible();
+  await popup.goto(String(baseURL) + "/?auth=google-ready&flow=" + flow, {
+    waitUntil: "domcontentloaded",
+  });
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText(
+    "The signed-in account changed",
+  );
+  await expect(page.locator(".account")).toHaveCount(0);
+  expect(state.saves).toHaveLength(0);
+  await button(page, "Close").click();
+  await expect(button(page, "Save trip")).toBeVisible();
+  await expect(
+    page.getByText("Private guest hotel", { exact: true }),
+  ).toBeVisible();
+});
+
+test("cancelling Google rejects a late callback and leaves the guest notes available", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const state = await mockGoogle(context);
+  await page.goto("/");
+  await page.locator("textarea").fill("Unsaved travel notes");
+  await button(page, "Sign in").click();
+  const popupPromise = page.waitForEvent("popup");
+  await button(page, "Continue with Google").click();
+  const popup = await popupPromise;
+  await expect(popup.getByText("Fictional provider page")).toBeVisible();
+  await button(page, "Cancel Google sign-in").click();
+  await expect(button(page, "Continue with Google")).toBeEnabled();
+  expect(state.cancellations).toEqual([flow]);
+  await expect(
+    page.getByText(/Close the Google window if your browser keeps it open/),
+  ).toBeVisible();
+  // COOP may keep the provider's tab open. A late return must fail even then.
+  const late = popup.isClosed() ? await context.newPage() : popup;
+  await late.goto(String(baseURL) + "/?auth=google-ready&flow=" + flow, {
+    waitUntil: "domcontentloaded",
+  });
+  await expect(late.getByRole("dialog").getByRole("alert")).toContainText(
+    "Google sign-in wasn’t completed",
+  );
+  await expect(page.locator(".account")).toHaveCount(0);
+  expect(state.completions).toEqual([false]);
+  expect(state.saves).toHaveLength(0);
+  await button(page, "Close").click();
+  await expect(page.locator("textarea")).toHaveValue("Unsaved travel notes");
+  await late.close();
+});
+
+test("cancelling while Google starts revokes the flow returned after cancellation", async ({
+  page,
+  context,
+}) => {
+  const state = await mockGoogle(context);
+  let releaseStart!: () => void;
+  const release = new Promise<void>((resolve) => {
+    releaseStart = resolve;
+  });
+  await context.route("**/auth/google", async (route) => {
+    await release;
+    await route.fulfill({
+      json: { url: "https://accounts.google.invalid/fictional-sign-in", flow },
+    });
+  });
+  await page.goto("/");
+  await page.locator("textarea").fill("Guest notes before the provider opens");
+  await button(page, "Sign in").click();
+  await button(page, "Continue with Google").click();
+  await button(page, "Cancel Google sign-in").click();
+  await expect(button(page, "Continue with Google")).toBeEnabled();
+  releaseStart();
+  await expect.poll(() => state.cancellations).toEqual([flow]);
+  expect(state.completions).toHaveLength(0);
+  await button(page, "Close").click();
+  await expect(page.locator("textarea")).toHaveValue(
+    "Guest notes before the provider opens",
+  );
+  await expect(page.locator(".account")).toHaveCount(0);
+});
+
+test("Google accounts use explicit local deletion and cannot claim a reauthentication before completion", async ({
+  page,
+  context,
+}) => {
+  const state = await mockGoogle(context, true);
+  await page.goto("/");
+  await page.locator(".account").click();
+  await expect(button(page, "Get recovery code")).toHaveCount(0);
+  await expect(
+    page.getByText("You sign in with Google. Use Google to recover access."),
+  ).toBeVisible();
+  await button(page, "Delete account").click();
+  await expect(page.getByLabel("Confirm password")).toHaveCount(0);
+  const popupPromise = page.waitForEvent("popup");
+  await button(page, "Sign in with Google again").click();
+  const popup = await popupPromise;
+  await expect(popup.getByText("Fictional provider page")).toBeVisible();
+  await expect(button(page, "I’ve finished signing in")).toHaveCount(0);
+  await expect(page.getByText("Google sign-in confirmed.")).toHaveCount(0);
+  await expect(button(page, "Permanently delete account")).toBeDisabled();
+  await button(page, "Cancel Google sign-in").click();
+  await page.getByLabel("Type DELETE to confirm").fill("delete");
+  await button(page, "Permanently delete account").click();
+  expect(state.erasures).toHaveLength(0);
+  await page.getByLabel("Type DELETE to confirm").fill("DELETE");
+  await button(page, "Permanently delete account").click();
+  await expect(button(page, "Sign in")).toBeVisible();
+  expect(state.erasures).toEqual([{ action: "erase", confirmation: "DELETE" }]);
+  expect(state.headers).toContain(encodeURIComponent(googleUser.username));
+});
+
+test("an unavailable Google provider leaves local sign-in and recovery available", async ({
+  page,
+}) => {
+  await page.route("**/api/workspace", (route) =>
+    route.fulfill({
+      json: { user: null, googleSignIn: false, trips: [], members: {} },
+    }),
+  );
+  await page.goto("/");
+  await button(page, "Sign in").click();
+  await expect(button(page, "Continue with Google")).toHaveCount(0);
+  await expect(page.getByLabel("Username", { exact: true })).toBeVisible();
+  await button(page, "Forgot password?").click();
+  await expect(page.getByLabel("Recovery code", { exact: true })).toBeVisible();
+});

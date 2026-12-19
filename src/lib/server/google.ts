@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import {
   consumeGoogleFlow,
+  cancelGoogleFlow,
   currentUser,
   expectedOrigin,
   rememberGoogleFlow,
@@ -10,6 +11,7 @@ import {
   sameOrigin,
   sessionDigest,
   signInGoogle,
+  googleFlowActive,
 } from "./auth";
 import { decrypt, encrypt, rateLimit, StoreError } from "./db";
 
@@ -301,6 +303,7 @@ export async function callbackGoogle(req: Request) {
       issuer: config.origin,
       subject: user.id,
     };
+    if (googleFlowActive(flow, "cancelled")) throw new Error();
     pendingCookie = cookie(origin, pending, true);
     rememberGoogleFlow(flow, pending.expires, "complete");
     result = "google-ready";
@@ -342,7 +345,8 @@ export async function completeGoogle(req: Request) {
     if (
       pending.expires <= Date.now() ||
       pending.expires > Date.now() + 60_000 ||
-      !consumeGoogleFlow(pending.flow, "complete")
+      googleFlowActive(pending.flow, "cancelled") ||
+      !googleFlowActive(pending.flow, "complete")
     )
       throw new StoreError(400, "Google sign-in expired. Please start again.");
     if (
@@ -358,6 +362,7 @@ export async function completeGoogle(req: Request) {
       pending.issuer,
       pending.subject,
       pending.account,
+      pending.flow,
     );
     const h = headers();
     h.append("Set-Cookie", cookie(origin, null, true));
@@ -371,5 +376,39 @@ export async function completeGoogle(req: Request) {
     if (origin && clearPending)
       response.headers.append("Set-Cookie", cookie(origin, null, true));
     return response;
+  }
+}
+
+export async function cancelGoogle(req: Request) {
+  try {
+    if (req.method !== "POST" || !sameOrigin(req))
+      throw new StoreError(403, "Please use Gateleaf from the original site.");
+    const origin = site(req);
+    const flow = await requestedFlow(req);
+    rateLimit("google-cancel", 120, 60_000);
+    if (!cancelGoogleFlow(flow))
+      return Response.json(
+        {
+          cancelled: false,
+          error:
+            "Google sign-in already finished. Sign out of Gateleaf if you no longer want to use that account.",
+        },
+        { status: 409, headers: headers() },
+      );
+    const h = headers();
+    for (const pending of [false, true]) {
+      try {
+        const state = z
+          .object({ flow: flowId })
+          .parse(readCookie(req, origin, pending));
+        if (state.flow === flow)
+          h.append("Set-Cookie", cookie(origin, null, pending));
+      } catch {
+        /* A different or missing cookie belongs to no cancellable state here. */
+      }
+    }
+    return Response.json({ cancelled: true }, { headers: h });
+  } catch (error) {
+    return errorResponse(error);
   }
 }
