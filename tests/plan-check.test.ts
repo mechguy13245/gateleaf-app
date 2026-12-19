@@ -286,3 +286,35 @@ test("in a refinement only the latest paragraph can change the trip length", () 
     ["length"],
   );
 });
+
+test("a flight home from Osaka Itami, which has no international flights, is found", () => {
+  const home = outline([
+    { day: 1, place: "Kyoto", base: "Kyoto", activity: "Fushimi Inari early, then Gion." },
+    {
+      day: 2,
+      place: "Kyoto to Delhi",
+      activity:
+        "Morning free in Kyoto. Travel to Osaka-Itami or Kansai International Airport by limousine bus or Haruka Express, then fly home to Delhi.",
+    },
+  ]);
+  const issues = checkPlan(home, { request: "Japan trip", context: context() }).filter((issue) =>
+    /Itami/.test(issue.detail),
+  );
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].kind, "route");
+  assert.equal(issues[0].day, 2);
+  assert.match(issues[0].caution, /Kansai International \(KIX\)/);
+  // A domestic hop from Itami that connects in Tokyo is a real option.
+  const hop = outline([
+    { day: 1, place: "Osaka", base: "Osaka", activity: "Dotonbori in the evening." },
+    {
+      day: 2,
+      place: "Osaka to Delhi",
+      activity: "Fly from Itami to Haneda, then connect to your flight home to Delhi.",
+    },
+  ]);
+  assert.equal(
+    checkPlan(hop, { request: "Japan trip", context: context() }).filter((issue) => /Itami/.test(issue.detail)).length,
+    0,
+  );
+});

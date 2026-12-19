@@ -726,6 +726,25 @@ export function checkPlan(plan: PlanningPlan, input: CheckInput): PlanIssue[] {
       }
     });
 
+  // 8. Airports with no international flights. Osaka Itami (ITM) serves only
+  // domestic routes, so the flight home to India can't leave from it. A
+  // domestic hop from Itami that connects at Haneda or Narita is fine.
+  days.forEach((day) => {
+    const sentence = sentences(dayText(day)).find(
+      (part) =>
+        /\bitami\b/i.test(part) &&
+        /\b(?:home|india|delhi|mumbai|bengaluru|bangalore|chennai|kolkata|hyderabad|international flight|fly back)\b/i.test(part) &&
+        !/\b(?:haneda|narita|connect(?:ion|ing)?|transfer)\b/i.test(part),
+    );
+    if (sentence)
+      issues.push({
+        kind: "route",
+        day: day.day,
+        detail: `Day ${day.day} suggests Osaka Itami for the flight home ("${sentence.slice(0, 120)}"), but Itami has only domestic flights. Flights to India leave from Kansai International (KIX) near Osaka, or Narita and Haneda in Tokyo. Name the right airport.`,
+        caution: `Day ${day.day}: Osaka Itami has no international flights; flights to India leave from Kansai International (KIX).`,
+      });
+  });
+
   return issues.sort((a, b) => (a.day ?? 0) - (b.day ?? 0));
 }
 
