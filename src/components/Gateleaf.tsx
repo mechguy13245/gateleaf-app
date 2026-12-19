@@ -18,6 +18,7 @@ import {
   Leaf,
   LockKeyhole,
   LogOut,
+  MapPinned,
   Plus,
   TableProperties,
   Trash2,
@@ -43,6 +44,9 @@ import {
 import { newTrip, sample, reopenTasks } from "@/lib/trip";
 import { findings } from "@/lib/rules";
 import Documents from "./Documents";
+import Planner from "./Planner";
+import { forgetDraft, keepDraft, recoverDraft } from "@/lib/draft-recovery";
+import { privateDraft } from "@/lib/draft-privacy";
 import { useMetrics, metricsEnabled } from "./useMetrics";
 import { Recovery } from "./Recovery";
 import {
@@ -86,7 +90,7 @@ const googleError = (result: string) =>
   result === "google-expired"
     ? "Google sign-in expired. Please try again."
     : "Google sign-in wasn’t completed. Please try again.";
-const icons = [Files, FileCheck2, TableProperties, Users, History];
+const icons = [MapPinned, Files, FileCheck2, TableProperties, Users, History];
 const screens = { Checks, Schedule, Travelers: People, Filing };
 async function cancelGoogleFlow(flow: string) {
   const response = await fetch("/auth/google/cancel", {
@@ -152,7 +156,11 @@ function hasWork(t: Trip) {
         p.checked.length ||
         p.name !== "Traveler 1",
     ) ||
-    t.response
+    t.response ||
+    t.planning?.prompt ||
+    t.planning?.plan ||
+    t.intake?.notes ||
+    t.intake?.reviewRequested
   );
 }
 
@@ -162,12 +170,15 @@ function copyAtRisk(unavailable: boolean, expiry?: number) {
 
 export default function Gateleaf() {
   const [workspace, setWorkspace] = useState<Workspace>(clean);
+  const accountOwner = useRef<string | null>(null);
+  const workspaceKnown = useRef(false);
   const [selected, select] = useState<Trip | null>(null);
   const latest = useRef<Trip | null>(null);
   useLayoutEffect(() => {
     latest.current = selected;
   }, [selected]);
-  const [section, setSection] = useState<Section>("Documents");
+  const [section, setSection] = useState<Section>("Plan");
+  const [storageAvailable, setStorageAvailable] = useState(true);
   const [travelerId, setTravelerId] = useState("");
   const [filingId, selectFiling] = useState<string>();
   const [signupCode, setSignupCode] = useState("");
@@ -238,31 +249,60 @@ export default function Gateleaf() {
     );
   }
   function autosave(t: Trip) {
-    if (demo || t.id !== selected?.id) return;
+    if (t.id !== selected?.id) return;
     const field = document.activeElement?.id;
     t = { ...t, editing: field && draftField.test(field) ? field : undefined };
+    latest.current = t;
+    if (demo) {
+      select(t);
+      return;
+    }
     if (!active) {
       select(reopenTasks(selected, t));
       return;
     }
-    writer.current ??= new DraftWriter(
-      async (draft) => {
-        const result = await request(
-          { action: "save", trip: draft },
-          active.username,
-        );
-        const saved = result.trips.find((a) => a.id === draft.id);
-        if (!saved) throw Error("Draft was not saved.");
-        setWorkspace(result);
-        // Retain object order for comparing an export started before this acknowledgment.
-        return { ...draft, version: saved.version };
-      },
-      (status, draft, message) => {
-        setSaveStatus(status);
-        select(draft);
-        setProblem(message ?? "");
-      },
-    );
+    if (!writer.current) {
+      const owner = active.username;
+      const ownedWriter: DraftWriter = new DraftWriter(
+        async (draft) => {
+          if (
+            writer.current !== ownedWriter ||
+            accountOwner.current !== owner ||
+            latest.current?.id !== draft.id
+          )
+            throw Error("This draft is no longer open.");
+          if (privateDraft(draft))
+            throw Error(
+              "Remove private identifiers or financial records before saving this draft. The unfinished text stays in this page.",
+            );
+          const result = await request({ action: "save", trip: draft }, owner);
+          if (
+            writer.current !== ownedWriter ||
+            accountOwner.current !== owner ||
+            latest.current?.id !== draft.id
+          )
+            throw Error("This draft is no longer open.");
+          const saved = result.trips.find((a) => a.id === draft.id);
+          if (!saved) throw Error("Draft was not saved.");
+          setWorkspace(result);
+          // Retain object order for comparing an export started before this acknowledgment.
+          return { ...draft, version: saved.version };
+        },
+        (status, draft, message) => {
+          if (
+            writer.current !== ownedWriter ||
+            accountOwner.current !== owner ||
+            latest.current?.id !== draft.id
+          )
+            return;
+          latest.current = draft;
+          setSaveStatus(status);
+          select(draft);
+          setProblem(message ?? "");
+        },
+      );
+      writer.current = ownedWriter;
+    }
     writer.current.edit(reopenTasks(selected, t));
   }
   function go(key: Section) {
@@ -275,16 +315,28 @@ export default function Gateleaf() {
     window.scrollTo({ top: 0, behavior: "instant" });
   }
   function choose(t: Trip, tab?: Section, fiction = false) {
+    try {
+      forgetDraft(sessionStorage);
+    } catch {}
     writer.current = null;
     setTravelerId("");
     selectFiling(undefined);
     setScheduleUndo(null);
     setSaveStatus("idle");
+    latest.current = t;
     select(t);
     setDemo(fiction);
     setEntered(false);
     open(null);
-    go(tab ?? editor(t) ?? (t.version ? nextStep(t).section : "Documents"));
+    go(
+      tab ??
+        editor(t) ??
+        (t.planning?.prompt || !hasWork(t)
+          ? "Plan"
+          : t.version
+            ? nextStep(t).section
+            : "Documents"),
+    );
     if (!tab) focusEditor(t.editing);
     setInfo("");
   }
@@ -397,21 +449,40 @@ export default function Gateleaf() {
       .then((w) => {
         if (!current) return;
         setWorkspace(w);
+        workspaceKnown.current = true;
+        accountOwner.current = w.user?.username ?? null;
         const resume = position(w.trips);
         const start = location.hash === "#start";
         const signin = location.hash === "#signin";
         const pricing = location.hash === "#pricing";
+        let recovered: ReturnType<typeof recoverDraft>;
+        try {
+          recovered = start ? undefined : recoverDraft(sessionStorage, w);
+        } catch {
+          setStorageAvailable(false);
+        }
         const initial = start
           ? newTrip()
-          : (resume?.trip ?? w.trips[0] ?? newTrip());
+          : (recovered?.trip ?? resume?.trip ?? w.trips[0] ?? newTrip());
         select(initial);
         setSection(
           start
-            ? "Documents"
-            : (resume?.section ??
+            ? "Plan"
+            : ((recovered && sections.includes(recovered.section as Section)
+                ? (recovered.section as Section)
+                : undefined) ??
+                resume?.section ??
                 editor(initial) ??
-                (initial.version ? nextStep(initial).section : "Documents")),
+                (initial.planning?.prompt || !hasWork(initial)
+                  ? "Plan"
+                  : initial.version
+                    ? nextStep(initial).section
+                    : "Documents")),
         );
+        if (recovered)
+          setInfo(
+            "Your unfinished request is back. Continue where you left off.",
+          );
         if (!location.hash) focusEditor(resume?.field ?? initial.editing);
         const code = new URLSearchParams(location.hash.slice(1)).get("join");
         if (start || signin || pricing) {
@@ -462,6 +533,7 @@ export default function Gateleaf() {
       })
       .catch(() => {
         if (current) {
+          setStorageAvailable(false);
           select(newTrip());
           if (location.hash === "#pricing") {
             setDialog("pricing");
@@ -479,6 +551,14 @@ export default function Gateleaf() {
       current = false;
     };
   }, []);
+  useEffect(() => {
+    if (!ready || !selected || demo || !workspaceKnown.current) return;
+    try {
+      keepDraft(sessionStorage, selected, active?.username ?? null, section);
+    } catch {
+      queueMicrotask(() => setStorageAvailable(false));
+    }
+  }, [ready, selected, active?.username, section, demo]);
   useEffect(() => {
     if (!info) return;
     const timer = setTimeout(() => setInfo(""), 4600);
@@ -536,7 +616,14 @@ export default function Gateleaf() {
         location.reload();
         return null;
       }
-      if (!r.user) forgetPosition();
+      if (!r.user) {
+        forgetPosition();
+        if (action?.action === "logout" || action?.action === "erase") {
+          try {
+            forgetDraft(sessionStorage);
+          } catch {}
+        }
+      }
       setWorkspace({
         user: r.user,
         googleSignIn: r.googleSignIn,
@@ -544,6 +631,8 @@ export default function Gateleaf() {
         members: r.members,
         expires: r.expires,
       });
+      accountOwner.current = r.user?.username ?? null;
+      workspaceKnown.current = true;
       return r;
     } catch (e) {
       error(e instanceof Error ? e.message : "Try again.");
@@ -554,6 +643,12 @@ export default function Gateleaf() {
     }
   }
   async function save(t: Trip, tab?: Section, message?: string) {
+    if (privateDraft(t)) {
+      error(
+        "Remove private identifiers or financial records from your unfinished request before saving. The text is still in this page.",
+      );
+      return false;
+    }
     const current = latest.current;
     if (!current || t.id !== current.id) return false;
     if (selected !== current) {
@@ -596,15 +691,21 @@ export default function Gateleaf() {
       next = record;
       setSaveStatus("idle");
     }
+    latest.current = next;
     select(next);
     if (tab) go(tab);
     notice(
-      message ??
-        (demo
-          ? "Updated in the example"
-          : active
-            ? "Saved to your private trip"
-            : "Updated in this tab only"),
+      demo
+        ? message
+          ? message.replace(/saved/gi, "updated") + " · Fictional example only"
+          : "Updated in the fictional example"
+        : !active
+          ? message
+            ? message.replace(/saved/gi, "updated") + " · This tab only"
+            : "Updated in this tab only"
+          : message
+            ? message + " · Saved to your private trip"
+            : "Saved to your private trip",
     );
     return true;
   }
@@ -612,6 +713,9 @@ export default function Gateleaf() {
     // A different sign-in must never carry an existing account's private copy
     // into the new account. Guest work stays in this tab throughout Google.
     if (active && r.user?.username !== active.username) {
+      try {
+        forgetDraft(sessionStorage);
+      } catch {}
       pendingInput.current = false;
       setSaveAfterLogin(false);
       choose(r.trips[0] ?? newTrip());
@@ -629,6 +733,10 @@ export default function Gateleaf() {
     if (invite) {
       select(r.trips[0] ?? newTrip());
       setDialog("invite");
+    } else if (selected && !demo && privateDraft(selected)) {
+      notice(
+        "Signed in. Remove private identifiers from your unfinished text before it can be saved.",
+      );
     } else if (requestedSave && selected && !demo && r.user) {
       const stored = await send(
         { action: "save", trip: selected },
@@ -640,7 +748,21 @@ export default function Gateleaf() {
         notice("Saved to your private trip");
       }
     } else if (selected && hasWork(selected) && !demo) {
-      notice("Signed in. Save this guest trip to keep it in your account.");
+      if (r.user && (selected.planning || selected.intake)) {
+        const stored = await send(
+          { action: "save", trip: selected },
+          r.user.username,
+        );
+        const saved = stored?.trips.find((t) => t.id === selected.id);
+        if (saved) {
+          latest.current = saved;
+          select(saved);
+          notice(
+            "Signed in. Your unfinished request is saved; continue when ready.",
+          );
+        }
+      } else
+        notice("Signed in. Save this guest trip to keep it in your account.");
     } else if (r.trips.length && !demo && !pendingInput.current)
       choose(r.trips[0]);
     else notice("Signed in as " + r.user?.username);
@@ -776,6 +898,7 @@ export default function Gateleaf() {
         }
         void cancelGoogle(false);
         setWorkspace(r);
+        accountOwner.current = r.user?.username ?? null;
         // signedIn may save the retained guest trip with the new identity.
         lock.current = false;
         await signedIn(r);
@@ -810,11 +933,18 @@ export default function Gateleaf() {
   if (!ready || !selected)
     return <main className="startup">{spin} Opening Gateleaf…</main>;
   const trip = selected;
-  const started = demo || entered || section !== "Documents" || hasWork(trip);
+  const started =
+    demo ||
+    entered ||
+    section !== "Plan" ||
+    !!trip.planning?.plan ||
+    !!trip.sources.length ||
+    !!trip.days.length;
   const count = started
     ? findings(trip).filter((f) => f.level !== "match").length
     : 0;
-  const Screen = section === "Documents" ? null : screens[section];
+  const Screen =
+    section === "Documents" || section === "Plan" ? null : screens[section];
   const app: App = {
     travelerId:
       trip.people.find((p) => p.id === travelerId)?.id ?? trip.people[0].id,
@@ -842,6 +972,7 @@ export default function Gateleaf() {
     error,
     send,
     auth: () => open("login"),
+    plan: (prompt) => startPlanning(prompt),
   };
   const warning = problem && (
     <div className="problem" role="alert">
@@ -851,6 +982,39 @@ export default function Gateleaf() {
       </button>
     </div>
   );
+  const updateIntake = (changes: Partial<NonNullable<Trip["intake"]>>) => {
+    const current = latest.current ?? trip;
+    autosave({
+      ...current,
+      intake: {
+        notes: "",
+        reviewRequested: false,
+        ...current.intake,
+        ...changes,
+      },
+    });
+  };
+  const startPlanning = (prompt: string) => {
+    const current = latest.current ?? trip;
+    autosave({
+      ...current,
+      planning: {
+        ...current.planning,
+        prompt: (
+          prompt ||
+          current.planning?.prompt ||
+          "Help me plan a journey to Japan."
+        ).slice(0, 6000),
+      },
+      intake: { notes: "", reviewRequested: false },
+    });
+    go("Plan");
+    requestAnimationFrame(() =>
+      document
+        .getElementById("planning-prompt")
+        ?.focus({ preventScroll: true }),
+    );
+  };
   async function switchTrip(next: Trip, isSample = false) {
     if (lock.current) return;
     if (writer.current?.pending && (await writer.current.flush()) === false)
@@ -875,7 +1039,7 @@ export default function Gateleaf() {
           <button
             disabled={busy}
             className="brand"
-            onClick={() => go("Documents")}
+            onClick={() => go("Plan")}
             aria-label="Gateleaf home"
           >
             <svg viewBox="0 0 42 42" aria-hidden>
@@ -935,7 +1099,12 @@ export default function Gateleaf() {
       <main id="content" className="shell" inert={busy}>
         {started ? (
           <>
-            <div className="tripHead row split">
+            <div
+              className={
+                "tripHead row split" +
+                (section === "Schedule" ? " schedule-trip-head" : "")
+              }
+            >
               <div>
                 <div className="eyebrow">
                   {demo
@@ -944,7 +1113,9 @@ export default function Gateleaf() {
                       ? "Open copy · This tab only"
                       : trip.version
                         ? "Private workspace"
-                        : "Guest trip · This tab only"}
+                        : active
+                          ? "Private draft"
+                          : "Guest trip · This tab only"}
                 </div>
                 <button className="tripName" onClick={() => open("rename")}>
                   <h1>{trip.title}</h1>
@@ -1058,23 +1229,7 @@ export default function Gateleaf() {
               })}
             </nav>
           </>
-        ) : (
-          <section className="hero">
-            <div className="eyebrow">
-              <span className="dash" /> Japan • Tourist visa • New Delhi
-            </div>
-            <h1>
-              Your paperwork,
-              <br />
-              <em>in order.</em>
-            </h1>
-            <p>
-              Prepare a Schedule of Stay for Japan.
-              <br className="desktop" /> For self-funded adults without a
-              guarantor.
-            </p>
-          </section>
-        )}
+        ) : null}
         {!dialog && warning}
         {googleReturn && (
           <Notice good>
@@ -1082,20 +1237,48 @@ export default function Gateleaf() {
             to your original Gateleaf tab, or continue here.
           </Notice>
         )}
-        <Guidance key={trip.id} app={app} section={section} started={started}>
-          <div hidden={section !== "Documents"}>
+        <Guidance
+          key={trip.id}
+          app={app}
+          section={section}
+          started={started && section !== "Plan"}
+        >
+          {section === "Plan" && (
+            <Planner
+              key={trip.id}
+              app={app}
+              storageAvailable={storageAvailable}
+            />
+          )}
+          <div
+            hidden={
+              section !== "Documents" &&
+              !(section === "Plan" && !trip.planning?.plan)
+            }
+          >
             <Documents
-              active={section === "Documents"}
+              active={
+                section === "Documents" ||
+                (section === "Plan" && !trip.planning?.plan)
+              }
               app={app}
               started={started}
               example={() => switchTrip(sample(), true)}
+              onPlan={startPlanning}
+              storageAvailable={storageAvailable}
+              pendingNotes={trip.intake?.notes ?? ""}
+              onPendingNotesChange={(notes) => updateIntake({ notes })}
+              reviewRequested={trip.intake?.reviewRequested ?? false}
+              onReviewRequestedChange={(reviewRequested) =>
+                updateIntake({ reviewRequested })
+              }
             />
           </div>
           {Screen && <Screen key={section} app={app} />}
         </Guidance>
         <footer className="row split">
           <span className="row">
-            <Leaf /> Gateleaf · Independent paperwork assistant
+            <Leaf /> Gateleaf · Japan planning &amp; paperwork
           </span>
           <button onClick={() => open("privacy")}>Privacy &amp; help</button>
         </footer>
@@ -1521,10 +1704,11 @@ export default function Gateleaf() {
       {dialog === "privacy" && (
         <Modal title="Privacy & help" close={() => open(null)}>
           <p>
-            <strong>Prepare and check your paperwork.</strong> Start with
-            redacted booking confirmations or type dates yourself. Gateleaf
-            never signs or submits applications. Verify the current requirements
-            with the filing office.
+            <strong>Plan first, add paperwork when ready.</strong> Start with an
+            idea for Japan. Planning suggestions stay separate from confirmed
+            bookings. Add redacted confirmations or type known dates later.
+            Gateleaf never signs or submits applications. Verify the current
+            requirements with the filing office.
           </p>
           <p>
             <strong>Private by default.</strong> When you choose AI, your input
@@ -1533,9 +1717,13 @@ export default function Gateleaf() {
             and evidence excerpts are encrypted in your workspace. Trip records
             expire 30 days after the last save, or on a later date you choose
             with Keep longer. Signed-in schedule edits and replies save
-            automatically. Files and unconfirmed notes stay in this tab. Use My
-            trips to download a private JSON backup, restore a copy or delete a
-            trip.
+            automatically. Planning requests and unconfirmed text also save in
+            your signed-in workspace. A recovery copy of planning and
+            unconfirmed text stays in this browser tab for up to 24 hours,
+            clears on sign-out, and is unavailable to a different signed-in
+            account. Raw files are never stored and must be reselected after
+            reload. Use My trips to download a private JSON backup, restore a
+            copy or delete a trip.
           </p>
           {metricsEnabled && (
             <p>

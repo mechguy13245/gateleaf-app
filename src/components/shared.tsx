@@ -3,6 +3,7 @@ import { X, ChevronRight, LoaderCircle, Check, CircleHelp } from "lucide-react";
 import { fmt } from "@/lib/trip";
 import type { Day, Trip, Action, Reply, Workspace } from "@/lib/types";
 export const sections = [
+  "Plan",
   "Documents",
   "Checks",
   "Schedule",
@@ -29,6 +30,7 @@ export type App = {
   error: (message: string) => void;
   send: (action?: Action) => Promise<Reply | null>;
   auth: () => void;
+  plan?: (prompt: string) => void;
   pendingInput: (hasInput: boolean) => void;
 };
 export function Modal({

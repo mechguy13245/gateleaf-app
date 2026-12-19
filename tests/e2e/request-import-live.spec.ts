@@ -73,7 +73,9 @@ test(
     await field("Activity 2").fill("Depart Japan");
     await button("Save schedule").click();
     await expect(
-      page.getByText("Schedule saved", { exact: true }),
+      page.getByText("Schedule saved · Saved to your private trip", {
+        exact: true,
+      }),
     ).toBeVisible();
     await button("Filing").click();
     await button("Record a submission").click();

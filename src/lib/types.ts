@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { planningPlanSchema } from "./planning";
 
 export const fieldKeys = [
   "departure",
@@ -108,6 +109,21 @@ const replyContextSchema = z.object({
 export const draftField =
   /^(?:schedule-(?:date|activity|contact|accommodation)-[0-9]{1,2}|filing-response)$/;
 export const tripSchema = z.object({
+  // Suggestions remain separate from confirmed facts and source evidence.
+  planning: z
+    .object({
+      prompt: z.string().max(6000),
+      refinement: z.string().max(2000).optional(),
+      plan: planningPlanSchema.optional(),
+      generatedFrom: z.string().max(6000).optional(),
+    })
+    .optional(),
+  intake: z
+    .object({
+      notes: z.string().max(16000),
+      reviewRequested: z.boolean(),
+    })
+    .optional(),
   // Only an unfinished editor is resumed across sessions. Other visits start
   // at the highest-priority next action.
   editing: z.string().regex(draftField).optional(),

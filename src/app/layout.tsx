@@ -5,9 +5,9 @@ import "@fontsource-variable/newsreader/standard-italic.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Gateleaf — Japan travel paperwork",
+  title: "Gateleaf — Plan your Japan trip",
   description:
-    "Prepare a Japan Schedule of Stay, check travel documents and organize each traveler’s paperwork.",
+    "Start your Japan trip with an idea, refine a provisional plan, and add travel documents and paperwork when ready.",
   robots: { index: false, follow: false },
 };
 export default function RootLayout({
