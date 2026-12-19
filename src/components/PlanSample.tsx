@@ -41,8 +41,8 @@ export default function PlanSample() {
         </div>
       </div>
       <figcaption id="plan-sample-caption">
-        An example of what you’ll get. Yours is built from your answers, and
-        nothing is booked.
+        An example of what you’ll get. Yours is built from your answers. Nothing
+        is booked, and Gateleaf doesn’t submit or approve visas.
       </figcaption>
     </figure>
   );

@@ -123,6 +123,9 @@ for (const width of [1440, 390])
       page.getByText("What you’ll get", { exact: true }),
     ).toHaveCount(0);
     await expect(page.getByText(/An example of what you’ll get/)).toBeVisible();
+    await expect(
+      page.getByText(/doesn’t submit or approve visas/),
+    ).toBeVisible();
     await expect(planner(page).getByRole("heading")).toHaveCount(1);
     expect(
       await page.evaluate(() => document.body.scrollWidth),
