@@ -1,4 +1,5 @@
 import MaskImage from "./MaskImage";
+import { contextualWarnings } from "@/lib/ai/grounding";
 import { checkPrivacy, sensitiveMessage } from "@/lib/ai/redaction";
 import { StayEditor, StayList } from "./Stays";
 import {
@@ -101,7 +102,9 @@ function Confirm({
   const [separateStays, setSeparateStays] = useState(() => {
     const split = splitStays(trip, sources);
     if (split || !sources.some(needsSeparateStays)) return split;
-    const existing = staysFor(trip);
+    // A single separate voucher in the same batch is already in the
+    // candidates, even though it is not a multi-stay itinerary by itself.
+    const existing = staysFor({ ...trip, ...data });
     return [
       ...existing,
       ...Array.from({ length: Math.max(0, 2 - existing.length) }, () =>
@@ -252,7 +255,23 @@ function Confirm({
       {sources.flatMap((s) =>
         s.warnings.map((w, i) => (
           <Notice key={s.id + i}>
-            {s.name} · {w}{" "}
+            {sourceLabel(s, sources)} ·{" "}
+            {w === contextualWarnings.multiple_stays ? (
+              <>
+                This file covers multiple stays. Enter each stay below or upload
+                separate confirmations.{" "}
+                <button
+                  className="link"
+                  onClick={() =>
+                    document.getElementById("incoming-stays")?.focus()
+                  }
+                >
+                  Review stays
+                </button>
+              </>
+            ) : (
+              w
+            )}{" "}
             {fieldForWarning(w) && (
               <button
                 className="link"

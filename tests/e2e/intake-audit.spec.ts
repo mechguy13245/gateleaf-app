@@ -217,3 +217,53 @@ test("a mixed note gives the traveler two stays, focuses the missing date and cl
       .additionalStays[0].hotel,
   ).toBe("Tokyo Test Stay");
 });
+
+test("a separate voucher in the same batch as a multi-hotel note stays attached to the first stay", async ({
+  page,
+}) => {
+  const { button, field } = await register(page);
+  await page.route("**/api/analyze", (route) => {
+    const req = route.request();
+    if (req.method() !== "POST") return route.continue();
+    const voucher = req.postDataBuffer()!.includes("first.pdf");
+    const values = voucher
+      ? {
+          checkIn: "2028-06-02",
+          checkOut: "2028-06-03",
+          hotel: "Example Nara Hotel",
+          contact: "stay@example.org",
+        }
+      : { arrival: "2028-06-02", returnDate: "2028-06-05" };
+    return route.fulfill({
+      json: {
+        kind: voucher ? "hotel" : "mixed",
+        days: [],
+        fields: Object.entries(values).map(([key, value]) => ({
+          key,
+          value,
+          evidence: value,
+          page: 1,
+        })),
+        warnings: voucher ? [] : [contextualWarnings.multiple_stays],
+      },
+    });
+  });
+  await page
+    .locator("input[type=file]")
+    .setInputFiles({
+      name: "first.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("Fictional first hotel voucher"),
+    });
+  await page
+    .getByLabel(/Notes or document text/)
+    .fill("June 2-5, 2028. Nara then Kyoto.");
+  await button("Review with AI").click();
+  await button("Review stays").click();
+  await expect(
+    page.getByRole("heading", { name: "Review your stays" }),
+  ).toBeFocused();
+  await expect(field("Accommodation")).toHaveValue("Example Nara Hotel");
+  await expect(field("Contact in Japan")).toHaveValue("stay@example.org");
+  await expect(field("Accommodation 2")).toHaveValue("");
+});

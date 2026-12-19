@@ -368,7 +368,10 @@ export function validateExtraction(raw: unknown, input: Prepared): Extraction {
   const days = alignRows(input.text, parsed.kind, verified, notes, fields);
   if (!fields.length && !days.length)
     throw new ExtractionError(
-      (lodgingSplit ? warnings.multiple_stays : notes.values().next().value) ??
+      (lodgingSplit
+        ? warnings.multiple_stays +
+          " Or choose Enter manually and add a stay for each hotel."
+        : notes.values().next().value) ??
         "No verifiable fields were found. Include full dates with the year, or enter the details manually.",
     );
   return { kind: parsed.kind, fields, days, warnings: [...notes].slice(0, 20) };
