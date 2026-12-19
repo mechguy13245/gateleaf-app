@@ -22,6 +22,17 @@ export function exportTrip(t: Trip) {
     download("Gateleaf-private-trip.json", JSON.stringify(t, null, 2));
   }
 }
+export function OpenCopy({ trip }: { trip: Trip }) {
+  return (
+    <Notice>
+      <strong>{trip.title}</strong> is no longer in your workspace. Download the
+      copy in this tab before leaving.{" "}
+      <button className="link" onClick={() => exportTrip(trip)}>
+        Download JSON backup
+      </button>
+    </Notice>
+  );
+}
 export function Retention({
   trip,
   expiry,

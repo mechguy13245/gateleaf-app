@@ -45,7 +45,13 @@ import { findings } from "@/lib/rules";
 import Documents from "./Documents";
 import { useMetrics, metricsEnabled } from "./useMetrics";
 import { Recovery } from "./Recovery";
-import { Retention, expiresOn, exportTrip, RestoreTrip } from "./Retention";
+import {
+  Retention,
+  expiresOn,
+  exportTrip,
+  OpenCopy,
+  RestoreTrip,
+} from "./Retention";
 import { DraftWriter, type SaveStatus } from "@/lib/drafts";
 import {
   position,
@@ -120,6 +126,10 @@ function hasWork(t: Trip) {
   );
 }
 
+function copyAtRisk(unavailable: boolean, expiry?: number) {
+  return unavailable || (expiry !== undefined && expiry <= Date.now());
+}
+
 export default function Gateleaf() {
   const [workspace, setWorkspace] = useState<Workspace>(clean);
   const [selected, select] = useState<Trip | null>(null);
@@ -147,6 +157,14 @@ export default function Gateleaf() {
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
   const [saveAfterLogin, setSaveAfterLogin] = useState(false);
   const active = workspace.user;
+  const expiry = selected ? workspace.expires?.[selected.id] : undefined;
+  // Refreshing the trip list can remove an expired row while its last copy
+  // is still open in this tab. Keep that copy available for a local backup.
+  const unavailable =
+    !!active &&
+    !!selected?.version &&
+    !demo &&
+    !workspace.trips.some((t) => t.id === selected.id);
   useMetrics(selected, section, demo, saveStatus);
   const error = (s: string) => {
     setProblem(s);
@@ -161,6 +179,13 @@ export default function Gateleaf() {
     setDialog(key);
   };
   function discardPending() {
+    if (
+      copyAtRisk(unavailable, expiry) &&
+      !confirm(
+        "This trip may only exist in this tab. Leave without keeping the open copy? Cancel to download a JSON backup.",
+      )
+    )
+      return false;
     return (
       !pendingInput.current ||
       confirm("Discard the unconfirmed files and notes from this trip?")
@@ -296,6 +321,7 @@ export default function Gateleaf() {
     const beforeUnload = (event: BeforeUnloadEvent) => {
       if (
         unsavedGuest ||
+        copyAtRisk(unavailable, expiry) ||
         pendingInput.current ||
         writer.current?.pending ||
         lock.current
@@ -306,7 +332,7 @@ export default function Gateleaf() {
     };
     window.addEventListener("beforeunload", beforeUnload);
     return () => window.removeEventListener("beforeunload", beforeUnload);
-  }, [unsavedGuest]);
+  }, [unsavedGuest, unavailable, expiry]);
   async function send(action?: Action, username = active?.username) {
     if (lock.current) return null;
     lock.current = true;
@@ -332,6 +358,12 @@ export default function Gateleaf() {
       }
       const r = await request(action, username);
       if (!action && active?.username !== r.user?.username) {
+        if (!r.user && copyAtRisk(unavailable, expiry)) {
+          error(
+            "Your session ended. Download the open copy before reloading to sign in.",
+          );
+          return null;
+        }
         location.reload();
         return null;
       }
@@ -464,7 +496,6 @@ export default function Gateleaf() {
     ? findings(trip).filter((f) => f.level !== "match").length
     : 0;
   const Screen = section === "Documents" ? null : screens[section];
-  const expiry = workspace.expires?.[trip.id];
   const app: App = {
     travelerId:
       trip.people.find((p) => p.id === travelerId)?.id ?? trip.people[0].id,
@@ -583,16 +614,27 @@ export default function Gateleaf() {
                 <div className="eyebrow">
                   {demo
                     ? "Fictional example"
-                    : trip.version
-                      ? "Private workspace"
-                      : "Guest trip · This tab only"}
+                    : unavailable
+                      ? "Open copy · This tab only"
+                      : trip.version
+                        ? "Private workspace"
+                        : "Guest trip · This tab only"}
                 </div>
                 <button className="tripName" onClick={() => open("rename")}>
                   <h1>{trip.title}</h1>
                   <ChevronDown />
                 </button>
                 <div className="muted">{tripDates(trip)}</div>
-                {expiry && <Retention app={app} trip={trip} expiry={expiry} />}
+                {unavailable ? (
+                  <OpenCopy trip={trip} />
+                ) : expiry ? (
+                  <Retention
+                    key={trip.id}
+                    app={app}
+                    trip={trip}
+                    expiry={expiry}
+                  />
+                ) : null}
                 {saveStatus !== "idle" && (
                   <div className="save-state" role="status">
                     {saveStatus === "saving" ? (
@@ -905,6 +947,7 @@ export default function Gateleaf() {
       {dialog === "trips" && (
         <Modal title="My trips" close={() => open(null)}>
           {warning}
+          {unavailable && <OpenCopy trip={trip} />}
           {!active && (
             <Notice>
               Guest work stays in this tab.{" "}
