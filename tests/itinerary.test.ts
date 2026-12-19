@@ -643,3 +643,57 @@ test("a planner heading with a dash keeps a single dash in the line", () => {
     "Tokyo, Yanaka & Ueno — Ueno Park",
   );
 });
+
+test("travel days keep their route; the opening journey never becomes a list of sights", () => {
+  assert.equal(
+    conciseActivity(
+      "Travel to Takayama",
+      "Take Shinkansen (bullet train) to Takayama via Nagoya (approx 4–5 hours). Settle in town. Evening stroll through Sanmachi historic district with sake breweries, old merchant houses and local eateries. Try Hida beef or local soba.",
+    ),
+    "Travel to Takayama by Shinkansen via Nagoya — Sanmachi",
+  );
+  assert.equal(
+    conciseActivity(
+      "Travel to Kyoto",
+      "Take train from Takayama to Kyoto (approx 2–3 hours via Nagoya). Settle in accommodation, ideally in central or eastern Kyoto. Light evening walk and dinner near your lodging.",
+    ),
+    "Travel from Takayama to Kyoto by train — Settle in accommodation. Light evening walk and dinner near your lodging.",
+  );
+  assert.equal(
+    conciseActivity(
+      "Takayama",
+      "Explore quiet side streets and small temples. Visit sake or miso breweries.",
+    ),
+    "Takayama — Explore quiet side streets and small temples. Visit sake breweries.",
+  );
+});
+
+test("a rewrite that reverses a journey is not offered", () => {
+  // Observed from the live provider on 20 Dec 2026.
+  assert.equal(
+    rewriteProblem(
+      "Travel to Takayama by Shinkansen — Nagoya, Sanmachi, Hida",
+      "Shinkansen from Takayama to Nagoya. Sanmachi, Hida",
+    ),
+    "reversed",
+  );
+  assert.equal(
+    rewriteProblem(
+      "Kanazawa to Kyoto: Limited Express Thunderbird to Kyoto.",
+      "Kyoto to Kanazawa by Limited Express Thunderbird.",
+    ),
+    "reversed",
+  );
+  for (const [original, proposed] of [
+    [
+      "Tokyo to Kanazawa by Shinkansen — Higashi Chaya",
+      "Shinkansen from Tokyo to Kanazawa. Higashi Chaya.",
+    ],
+    [
+      "Kyoto to Tokyo — Final walk. Shinkansen back to Tokyo.",
+      "Shinkansen from Kyoto to Tokyo.",
+    ],
+    ["Travel from Takayama to Kyoto by train", "Train from Takayama to Kyoto."],
+  ])
+    assert.equal(rewriteProblem(original, proposed), undefined, proposed);
+});

@@ -11,7 +11,7 @@ export function tidy(text: string) {
 // Alternatives, uncertainty and questions do not belong on an embassy
 // itinerary. "or" is the most common: "Tsukiji or Toyosu Market".
 const hedges =
-  /\b(?:or|either|maybe|perhaps|possibly|optional(?:ly)?|if|unless|consider|alternatively|depending|depends|might|could|whichever|e\.g|etc|such as|for example)\b|[?~…]/i;
+  /\b(?:or|either|maybe|perhaps|possibly|optional(?:ly)?|if|unless|consider|alternatively|depending|depends|might|could|whichever|ideally|preferably|e\.g|etc|such as|for example)\b|[?~…]/i;
 const hypeWords =
   "stunning|iconic|breathtaking|must[- ](?:see|visit|try)|unforgettable|magical|charming|hidden gems?|vibrant|bustling|picturesque|world[- ]famous|amazing|incredible|spectacular|delightful|quintessential|unmissable|awe[- ]inspiring|enchanting|gorgeous|memorable";
 const hype = new RegExp("\\b(?:" + hypeWords + ")\\b|!", "i");
@@ -29,7 +29,7 @@ const timeLabel =
   /^(?:(?:early|late|mid)[- ]?)?(?:morning|afternoon|evening|night|midday|noon|daytime)(?:\s*(?:\/|&|and|to|-)\s*(?:(?:early|late)\s+)?(?:morning|afternoon|evening|night))?\s*[:–—-]\s*/i;
 // Tips and reminders are not activities.
 const advice =
-  /^(?:book|reserve|wear|bring|pack|avoid|note|tip|remember|allow|plan to|aim to|expect|budget|buy tickets|go early|check (?:opening|times|the weather|availability))\b/i;
+  /^(?:book|reserve|wear|bring|pack|avoid|note|tip|try|remember|allow|plan to|aim to|expect|budget|buy tickets|go early|check (?:opening|times|the weather|availability))\b/i;
 // A first clause describing a journey leads the line on a single-city day.
 const movement =
   /^(?:arrive|arrival|land|fly|depart|departure|leave|check[- ]out|transfer|travel|head|return|take (?:the )?(?:train|shinkansen|ferry|bus|flight))\b/i;
@@ -74,10 +74,14 @@ const adjectives = new Set(
 );
 
 const heads = new Set(
-  "shop shops stall stalls restaurant café cafe bar counter spot area district street streets market temple shrine garden park museum house tour walk lunch dinner breakfast visit".split(
+  "shop stall restaurant café cafe bar counter spot area district street market temple shrine garden park museum house tour walk lunch dinner breakfast visit brewery village town lane alley hall gallery".split(
     " ",
   ),
 );
+const sharedNoun = (word: string) =>
+  heads.has(word) ||
+  heads.has(word.replace(/ies$/, "y")) ||
+  heads.has(word.replace(/s$/, ""));
 
 // Keep the first concrete option of each alternative.
 function withoutAlternatives(text: string) {
@@ -85,7 +89,7 @@ function withoutAlternatives(text: string) {
     // "if time allows" and "weather permitting" qualify a plan; keep the plan.
     .replace(/^(?:if|when)\s+[^,]{1,40},\s*/i, "")
     .replace(
-      /,?\s+(?:if|unless|depending on|weather permitting|time permitting)\b[^,.;]*/gi,
+      /,?\s+(?:if|unless|depending on|weather permitting|time permitting|ideally|preferably)\b[^,.;]*/gi,
       "",
     )
     .replace(/\b(?:maybe|perhaps|possibly|optionally)\s+/gi, "")
@@ -95,11 +99,11 @@ function withoutAlternatives(text: string) {
   const [first, second] = named.split(/,?\s+or\s+/i);
   // "a ramen or tempura shop" shares its noun: keep "a ramen shop".
   const shared = /^\p{Ll}[\p{L}'’-]*\s+(\p{Ll}+)$/u.exec(second ?? "");
-  if (shared && heads.has(shared[1]) && !first.endsWith(shared[1]))
+  if (shared && sharedNoun(shared[1]) && !first.endsWith(shared[1]))
     return (first + " " + shared[1]).trim();
   // "in a central or Shibuya-area hotel" leaves "in a central": drop that.
   const dangling =
-    /\s+(?:in|at|on|near|to|for|with|of|into)\s+(?:a|an|the)\s+(\S+)$/i.exec(
+    /\s+(?:in|at|on|near|to|for|with|of|into)\s+(?:(?:a|an|the)\s+)?(\S+)$/i.exec(
       first,
     );
   return (
@@ -395,21 +399,45 @@ export function conciseActivity(
   const sights = travel
     ? kept.slice(restates ? 1 : 0)
     : kept.filter((clause) => !movement.test(clause));
-  const found = extract(travel ? kept : sights, head + " " + lead, proper);
+  const journey = restates ? kept[0] : "";
+  const point = (word: string) =>
+    new RegExp(
+      "\\b" + word + "\\s+(" + name + "(?:\\s+" + name + ")*)",
+      "u",
+    ).exec(journey)?.[1] ?? "";
+  const via = point("via");
+  const origin = point("from");
+  const found = extract(sights, [head, lead, journey].join(" "), proper);
   const names = found.names;
   const by =
+    (journey &&
+      (namesIn(journey, proper).find((n) => transport.test(n)) ||
+        /\b(bullet train|train|ferry|bus|flight|plane)\b/i
+          .exec(journey)?.[1]
+          .toLowerCase())) ||
     found.by ||
-    (restates
-      ? (/\b(bullet train|train|ferry|bus|flight|plane)\b/i
-          .exec(kept[0])?.[1]
-          .toLowerCase() ?? "")
-      : "");
+    "";
   // "Tokyo to Kanazawa by Shinkansen", but not "Kyoto to Tokyo, then
   // depart for Delhi by Shinkansen".
   const route =
     /^[^,;]+\bto\b[^,;]+$/.test(head) && head.split(" ").length <= 6;
-  const title =
-    head && route && by && !containsWords(head, by) ? head + " by " + by : head;
+  // "Travel to Kyoto" + "from Takayama" reads "Travel from Takayama to Kyoto".
+  const from =
+    origin && route && !containsWords(head, origin)
+      ? head.replace(
+          /^(travel|journey|transfer|move)\s+to\b/i,
+          "$1 from " + origin + " to",
+        )
+      : head;
+  const title = !head
+    ? head
+    : [
+        from,
+        route && by && !containsWords(head, by) ? "by " + by : "",
+        route && via && !containsWords(from, via) ? "via " + via : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
   const prefix = lead
     ? mentionsPlace(lead, head)
       ? lead
@@ -496,6 +524,27 @@ function vocabulary(text: string) {
   return words;
 }
 
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// "to Takayama via Nagoya" must never come back as "from Takayama to
+// Nagoya": a place the original only travels to cannot become the start.
+function reversedRoute(original: string, proposed: string) {
+  const text = tidy(original);
+  const pattern = new RegExp(
+    "(?:\\bfrom\\s+|^|[.;—–]\\s*)(" + name + ")\\s+to\\s+" + name,
+    "gu",
+  );
+  for (const match of tidy(proposed).matchAll(pattern)) {
+    const start = escape(match[1]);
+    const arrives = new RegExp("\\bto\\s+" + start + "\\b", "iu").test(text);
+    const departs =
+      new RegExp("\\bfrom\\s+" + start + "\\b", "iu").test(text) ||
+      new RegExp("(?:^|[.;:—–]\\s*)" + start + "\\s+to\\b", "iu").test(text);
+    if (arrives && !departs) return true;
+  }
+  return false;
+}
+
 /**
  * Checks a proposed rewrite of one day against that day's original text.
  * Returns a reason when it must not be offered: too long, hedged, linked, or
@@ -507,6 +556,7 @@ export function rewriteProblem(original: string, proposed: string) {
   if (text.length > 150) return "long";
   if (links.test(text)) return "link";
   if (!definite(text)) return "hedged";
+  if (reversedRoute(original, text)) return "reversed";
   const known = vocabulary(original);
   for (const match of text.matchAll(word)) {
     const value = key(match[0]);
