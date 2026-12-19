@@ -359,6 +359,71 @@ test("malformed, expanded or evidence-bearing previous plans are rejected before
   );
 });
 
+test("privacy checks cover the clean refinement's edited day and every previous-plan string before admission", async (t) => {
+  const calls = t.mock.method(globalThis, "fetch", async () => {
+    throw Error("unexpected");
+  });
+  const privateText = "Passport number A1234567";
+  const base = plan();
+  const cases = [
+    { prompt: "Plan Japan using " + privateText },
+    { prompt: "Bank statement\nJanuary transactions", previousPlan: base },
+    {
+      prompt: "Keep the other days and change day 3",
+      previousPlan: {
+        ...base,
+        days: base.days.map((day, index) =>
+          index === 1 ? { ...day, activity: privateText } : day,
+        ),
+      },
+    },
+    { prompt: "Refine Japan", previousPlan: { ...base, title: privateText } },
+    {
+      prompt: "Refine Japan",
+      previousPlan: {
+        ...base,
+        summary: "Bank statement\nJanuary transactions",
+      },
+    },
+    {
+      prompt: "Refine Japan",
+      previousPlan: { ...base, assumptions: [privateText] },
+    },
+    {
+      prompt: "Refine Japan",
+      previousPlan: { ...base, questions: [privateText] },
+    },
+    {
+      prompt: "Refine Japan",
+      previousPlan: {
+        ...base,
+        days: [{ ...base.days[0], place: privateText }],
+      },
+    },
+  ];
+  for (const payload of cases) {
+    assert.equal(planningRequestSchema.safeParse(payload).success, true);
+    const response = await POST(request(payload));
+    assert.equal(response.status, 422);
+    const result = await response.json();
+    assert.equal(result.code, "planning_privacy");
+    assert.match(result.error, /Nothing was sent to AI/);
+  }
+  await assert.rejects(
+    planJourney("Bank statement\nJanuary transactions"),
+    planningCode("planning_privacy"),
+  );
+  await assert.rejects(
+    planJourney("Refine Japan", undefined, { ...base, summary: privateText }),
+    planningCode("planning_privacy"),
+  );
+  assert.equal(calls.mock.callCount(), 0);
+  assert.equal(
+    database().prepare("SELECT COUNT(*) AS n FROM limits").get()?.n,
+    0,
+  );
+});
+
 test("one maximum-size plan and prompt fit the bounded JSON body even with six-byte escaping", async (t) => {
   const escaped = (length: number) => "\u0000".repeat(length);
   const previousPlan = {

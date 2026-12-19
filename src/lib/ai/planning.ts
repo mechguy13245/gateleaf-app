@@ -11,6 +11,7 @@ import {
   type PlanningPlan,
 } from "../planning";
 import { modelInfo, readerIssue } from ".";
+import { checkPrivacy } from "./redaction";
 
 export class PlanningError extends Error {
   constructor(
@@ -20,6 +21,34 @@ export class PlanningError extends Error {
   ) {
     super(message);
   }
+}
+
+// Check each original string before constructing JSON: serializing first hides
+// line starts used to identify records such as a pasted bank statement.
+export function assertPlanningPrivacy(
+  prompt: string,
+  previousPlan?: PlanningPlan,
+) {
+  const values = [prompt];
+  if (previousPlan)
+    values.push(
+      previousPlan.title,
+      previousPlan.summary,
+      ...previousPlan.assumptions,
+      ...previousPlan.days.flatMap((day) => [day.place, day.activity]),
+      ...previousPlan.questions,
+    );
+  if (
+    values.some((value) => {
+      const result = checkPrivacy(value.normalize("NFKC"));
+      return result.removeRecord || result.count > 0;
+    })
+  )
+    throw new PlanningError(
+      "Remove private identifiers and financial records from your request and plan before trying again. Nothing was sent to AI.",
+      422,
+      "planning_privacy",
+    );
 }
 
 export const planningInstructions = `You help a traveler begin and refine a provisional Japan leisure-trip outline from one request. Use the supplied preferences and follow-up answers. A broad request such as "Help me plan a journey to Japan" or "Japan" is enough to start. No account, documents, bookings or exact dates are needed.
@@ -186,6 +215,7 @@ export async function planJourney(
       400,
       "planning_input",
     );
+  assertPlanningPrivacy(parsed.data.prompt, parsed.data.previousPlan);
   const info = modelInfo();
   if (readerIssue(info)) throw unavailableAccess();
   const deadline = AbortSignal.timeout(timeoutMs);

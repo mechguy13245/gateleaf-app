@@ -1,4 +1,9 @@
-import { planJourney, PlanningError, planningStatus } from "@/lib/ai/planning";
+import {
+  assertPlanningPrivacy,
+  planJourney,
+  PlanningError,
+  planningStatus,
+} from "@/lib/ai/planning";
 import { planningRequestSchema } from "@/lib/planning";
 import { sameOrigin } from "@/lib/server/auth";
 import {
@@ -115,6 +120,7 @@ export async function POST(req: Request) {
         "planning_origin",
       );
     const input = await readPlanningRequest(req);
+    assertPlanningPrivacy(input.prompt, input.previousPlan);
     if (planningStatus().issue)
       throw new PlanningError(
         "The trip planner is temporarily unavailable. Your request is still here; try again later or start a blank plan.",
