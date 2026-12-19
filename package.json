@@ -1,0 +1,49 @@
+{
+  "name": "gateleaf-app",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "dev": "next dev -p 3026 -H 127.0.0.1",
+    "build": "next build",
+    "start": "next start -p 3026 -H 127.0.0.1",
+    "lint": "eslint .",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "verify:ai": "tsx scripts/verify-ai.ts",
+    "test:e2e": "playwright test",
+    "test:live": "GATELEAF_LIVE_AI=1 playwright test live.spec.ts",
+    "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run test:e2e",
+    "samples": "tsx scripts/examples.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
+    "@aws-sdk/client-bedrock-runtime": "^3.1194.0",
+    "@fontsource-variable/dm-sans": "5.3.1",
+    "@fontsource-variable/newsreader": "5.3.1",
+    "@napi-rs/canvas": "^1.2.1",
+    "docx": "^9.18.0",
+    "lucide-react": "1.94.0",
+    "next": "16.5.3",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
+    "react": "19.2.9",
+    "react-dom": "19.2.9",
+    "sharp": "^0.35.6",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "16.5.3",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
+    "typescript": "^6.0.3"
+  },
+  "type": "module"
+}

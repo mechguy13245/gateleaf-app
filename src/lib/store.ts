@@ -1,0 +1,124 @@
+import { z } from "zod";
+import { tripSchema } from "./types";
+import {
+  authenticate,
+  currentUser,
+  requireUser,
+  sameOrigin,
+  signOut,
+  verifyErase,
+} from "./server/auth";
+import { rateLimit, StoreError } from "./server/db";
+import { eraseAccount, mutate, purgeExpired, workspace } from "./server/trips";
+
+export { requireUser, sameOrigin, rateLimit, StoreError };
+
+const password = z.string().max(128);
+const tripId = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{1,100}$/)
+  .refine((id) => !(id in Object.prototype));
+const bodySchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.enum(["register", "login"]),
+    username: z.string().max(64),
+    password,
+  }),
+  z.object({ action: z.literal("logout") }),
+  z.object({ action: z.literal("erase"), password }),
+  z.object({
+    action: z.literal("save"),
+    trip: tripSchema.extend({ id: tripId }),
+  }),
+  z.object({
+    action: z.enum(["delete", "invite", "revoke"]),
+    tripId,
+    version: z.number().int().optional(),
+  }),
+  z.object({ action: z.literal("accept"), token: z.string().min(1).max(128) }),
+  z.object({ action: z.literal("status"), tripId, done: z.boolean() }),
+]);
+
+async function readAction(req: Request) {
+  if (
+    req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !==
+    "application/json"
+  ) {
+    throw new StoreError(415, "Use a JSON request.");
+  }
+  const reader = req.body?.getReader();
+  if (!reader) throw new StoreError(400, "Request missing.");
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    total += chunk.value.byteLength;
+    if (total > 1100 * 1024) {
+      await reader.cancel();
+      throw new StoreError(413, "This request is too large.");
+    }
+    chunks.push(chunk.value);
+  }
+  try {
+    return bodySchema.parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+  } catch {
+    throw new StoreError(
+      400,
+      "Check the request and field lengths and try again.",
+    );
+  }
+}
+
+function json(data: unknown, status = 200, cookie?: string) {
+  return Response.json(data, {
+    status,
+    headers: {
+      "Cache-Control": "private, no-store, max-age=0",
+      "X-Content-Type-Options": "nosniff",
+      "Cross-Origin-Resource-Policy": "same-origin",
+      ...(cookie ? { "Set-Cookie": cookie } : {}),
+    },
+  });
+}
+
+export async function handleWorkspace(req: Request) {
+  try {
+    if (req.method === "GET") {
+      purgeExpired();
+      return json(workspace(currentUser(req)));
+    }
+    if (!sameOrigin(req))
+      throw new StoreError(403, "Please use Gateleaf from the original site.");
+    const input = await readAction(req);
+    purgeExpired();
+    if ("username" in input) {
+      const { user, cookie } = await authenticate(req, input);
+      return json(workspace(user), 200, cookie);
+    }
+    if (input.action === "logout") {
+      if (req.headers.has("X-Gateleaf-User") && currentUser(req))
+        requireUser(req);
+      return json(workspace(null), 200, signOut(req));
+    }
+    const user = requireUser(req);
+    rateLimit("workspace/" + user.id, 240, 60_000);
+    if (input.action === "erase") {
+      await verifyErase(req, user, input.password);
+      eraseAccount(user);
+      return json(workspace(null), 200, signOut(req));
+    }
+    if (input.action === "accept" || input.action === "invite") {
+      rateLimit("invitation/" + user.id, 20, 5 * 60_000);
+    }
+    return json(mutate(user, input));
+  } catch (error) {
+    if (error instanceof StoreError)
+      return json({ error: error.message }, error.status);
+    // No trip text, cookies, file names, database messages or credentials in logs or responses.
+    return json(
+      { error: "The workspace is temporarily unavailable. Please try again." },
+      500,
+    );
+  }
+}

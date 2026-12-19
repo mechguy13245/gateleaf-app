@@ -1,0 +1,220 @@
+import { useState } from "react";
+import {
+  Check,
+  TriangleAlert,
+  ArrowRight,
+  PenLine,
+  MessageCircleQuestion,
+} from "lucide-react";
+import { type Finding, findings, validDate } from "@/lib/rules";
+import { fmt, labels, makeDays } from "@/lib/trip";
+import type { FieldKey } from "@/lib/types";
+import { type App, Modal, Notice, PanelTitle } from "./shared";
+import { Manual, FactsList } from "./Documents";
+const align: Record<string, FieldKey> = {
+  draftArrival: "arrival",
+  draftReturn: "returnDate",
+  draftHotel: "hotel",
+};
+function Correction({
+  app,
+  issue,
+  close,
+}: {
+  app: App;
+  issue: Finding;
+  close: () => void;
+}) {
+  const { trip } = app;
+  const key = issue.id as FieldKey;
+  const source = align[key],
+    value = trip.facts[source]!;
+  const facts = { ...trip.facts, [key]: value };
+  const [days, setDays] = useState(() =>
+    makeDays(facts, trip.days, key === "draftHotel"),
+  );
+  const changed = days.filter(
+    (d) => d.date === trip.facts[key] || d.date === value,
+  );
+  const removed = trip.days.filter((d) => !days.some((n) => n.date === d.date));
+  return (
+    <Modal title="Preview the correction" close={close}>
+      <p>
+        Change {labels[key].toLowerCase()} from <b>{fmt(trip.facts[key])}</b> to{" "}
+        <b>{fmt(value)}</b>. The submitted copies stay unchanged.
+      </p>
+      {removed.length > 0 && (
+        <Notice>
+          This removes rows outside the confirmed stay from the new draft. Check{" "}
+          {removed.map((d) => fmt(d.date)).join(", ")}.
+        </Notice>
+      )}
+      {key === "draftHotel" ? (
+        <p>
+          Replace the overnight stay and contact fields with the confirmed
+          booking for covered nights. Check any uncovered nights in the editor.
+        </p>
+      ) : (
+        changed.map((d) => (
+          <label key={d.date}>
+            Activity on {fmt(d.date)}
+            <textarea
+              maxLength={500}
+              placeholder="Add your actual plans"
+              value={d.activity}
+              onChange={(e) =>
+                setDays(
+                  days.map((row) =>
+                    row.date === d.date
+                      ? { ...row, activity: e.target.value }
+                      : row,
+                  ),
+                )
+              }
+            />
+          </label>
+        ))
+      )}
+      <button
+        className="primary"
+        disabled={app.busy}
+        onClick={async () => {
+          if (
+            await app.save(
+              {
+                ...trip,
+                facts,
+                days,
+                origins: { ...trip.origins, [key]: "manual" },
+                reviewed: false,
+              },
+              "Schedule",
+              "Draft corrected. Review the schedule before printing.",
+            )
+          )
+            close();
+        }}
+      >
+        Apply to draft <ArrowRight />
+      </button>
+    </Modal>
+  );
+}
+export default function Checks({ app }: { app: App }) {
+  const { trip } = app;
+  const list = findings(trip);
+  const [manual, setManual] = useState(false),
+    [correction, setCorrection] = useState<Finding | null>(null);
+  const concerns = list.filter((f) => f.level !== "match").length;
+  const canAlign =
+    validDate(trip.facts.arrival) &&
+    validDate(trip.facts.returnDate) &&
+    makeDays(trip.facts).length > 0;
+  return (
+    <div className="columns">
+      <div className="stack">
+        <section className="card pad stack">
+          <PanelTitle
+            title={
+              concerns
+                ? concerns === 1
+                  ? "One item to review"
+                  : concerns + " items to review"
+                : "Your details agree"
+            }
+          >
+            These checks compare the information you provided. They don’t
+            determine visa eligibility.
+          </PanelTitle>
+          {list.map((f) => {
+            const good = f.level === "match",
+              Icon = good
+                ? Check
+                : f.level === "issue"
+                  ? TriangleAlert
+                  : MessageCircleQuestion;
+            return (
+              <div className={"finding " + f.level} key={f.id}>
+                <div className="row">
+                  <Icon />
+                  <h3>{f.title}</h3>
+                </div>
+                <p>{f.detail}</p>
+                {f.keys.some((k) => trip.facts[k]) && (
+                  <details className="proof" open={f.level === "issue"}>
+                    <summary>Source details</summary>
+                    <FactsList trip={trip} keys={f.keys} />
+                  </details>
+                )}
+                {!good && (
+                  <div className="row wrap">
+                    {align[f.id] && canAlign && (
+                      <button
+                        className="primary compact"
+                        onClick={() => setCorrection(f)}
+                      >
+                        Review correction
+                      </button>
+                    )}
+                    {f.id.startsWith("row-") || f.id === "no-rows" ? (
+                      <button
+                        className="link"
+                        onClick={() => app.go("Schedule")}
+                      >
+                        Edit schedule <ArrowRight />
+                      </button>
+                    ) : (
+                      <button className="link" onClick={() => setManual(true)}>
+                        Edit details
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          <button className="primary" onClick={() => app.go("Schedule")}>
+            Open schedule <ArrowRight />
+          </button>
+        </section>
+      </div>
+      <aside className="stack">
+        <section className="card pad stack">
+          <PanelTitle
+            title="Travel dates"
+            action={
+              <button className="link" onClick={() => setManual(true)}>
+                <PenLine />
+                Edit
+              </button>
+            }
+          />
+          <FactsList
+            trip={trip}
+            keys={["departure", "arrival", "returnDate", "checkIn", "checkOut"]}
+          />
+          <button className="border-btn" onClick={() => app.go("Documents")}>
+            Add documents
+          </button>
+        </section>
+        {trip.filings.length > 0 && (
+          <Notice>
+            Changes to your draft leave {trip.filings.length} submitted{" "}
+            {trip.filings.length === 1 ? "copy" : "copies"} untouched.{" "}
+            <button className="link" onClick={() => app.go("Filing")}>
+              Review filings
+            </button>
+          </Notice>
+        )}
+      </aside>
+      {manual && <Manual app={app} close={() => setManual(false)} />}
+      {correction && (
+        <Correction
+          app={app}
+          issue={correction}
+          close={() => setCorrection(null)}
+        />
+      )}
+    </div>
+  );
+}
