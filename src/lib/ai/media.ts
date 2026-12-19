@@ -31,8 +31,13 @@ export const sensitiveMessage =
 // Reject clear identifiers before a provider sees the text. This is a best-effort
 // check, not OCR or a guarantee that an image contains no personal data.
 export function rejectSensitive(text: string) {
+  // A checklist can start with "Bank statement required". Never exempt the
+  // rest of the text from the separate identifier and balance checks.
+  const financialRecord =
+    /^\s*(?:bank statement|statement of account|income tax return)\b(?!\s+(?:is\s+)?(?:required|requested|needed)\b)/im;
   if (
-    /(?:\bP<[A-Z]{3}[A-Z<]{20,}|\b(?:passport|visa|aadhaar|account|card)\s*(?:no\.?|number|#|:)\s*[:#-]?\s*[A-Z]{0,3}[\d -]{6,}|\b[A-Z]{5}\d{4}[A-Z]\b|^\s*(?:bank statement|statement of account|income tax return)\b|\b(?:closing balance|opening balance|taxable income)\s*[:₹$£\d]|\b(?:\d[ -]?){15,19}\b)/i.test(
+    financialRecord.test(text) ||
+    /(?:\bP<[A-Z]{3}[A-Z<]{20,}|\b(?:passport|visa|aadhaar|account|card)\s*(?:no\.?|number|#|:)\s*[:#-]?\s*[A-Z]{0,3}[\d -]{6,}|\b[A-Z]{5}\d{4}[A-Z]\b|\b(?:closing balance|opening balance|taxable income)\s*[:₹$£\d]|\b(?:\d[ -]?){15,19}\b)/i.test(
       text,
     )
   )
