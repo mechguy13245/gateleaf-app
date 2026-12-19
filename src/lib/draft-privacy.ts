@@ -20,6 +20,9 @@ export function privateDraft(trip: Trip) {
     plan?.summary,
     ...(plan?.assumptions ?? []),
     ...(plan?.questions ?? []),
-    ...(plan?.days.flatMap((day) => [day.place, day.activity]) ?? []),
+    plan?.transport,
+    ...(plan?.tips ?? []),
+    ...(plan?.days.flatMap((day) => [day.place, day.activity, day.base]) ??
+      []),
   ].some((text) => !!text && privateDraftText(text));
 }

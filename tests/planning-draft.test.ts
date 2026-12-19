@@ -169,6 +169,22 @@ test("detected sensitive pending text is not cached, including full-record line 
         ],
       },
     },
+    {
+      prompt: "Japan",
+      plan: {
+        ...plan,
+        days: [
+          {
+            day: 1,
+            place: "Tokyo",
+            activity: "Senso-ji at opening",
+            base: "Passport number A1234567",
+          },
+        ],
+      },
+    },
+    { prompt: "Japan", plan: { ...plan, transport: "Passport number A1234567" } },
+    { prompt: "Japan", plan: { ...plan, tips: ["Passport number A1234567"] } },
   ]) {
     const trip = { ...newTrip(), planning };
     assert.equal(privateDraft(trip), true);
