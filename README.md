@@ -2,7 +2,7 @@
 
 A pilot for **Japan trip planning and travel paperwork**. Start in Plan with an idea, without an account, bookings or uploads. Refine a provisional outline, then add known dates when ready. Documents separately extracts facts from redacted confirmations and notes; Gateleaf checks those facts, helps build a Schedule of Stay and preserves each traveler's declared filing. The traveler reviews, signs, prints and submits independently.
 
-Before continuing development, read the [documentation index](docs/README.md), [product contract](docs/product-contract.md) and [decision ledger](docs/decisions.md). The prompt-first and 13-issue fixes are implemented in the working source; final integrated acceptance is still in progress at this 19 December amendment. The [original UX audit](docs/ux-audit-2026-12-19.md) preserves the failure and [acceptance report](docs/ux-fixes-2026-12-19.md) records the tested build/results. Source implementation does not mean production has deployed.
+Before continuing development, read the [documentation index](docs/README.md), [product contract](docs/product-contract.md) and [decision ledger](docs/decisions.md). The prompt-first and 13-issue fixes passed local acceptance on 19 December and are running at localhost:3026; hosted publication remains a separate scheduled step. The [original UX audit](docs/ux-audit-2026-12-19.md) preserves the failure and [acceptance report](docs/ux-fixes-2026-12-19.md) records the tested build/results. Source implementation does not mean production has deployed.
 
 ## Start locally
 

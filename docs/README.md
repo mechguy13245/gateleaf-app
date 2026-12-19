@@ -4,7 +4,7 @@ Read these documents before adopting or changing product behavior. This index se
 
 ## Read first
 
-1. [Product contract](product-contract.md): prompt-first planning and evidence workflows, their privacy boundaries, and the acceptance still required for this release.
+1. [Product contract](product-contract.md): prompt-first planning and evidence workflows, their privacy boundaries, and the distinction between local acceptance and hosted publication.
 2. [Decision ledger](decisions.md): adopted choices, reasons, implementation status, acceptance requirements and supersession. Read the 19 December implementation amendments first; they update the original not-implemented statements without erasing their rationale.
 3. [Current UX audit](ux-audit-2026-12-19.md): the original prompt-first failure, observed user gaps, and closure evidence as verification proceeds. A passing build does not close these findings.
 4. [Operations](operations.md): local and hosted storage, provider configuration, account isolation, release verification and recovery.
@@ -13,7 +13,7 @@ Read these documents before adopting or changing product behavior. This index se
 
 | Document | Purpose and limits |
 | --- | --- |
-| [13-issue acceptance report](ux-fixes-2026-12-19.md) | Coordinator-owned tested build, repeated user goals, remaining gaps and final results as verification completes. Check its current status before claiming acceptance or release. |
+| [13-issue acceptance report](ux-fixes-2026-12-19.md) | Coordinator-owned tested build, repeated user goals, final local results and remaining hosted verification. Check its current status before claiming acceptance or release. |
 | [Earlier 29-issue follow-up](traveler-audit.md) | Regression expectations for the first audit. Its “arrive without bookings” row checked guidance, not open-ended planning. It is not evidence that all first-use goals work. |
 | [Traveler scenarios](traveler-tests.md) | Research-informed fictional examples and the scope of the initial test run. Reported counts belong to that run. |
 | [Evaluation guide](evaluation.md) | Fixed evidence-validation and workflow benchmark, scoring and repair procedure. |
@@ -28,7 +28,7 @@ The sibling landing repository contains `docs/desktop.webp`, `docs/mobile.webp` 
 
 ## Current implementation record
 
-The user authorized fixing all 13 findings on 19 December. The working source now includes a guest Plan entry, provisional outlines and refinement, explicit transfer into a draft schedule, contextual intake recovery, per-tab recovery for planning and notes, account-bound autosave, and mobile schedule/dialog fixes. The [GL-017–GL-024 amendments](decisions.md#19-december-2026-implementation-amendments) record the adopted choices and interim evidence. Full integration and final acceptance are still in progress; this documentation is not a claim that the hosted release has changed. The [acceptance report](ux-fixes-2026-12-19.md) owns the exact tested build and final results.
+The user authorized fixing all 13 findings on 19 December. The working source now includes a guest Plan entry, provisional outlines and refinement, explicit transfer into a draft schedule, contextual intake recovery, per-tab recovery for planning and notes, account-bound autosave, and mobile schedule/dialog fixes. The [GL-017–GL-024 amendments](decisions.md#19-december-2026-implementation-amendments) record the adopted choices and interim evidence. Local integration and acceptance are complete under GL-025; this documentation is not a claim that the hosted release has changed. The [acceptance report](ux-fixes-2026-12-19.md) owns the exact tested build and final results.
 
 ## Updating the record
 

@@ -1,6 +1,6 @@
 # Gateleaf product contract
 
-Amended 19 December 2026 after the user authorized fixing all 13 UX findings. Read [the decision ledger](decisions.md) for rationale, sources and supersession. “Implemented” below describes the current working source. Final integrated acceptance and production publication remain unconfirmed in this amendment; consult the [acceptance report](ux-fixes-2026-12-19.md) and release coordinator for tested and hosted revisions.
+Amended 19 December 2026 after the user authorized fixing all 13 UX findings. Read [the decision ledger](decisions.md) for rationale, sources and supersession. “Implemented” below describes the current working source. Local integrated acceptance is complete under GL-025; production publication remains scheduled. Consult the [acceptance report](ux-fixes-2026-12-19.md) and release coordinator for tested and hosted revisions.
 
 ## Current implementation
 
@@ -16,7 +16,7 @@ Sources: [planner](../src/components/Planner.tsx), [planning boundary](../src/li
 
 ## Accepted requirement: start with one prompt
 
-**Status: implemented in working source; final acceptance in progress. Decisions GL-002 and GL-017–GL-024.** The original GL-002 record preserves why the earlier document-first implementation failed.
+**Status: implemented and accepted locally; hosted publication remains scheduled. Decisions GL-002 and GL-017–GL-025.** The original GL-002 record preserves why the earlier document-first implementation failed.
 
 A person must be able to begin with a request such as “Help me plan a journey to Japan,” without first possessing or uploading bookings. The first response must make useful progress or ask a necessary, understandable follow-up. Unknown dates or missing documents are normal starting conditions, not failed document extractions.
 
