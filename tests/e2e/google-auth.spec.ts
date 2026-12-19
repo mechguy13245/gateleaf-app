@@ -379,6 +379,8 @@ test.describe("inside an in-app browser", () => {
     context.on("page", () => popups++);
     await mockGoogle(context);
     await page.goto("/");
+    const bookings = button(page, "I already have bookings");
+    if (await bookings.isVisible()) await bookings.click();
     await button(page, "Enter manually").click();
     await page
       .getByLabel("Accommodation", { exact: true })

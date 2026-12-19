@@ -103,6 +103,9 @@ test.describe("trip-based retention", () => {
     await page.getByLabel("Password").fill(randomUUID());
     await button(page, "Create account").click();
     await expect(page.locator(".account")).toBeVisible();
+    // Newer Plan homes keep manual entry behind "I already have bookings".
+    const bookings = button(page, "I already have bookings");
+    if (await bookings.isVisible()) await bookings.click();
     await button(page, "Enter manually").click();
     for (const [name, value] of [
       ["Depart India", "2027-04-02"],

@@ -38,6 +38,9 @@ async function erase(page: Page, username: string, password: string) {
 }
 
 async function enterPrivateTrip(page: Page, hotel: string) {
+  // Newer Plan homes keep manual entry behind "I already have bookings".
+  const bookings = button(page, "I already have bookings");
+  if (await bookings.isVisible()) await bookings.click();
   await button(page, "Enter manually").click();
   const form = page.getByRole("dialog", { name: "Travel details" });
   for (const [name, value] of [
@@ -297,6 +300,8 @@ test("closing an invitation and signing up later never joins the trip", async ({
     ).toBeVisible();
     await button(visitor, "Close").click();
     // Later the visitor saves their own trip with a new account.
+    const bookings = button(visitor, "I already have bookings");
+    if (await bookings.isVisible()) await bookings.click();
     await button(visitor, "Enter manually").click();
     await visitor
       .getByLabel("Accommodation", { exact: true })
