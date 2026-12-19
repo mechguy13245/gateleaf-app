@@ -127,6 +127,7 @@ When changing a decision, add a dated entry or amendment, identify its source an
 - **User consequence:** committed/pushed code may remain prepared while the hosted app is on an earlier revision. Communicate that difference plainly; queued, building and ready are separate states.
 - **Acceptance:** at continuation, verify current main, required checks, existing deployment state, exact ready revision and hosted user journeys. Do not create duplicate schedules or deploy attempts. Consult the active coordinator for current schedule/source state; this ledger is not a live deployment inventory.
 - **Supersession:** remains in effect unless the user changes it. This record does not authorize a paid subscription.
+- **Later amendment:** GL-057 replaces the coordinated CLI release with Git auto-deployment from public repositories; the free plan itself stays.
 
 ## GL-013 — Keep browser work in the background
 
@@ -331,3 +332,23 @@ Reserved entry numbers for the parallel work streams: GL-031–GL-033 document u
     - deep-link behaviour with the workspace available and unavailable.
   - Result: 5 passed on the coordinator checkout. Desktop and iPhone screenshots were reviewed.
 - **Supersession:** supersedes GL-016's planned USD tiers. Keeps GL-016's rule that a planned price must not imply a working purchase. A real checkout, entitlements or a price change needs its own decision.
+
+## GL-057 — Public repositories with Vercel Git auto-deployment
+
+- **Date/source:** 19 December 2026, about 23:50 IST.
+  - The user asked for the Gateleaf projects in the Helion Vercel account to deploy automatically from GitHub, like the other apps.
+  - When told that the free plan links only public organization repositories, the user chose to make both repositories public and link them.
+- **Status:** accepted. **Implementation:** implemented.
+  - `mechguy13245/gateleaf-app` and `mechguy13245/gateleaf-landing` are public.
+  - The `gateleaf-app` and `gateleaf-landing` Vercel projects (Hobby) are Git-linked with production branch `main`.
+- **Decision and rationale:**
+  - The earlier attempt to link the private repositories returned 409. SealByte, Veritas, Siftwake and VidLash deploy from public repositories in the same organization.
+  - Before the change, the coordinator scanned both repositories' full history for credentials, keys, tokens, `.env` files and personal contact data. Only synthetic examples and GitHub no-reply authors were found.
+  - Neither repository has Actions secrets, and CI uses none, so existing workflow logs contain only synthetic test output.
+- **User consequence:**
+  - Source, tests and the documentation, including this ledger and the audits, are publicly readable.
+  - Every push to `main` deploys to production. Main must be verified before each push, because CI no longer runs before a release.
+  - A push made while the daily deployment limit is exhausted is not deployed. It has to be redeployed after the limit resets.
+  - Production can change between the scheduled release windows. The 20 December jobs verify the deployed revision and hosted behaviour instead of publishing it.
+- **Acceptance/evidence:** both repositories return HTTP 200 to an unauthenticated GitHub API read. Vercel reports `link.type=github` and `productionBranch=main` for both projects. The first Git deployment and its hosted checks are recorded with the coordinator's acceptance.
+- **Supersession:** amends GL-012's release mechanics: the CLI-only publication and the single release continuation. It keeps the free plan, the ban on paid upgrades and the ban on switching accounts to evade quota. GL-013's background-browser rule is unchanged.

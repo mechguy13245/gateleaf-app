@@ -18,14 +18,24 @@ The app fails closed on Vercel if the hosted database or encryption key is missi
 
 GitHub `main` is the release source. After deployment, verify `/api/health`, anonymous workspace access, sign-up/sign-in, saving and reloading across independent instances, conflicting edits, account deletion, document analysis and the exact Google callback. Keep database backups and the encryption key in separate protected storage. The SQLite backup commands below apply only to local mode; hosted recovery uses Postgres backups and the matching Gateleaf key.
 
-The current Vercel plan rejects Git integration for this private organization repository. Publish the clean, pushed `main` checkout using the supported Vercel CLI:
+Since 19 December 2026 (GL-057), the repository is public and the `gateleaf-app` Vercel project is linked to it through Vercel's Git integration, with production branch `main`. **Every push to `main` starts a production deployment.**
+- Run lint, types, unit tests, the build and the affected browser suites before pushing. GitHub Actions runs alongside the deployment; it does not gate it.
+- If the free plan's daily deployment limit is reached, that push is not deployed. Deploy again after the limit resets, with a new push or `vercel redeploy` of the latest `main` deployment; Vercel does not retry by itself.
+- The CLI path remains a fallback for a clean, pushed `main` checkout:
 
 ```sh
 vercel deploy --prod --yes --project gateleaf-app
 GATELEAF_DEPLOYMENT_URL=https://gateleaf-app.vercel.app GATELEAF_VERIFY_DEPLOYMENT=1 node --import tsx scripts/verify-deployment.ts
 ```
 
-Confirm the deployment is READY at the pushed commit before running verification. The verifier creates and removes two synthetic accounts, checks saved-trip isolation and conflicting edits, and submits synthetic text, PDF and image inputs to the configured provider. It incurs three analysis requests. Git pushes alone do not publish this project while Git integration is unavailable. Deployment uploads exclude local scripts together with their evaluation fixtures; type checking remains enabled for the uploaded application.
+Confirm the deployment is READY at the pushed commit before running verification. Git deployments record the commit SHA in the deployment metadata.
+
+The verifier:
+- creates and removes two synthetic accounts;
+- checks saved-trip isolation and conflicting edits;
+- submits synthetic text, PDF and image inputs to the configured provider, which uses three analysis requests.
+
+Deployment uploads exclude local scripts and their evaluation fixtures. Type checking remains enabled for the uploaded application.
 
 ## Run one local instance
 
