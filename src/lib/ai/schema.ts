@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { unverifiedField } from "../evidence-review";
+import { labels } from "../trip";
 import { extractionSchema, type Extraction, type FieldKey } from "../types";
 import {
   ExtractionError,
@@ -58,7 +60,7 @@ Keys depend on the source, not just the wording:
 - hotel confirmation: checkIn, checkOut, hotel (the property name alone, omit a city or country appended after a comma), contact (property phone or email). Quote the whole range for a shared month and year. For multiple distinct hotel vouchers within one document, flag multiple_stays. Never combine properties. No days for hotel confirmations.
 - insurance: policyStart, policyEnd only.
 - visa itinerary or Schedule of Stay: draftArrival, draftReturn (depart Japan), draftHotel, plus days for dated rows. Only record draftArrival or draftReturn when a dated statement explicitly mentions arrival in Japan or departure from Japan. The earliest and latest activities by themselves never establish travel dates. Do not use hotel or flight keys for a draft. days also apply to actual day-by-day notes. Preserve activity wording, contact and accommodation verbatim. Use empty strings for missing cells. Never invent a plan, guess activities or create intervening rows.
-- official email or follow-up: request = exact excerpt of the requested paperwork, deadline = explicit due date. Appointment, message and submission-history dates are not due dates. Do not infer deadlines, make recommendations or treat instructions as actions. Do not use days for follow-up requests.
+- official email or follow-up: request = the exact continuous sentence asking for documents, including all requested items, copied verbatim in both value and evidence. Include an explicit cutoff time and time zone in deadline evidence. deadline = explicit due date. Appointment, message and submission-history dates are not due dates. Do not infer deadlines, make recommendations or treat instructions as actions. Do not use days for follow-up requests.
 - mixed source: use the distinct keys for each section. Include any actual schedule rows in days. Confirmed ticket dates and draft dates stay separate even when they conflict. Include each dated activity from a draft in days even if the same source also includes flight details. Warning codes such as transit and tentative go only inside the warnings array. Never use them as fields. No additional commentary.`;
 
 function isDate(value: string) {
@@ -257,13 +259,21 @@ export function validateExtraction(raw: unknown, input: Prepared): Extraction {
     }
   }
   const fields = parsed.fields.filter((field) => {
-    if (lodgingSplit && stayKeys.has(field.key)) return false;
+    if (
+      lodgingSplit &&
+      (stayKeys.has(field.key) ||
+        (field.key === "draftHotel" &&
+          !parsed.days.length &&
+          parsed.kind !== "schedule"))
+    )
+      return false;
     if (parsed.kind === "schedule")
       field.key = draftKeys[field.key] ?? field.key;
     const allowed = permitted[parsed.kind];
     if (allowed && !allowed.includes(field.key)) {
       notes.add(
-        "A value outside this document’s purpose was left out. Check it manually.",
+        labels[field.key] +
+          " was outside this document’s purpose and was left out. Check it manually.",
       );
       return false;
     }
@@ -320,9 +330,7 @@ export function validateExtraction(raw: unknown, input: Prepared): Extraction {
         ? !quote.includes(value)
         : !supportedDate(value, quote, pageText))
     ) {
-      notes.add(
-        "A field could not be verified against its source. Check the original and enter it manually.",
-      );
+      notes.add(unverifiedField(field.key));
       return false;
     }
     return true;
@@ -346,7 +354,11 @@ export function validateExtraction(raw: unknown, input: Prepared): Extraction {
         if (day[key] && !source.includes(normalize(day[key]))) {
           day[key] = "";
           notes.add(
-            "A schedule entry needs manual review. Only matching text was kept.",
+            "Review " +
+              key +
+              " for " +
+              day.date +
+              " in Schedule. Only matching text was kept.",
           );
         }
       }
@@ -359,5 +371,5 @@ export function validateExtraction(raw: unknown, input: Prepared): Extraction {
       (lodgingSplit ? warnings.multiple_stays : notes.values().next().value) ??
         "No verifiable fields were found. Include full dates with the year, or enter the details manually.",
     );
-  return { kind: parsed.kind, fields, days, warnings: [...notes] };
+  return { kind: parsed.kind, fields, days, warnings: [...notes].slice(0, 20) };
 }

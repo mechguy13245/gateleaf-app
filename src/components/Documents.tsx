@@ -1,10 +1,13 @@
 import MaskImage from "./MaskImage";
 import { checkPrivacy, sensitiveMessage } from "@/lib/ai/redaction";
-import { factId, alignChangedStays } from "@/lib/guidance";
-import { useGuide } from "./Guidance";
-import { ChangePreview } from "./ChangePreview";
 import { StayEditor, StayList } from "./Stays";
-import { isStayKey, primaryStay, splitStays, withStays } from "@/lib/stays";
+import {
+  isStayKey,
+  splitStays,
+  withStays,
+  primaryStay,
+  staysFor,
+} from "@/lib/stays";
 import { useState, useEffect, useRef } from "react";
 import {
   ArrowRight,
@@ -21,206 +24,47 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import {
-  fieldKeys,
-  type Source,
-  type Facts,
-  type FieldKey,
-  type Trip,
-} from "@/lib/types";
+import { fieldKeys, type Source, type FieldKey, type Trip } from "@/lib/types";
 import {
   applyEvidence,
   fmt,
   isoToday,
   isDate,
-  kinds,
   labels,
   removeSource,
   uid,
 } from "@/lib/trip";
-import { type App, Modal, Notice, PanelTitle, spin } from "./shared";
+import { type App, Notice, PanelTitle, spin } from "./shared";
 import { validDate } from "@/lib/rules";
 
-const groups: [string, FieldKey[]][] = [
-  ["Journey", ["departure", "arrival", "returnDate"]],
-  ["Stay", ["checkIn", "checkOut", "hotel", "contact"]],
-  [
-    "Existing schedule (optional)",
-    ["draftArrival", "draftReturn", "draftHotel"],
-  ],
-  ["Optional policy dates", ["policyStart", "policyEnd"]],
-  ["Document request (optional)", ["deadline", "request"]],
-];
-export function FactInput({
-  id,
-  field,
-  value,
-  change,
-}: {
-  id?: string;
-  field: FieldKey;
-  value: string;
-  change: (s: string) => void;
-}) {
-  const props = {
-    id,
-    "aria-label": labels[field],
-    value,
-    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
-      change(e.target.value),
-  };
-  return field === "request" ? (
-    <textarea {...props} rows={4} maxLength={2000} />
-  ) : (
-    <input {...props} type={isDate(field) ? "date" : "text"} maxLength={500} />
-  );
-}
-export function Manual({ app, close }: { app: App; close: () => void }) {
-  const { trip } = app;
-  const [facts, setFacts] = useState<Facts>(trip.facts);
-  const [stays, setStays] = useState(() => [
-    primaryStay(trip.facts, trip.origins),
-    ...(trip.additionalStays ?? []),
-  ]);
-  const [error, setErr] = useState("");
-  const guide = useGuide();
-  const [replace, setReplace] = useState(false);
-  function preview() {
-    const origins = { ...trip.origins },
-      next: Facts = {};
-    for (const key of fieldKeys) {
-      const value = facts[key]?.trim();
-      if (value) {
-        next[key] = value;
-        if (trip.facts[key] !== value) origins[key] = "manual";
-      } else delete origins[key];
-    }
-    const result = withStays(next, origins, stays);
-    return applyEvidence(
-      trip,
-      result.facts,
-      result.origins,
-      [],
-      false,
-      result.additionalStays,
-    );
-  }
-  const proposed = preview();
-  const aligned = alignChangedStays(trip, proposed);
-  const draft = replace && aligned ? aligned : proposed;
-  async function submit() {
-    if (!Object.keys(draft.facts).length && !trip.version) {
-      setErr("Enter at least one detail.");
-      return;
-    }
-    if (draft.days.length > 100) {
-      setErr(
-        "This change would leave more than 100 days. Review your existing rows in Schedule first.",
-      );
-      return;
-    }
-    if (await guide.saveChange(draft, "Checks")) close();
-    else setErr("Couldn’t save. Close this dialog to see the issue.");
-  }
-  return (
-    <Modal title="Travel details" close={close} wide>
-      <p>
-        Use local calendar dates from your documents. Leave unknown fields
-        blank.
-      </p>
-      {groups.map(([heading, keys]) => {
-        if (heading === "Stay")
-          return (
-            <fieldset key={heading}>
-              <legend>Places to stay</legend>
-              <StayEditor
-                items={stays}
-                manual
-                set={(next) => {
-                  setStays(next);
-                  setReplace(false);
-                }}
-                facts={facts}
-                sources={trip.sources}
-              />
-            </fieldset>
-          );
-        const grid = (
-          <div className="grid2">
-            {keys.map((k) => (
-              <label key={k} className={k === "request" ? "full" : ""}>
-                {labels[k]}
-                <FactInput
-                  id={factId(k)}
-                  field={k}
-                  value={facts[k] || ""}
-                  change={(value) => {
-                    setFacts({ ...facts, [k]: value });
-                    setReplace(false);
-                  }}
-                />
-              </label>
-            ))}
-          </div>
-        );
-        return heading === "Journey" ? (
-          <fieldset key={heading}>
-            <legend>Journey</legend>
-            {grid}
-            <p className="fine inlinehint">
-              Leaving India at night? Use the day you land in Japan for arrival.
-              Use the day you leave Japan for departure, even if you reach home
-              later.
-            </p>
-          </fieldset>
-        ) : (
-          <details
-            className="manualgroup"
-            key={heading}
-            open={keys.some((k) => !!trip.facts[k])}
-          >
-            <summary>{heading}</summary>
-            {grid}
-          </details>
-        );
-      })}
-      {aligned && (
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={replace}
-            onChange={(e) => setReplace(e.target.checked)}
-          />
-          <span>
-            Use the updated stay throughout the draft, including custom entries
-            on affected nights.
-            {aligned.facts.draftHotel !== proposed.facts.draftHotel && (
-              <small>
-                {" "}
-                Draft accommodation will change from {
-                  proposed.facts.draftHotel
-                }{" "}
-                to {aligned.facts.draftHotel}.
-              </small>
-            )}
-          </span>
-        </label>
-      )}
-      <ChangePreview trip={trip} days={draft.days} />
-      {error && <Notice>{error}</Notice>}
-      <button disabled={app.busy} onClick={submit} className="primary">
-        Check details <ArrowRight />
-      </button>
-    </Modal>
-  );
-}
+import {
+  activeWarnings,
+  sourceLabel,
+  fieldForWarning,
+  needsSeparateStays,
+} from "@/lib/evidence-review";
+import { defaultFiling } from "@/lib/requests";
+import {
+  messageDraft,
+  RequestReview,
+  requestIssue,
+  requestSources,
+} from "./RequestReview";
+import { FactInput } from "./FactInput";
+import { Manual } from "./Manual";
+export { Manual, FactInput };
 
 function candidate(t: Trip, ss: Source[]) {
   const facts = { ...t.facts },
     origins = { ...t.origins };
   for (const s of ss)
     for (const f of s.fields) {
-      if (!facts[f.key] && (!isDate(f.key) || validDate(f.value))) {
+      if (
+        f.key !== "request" &&
+        f.key !== "deadline" &&
+        !facts[f.key] &&
+        (!isDate(f.key) || validDate(f.value))
+      ) {
         facts[f.key] = f.value;
         origins[f.key] = s.id;
       }
@@ -243,18 +87,42 @@ function Confirm({
   cancel: () => void;
 }) {
   const { trip } = app;
-  const [data, set] = useState(() => candidate(trip, sources));
-  const [separateStays, setSeparateStays] = useState(() =>
-    splitStays(trip, sources),
+  const messages = requestSources(sources);
+  const [message, setMessage] = useState(() =>
+    messages.length
+      ? messageDraft(
+          messages[0],
+          app.filingId ?? trip.requests?.[0]?.filingId ?? defaultFiling(trip),
+        )
+      : null,
   );
+  const missingRequest = !!message && !!requestIssue(message);
+  const [data, set] = useState(() => candidate(trip, sources));
+  const [separateStays, setSeparateStays] = useState(() => {
+    const split = splitStays(trip, sources);
+    if (split || !sources.some(needsSeparateStays)) return split;
+    const existing = staysFor(trip);
+    return [
+      ...existing,
+      ...Array.from({ length: Math.max(0, 2 - existing.length) }, () =>
+        primaryStay({}),
+      ),
+    ];
+  });
   const [override, setOverride] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [resolved, resolve] = useState<Partial<Record<FieldKey, boolean>>>({});
   if (!active) return null;
   const fields = fieldKeys.filter(
     (k) =>
+      k !== "request" &&
+      k !== "deadline" &&
       !(separateStays && isStayKey(k)) &&
-      sources.some((s) => s.fields.some((f) => k === f.key)),
+      sources.some(
+        (s) =>
+          s.fields.some((f) => k === f.key) ||
+          s.warnings.some((w) => fieldForWarning(w) === k),
+      ),
   );
   const conflicting = fields.filter(
     (key) =>
@@ -289,6 +157,23 @@ function Confirm({
         delete facts[k];
         delete origins[k];
       }
+    if (message) {
+      if (missingRequest) return;
+      for (const key of ["request", "deadline"] as const) {
+        const value = message[key].trim();
+        if (value) {
+          facts[key] = value;
+          origins[key] = message.source.fields.some(
+            (f) => f.key === key && f.value === value,
+          )
+            ? message.source.id
+            : "manual";
+        } else {
+          delete facts[key];
+          delete origins[key];
+        }
+      }
+    }
     const nextBookings = separateStays
       ? withStays(facts, origins, separateStays)
       : { facts, origins, additionalStays: trip.additionalStays };
@@ -305,6 +190,13 @@ function Confirm({
       sources,
       override,
       nextBookings.additionalStays,
+      message
+        ? {
+            mode: message.mode,
+            filingId: message.filingId,
+            cutoff: message.cutoff.trim(),
+          }
+        : undefined,
     );
     if (
       !trip.version &&
@@ -320,11 +212,13 @@ function Confirm({
     if (
       await app.save(
         next,
-        retry ? undefined : fields.includes("request") ? "Filing" : "Checks",
+        retry ? undefined : message ? "Filing" : "Checks",
         "Confirmed details saved",
       )
-    )
+    ) {
+      if (message) app.selectFiling(message.filingId);
       (retry ?? saved)();
+    }
   }
   return (
     <section className="card pad stack">
@@ -340,8 +234,10 @@ function Confirm({
           </button>
         }
       >
-        Check these details against your originals. Existing values stay
-        selected when documents disagree.
+        Check these details against your originals.{" "}
+        {message
+          ? "Check the new request and deadline together."
+          : "Resolve any conflicting values before saving."}
       </PanelTitle>
       {retry && (
         <Notice>
@@ -352,9 +248,35 @@ function Confirm({
       {sources.flatMap((s) =>
         s.warnings.map((w, i) => (
           <Notice key={s.id + i}>
-            {s.name} · {w}
+            {s.name} · {w}{" "}
+            {fieldForWarning(w) && (
+              <button
+                className="link"
+                onClick={() => {
+                  const key = fieldForWarning(w)!;
+                  const target =
+                    separateStays && isStayKey(key)
+                      ? "incoming-stays"
+                      : "incoming-" + key;
+                  document.getElementById(target)?.focus();
+                }}
+              >
+                Review {labels[fieldForWarning(w)!]}
+              </button>
+            )}
           </Notice>
         )),
+      )}
+      {message && (
+        <RequestReview
+          trip={trip}
+          message={message}
+          sources={messages}
+          change={(value) => {
+            setMessage(value);
+            setConfirmed(false);
+          }}
+        />
       )}
       {fields.map((key) => {
         const old = trip.facts[key];
@@ -417,6 +339,7 @@ function Confirm({
               ))}
             </div>
             <FactInput
+              id={"incoming-" + key}
               value={data.facts[key] || ""}
               field={key}
               change={(v) => update(key, v, "manual")}
@@ -426,7 +349,9 @@ function Confirm({
       })}
       {separateStays && (
         <section className="stack small">
-          <h3>Review your stays</h3>
+          <h3 id="incoming-stays" tabIndex={-1}>
+            Review your stays
+          </h3>
           <p className="fine">
             Keep separate stays for different nights. If a voucher replaces an
             older booking, remove the old stay here. Your earlier submissions
@@ -483,7 +408,7 @@ function Confirm({
           )}
         </div>
       )}
-      {!fields.length && !days.length && !separateStays?.length ? (
+      {!message && !fields.length && !days.length && !separateStays?.length ? (
         <Notice>
           No usable details found. Go back and try a clearer file or enter the
           details yourself.
@@ -493,7 +418,7 @@ function Confirm({
           <label className="check">
             <input
               type="checkbox"
-              disabled={!!unanswered.length}
+              disabled={missingRequest || !!unanswered.length}
               checked={confirmed}
               onChange={(e) => setConfirmed(e.target.checked)}
             />
@@ -507,7 +432,9 @@ function Confirm({
           )}
           <button
             className="primary"
-            disabled={!confirmed || !!unanswered.length || app.busy}
+            disabled={
+              !confirmed || missingRequest || !!unanswered.length || app.busy
+            }
             onClick={commit}
           >
             {retry ? "Save and review remaining items" : "Confirm & continue"}{" "}
@@ -1005,10 +932,8 @@ export default function Documents({
             {trip.sources.map((s) => (
               <div className="row entry" key={s.id}>
                 <details className="grow">
-                  <summary>
-                    {s.name} · {kinds[s.kind]}
-                  </summary>
-                  {s.warnings.map((w, i) => (
+                  <summary>{sourceLabel(s, trip.sources)}</summary>
+                  {activeWarnings(trip, s).map((w, i) => (
                     <Notice key={"warn" + i}>{w}</Notice>
                   ))}
                   {s.fields.map((f, i) => (
@@ -1027,7 +952,14 @@ export default function Documents({
                 <button
                   className="icon"
                   disabled={app.busy}
-                  aria-label={"Remove " + s.name}
+                  aria-label={
+                    "Remove " +
+                    (trip.sources.some(
+                      (other) => other.name === s.name && other.id !== s.id,
+                    )
+                      ? sourceLabel(s, trip.sources)
+                      : s.name)
+                  }
                   onClick={() => {
                     if (
                       confirm(
