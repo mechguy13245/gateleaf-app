@@ -1,5 +1,10 @@
 import { useGuide } from "./Guidance";
 import { printList } from "@/lib/print-list";
+import {
+  scheduleState,
+  unfinishedWork,
+  updateChecklist,
+} from "@/lib/traveler-progress";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
@@ -128,17 +133,6 @@ function ScopeHelp() {
         about consent, relationship documents and whose financial evidence to
         provide.
       </p>
-      <p>
-        Indian university students and graduates can also check the{" "}
-        <a href={sources.guidance} target="_blank" rel="noreferrer">
-          separate VFS category
-        </a>
-        . If using that category, follow its own{" "}
-        <a href={sources.students} target="_blank" rel="noreferrer">
-          official checklist
-        </a>
-        .
-      </p>
       <p>You can still check dates and prepare your Schedule of Stay here.</p>
     </div>
   );
@@ -167,6 +161,11 @@ function Sharing({ app }: { app: App }) {
   const members = workspace.members[trip.id] || [];
   const self = members.find((m) => m.username === workspace.user?.username);
   const [link, show] = useState("");
+  const [pending, setPending] = useState<string[]>([]);
+  async function share(done: boolean) {
+    setPending([]);
+    await send({ action: "status", tripId: trip.id, done });
+  }
   async function invite() {
     const r = await send({ action: "invite", tripId: trip.id });
     if (r?.token)
@@ -175,8 +174,9 @@ function Sharing({ app }: { app: App }) {
   return (
     <section className="card pad stack">
       <PanelTitle title="Private invitations">
-        Invite another adult to a separate workspace. Only your trip name,
-        usernames and shared progress are visible.
+        {self && !self.owner
+          ? "Your organizer can see your username and the status you share."
+          : "Invite another adult to a separate workspace. Only your trip name, usernames and shared progress are visible."}
       </PanelTitle>
       {app.demo ? (
         <Notice>Invitations are disabled for this example.</Notice>
@@ -190,23 +190,53 @@ function Sharing({ app }: { app: App }) {
       ) : (
         <>
           {members.map((m) => (
-            <div className="row split" key={m.username}>
+            <div className="row split wrap" key={m.username}>
               <strong>
                 {m.username}
                 {m.owner ? " · Organizer" : ""}
               </strong>
-              <small>{m.done ? "Complete" : "In progress"}</small>
+              <small>
+                {m.done ? "Marked complete by traveler" : "In progress"}
+              </small>
             </div>
           ))}
           <button
             disabled={busy}
             className="border-btn"
-            onClick={() =>
-              send({ action: "status", tripId: trip.id, done: !self.done })
-            }
+            onClick={() => {
+              const open = self.done ? [] : unfinishedWork(trip);
+              if (open.length) setPending(open);
+              else void share(!self.done);
+            }}
           >
             {self.done ? "Mark in progress" : "Share as complete"}
           </button>
+          {pending.length > 0 && (
+            <Modal
+              title="Share with items still open?"
+              close={() => setPending([])}
+            >
+              <p>
+                These details stay private. Others will see “Marked complete by
+                traveler.”
+              </p>
+              <ul className={styles.unfinished}>
+                {pending.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+              <button className="primary" onClick={() => setPending([])}>
+                Keep in progress
+              </button>
+              <button
+                className="border-btn"
+                disabled={busy}
+                onClick={() => share(true)}
+              >
+                Share anyway
+              </button>
+            </Modal>
+          )}
           {self.owner && members.length < 5 && (
             <>
               {!link ? (
@@ -281,6 +311,7 @@ export function People({ app }: { app: App }) {
   const guide = useGuide();
   function select(id: string) {
     guide.close();
+    setChanged(null);
     app.selectTraveler(id);
   }
   const current =
@@ -288,6 +319,17 @@ export function People({ app }: { app: App }) {
   const [dialog, setDialog] = useState<"add" | "rename" | null>(null);
   const [working, setWorking] = useState(false);
   const [nameError, setNameError] = useState("");
+  const [changed, setChanged] = useState<{
+    id: string;
+    question: "passport" | "tax" | "other";
+    message: string;
+  } | null>(null);
+  const changeNotice = (question: NonNullable<typeof changed>["question"]) =>
+    changed?.id === current.id && changed.question === question ? (
+      <div role="status" className={styles.answerNotice}>
+        {changed.message}
+      </div>
+    ) : null;
   const inScope = confirmedFor(trip, current);
   const ordinal = trip.people.indexOf(current) + 1;
   const nextPerson = trip.people[ordinal % trip.people.length];
@@ -295,17 +337,27 @@ export function People({ app }: { app: App }) {
   const nextButton = useRef<HTMLButtonElement>(null);
   const items = checklist(current),
     done = items.filter((i) => current.checked.includes(i.id)).length;
-  function patch(change: Partial<Person>) {
-    // Keep completed common items, but never reuse a tick for a replacement task.
-    const next = { ...current, ...change };
-    const applicable = new Set(checklist(next).map(({ id }) => id));
-    next.checked = next.checked.filter(
-      (id) => applicable.has(id) && id !== "history",
-    );
-    return save({
+  async function patch(change: Partial<Person>) {
+    const { next, message } = updateChecklist(current, change);
+    const saved = await save({
       ...trip,
       people: trip.people.map((p) => (p.id === current.id ? next : p)),
     });
+    if (saved)
+      setChanged(
+        message
+          ? {
+              id: current.id,
+              message,
+              question: change.taxReturn
+                ? "tax"
+                : change.previousPassport
+                  ? "passport"
+                  : "other",
+            }
+          : null,
+      );
+    return saved;
   }
   async function report() {
     setWorking(true);
@@ -396,6 +448,40 @@ export function People({ app }: { app: App }) {
                 )}
             </div>
           </div>
+          <details className="subtle">
+            <summary>Student or graduate? Compare the two lists</summary>
+            <div className="stack small">
+              <p>
+                <strong>Standard tourism.</strong> This app uses the{" "}
+                <a href={sources.checklist} target="_blank" rel="noreferrer">
+                  Delhi tourism checklist
+                </a>
+                . If it fits your situation, confirm below and select the
+                student option if applicable.
+              </p>
+              <p>
+                <strong>Indian university students and graduates.</strong> VFS
+                lists a{" "}
+                <a href={sources.guidance} target="_blank" rel="noreferrer">
+                  separate category
+                </a>
+                . Check the{" "}
+                <a
+                  href={sources.universityRequirements}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  university requirements
+                </a>
+                . If you apply through that route, leave the box below unchecked
+                and use its{" "}
+                <a href={sources.students} target="_blank" rel="noreferrer">
+                  official student checklist
+                </a>
+                .
+              </p>
+            </div>
+          </details>
           <label className="check subtle">
             <input
               id="traveler-scope"
@@ -433,8 +519,11 @@ export function People({ app }: { app: App }) {
                   <option value="no">No</option>
                 </select>
               </label>
+              {changeNotice("passport")}
               <fieldset className={styles.answers}>
-                <legend>Latest income tax return (ITR) available?</legend>
+                <legend>
+                  Is {current.name}’s latest income tax return (ITR) available?
+                </legend>
                 <div className="row wrap">
                   {(
                     [
@@ -454,6 +543,7 @@ export function People({ app }: { app: App }) {
                     </button>
                   ))}
                 </div>
+                {changeNotice("tax")}
                 <small>
                   Keep financial records offline. No amounts or account details
                   needed.
@@ -472,6 +562,7 @@ export function People({ app }: { app: App }) {
                     {label}
                   </label>
                 ))}
+                {changeNotice("other")}
                 <small>
                   If a career break needs explanation, a brief factual note can
                   give context. The standard list asks for a letter only when
@@ -479,11 +570,9 @@ export function People({ app }: { app: App }) {
                 </small>
                 {current.student && (
                   <Notice>
-                    Confirm which category applies. VFS publishes a{" "}
-                    <a href={sources.students} target="_blank" rel="noreferrer">
-                      separate checklist for the university route
-                    </a>
-                    . Use that list if applicable.
+                    The tax question is about {current.name}’s own records. The
+                    standard list also names a parent’s or spouse’s records for
+                    students. Confirm with VFS whether both sets apply to you.
                   </Notice>
                 )}
               </fieldset>
@@ -493,9 +582,9 @@ export function People({ app }: { app: App }) {
                   <p>{groupBookingReminder}</p>
                 </div>
               )}
-              <div className="row split">
+              <div className="row split wrap">
                 <strong aria-live="polite">
-                  {done} of {items.length} checked
+                  Checklist · {done} of {items.length} checked
                 </strong>
                 <a
                   className="link"
@@ -506,7 +595,26 @@ export function People({ app }: { app: App }) {
                   VFS list <ExternalLink />
                 </a>
               </div>
-              <progress max={items.length} value={done} />
+              <progress
+                max={items.length}
+                value={done}
+                aria-label={current.name + " checklist"}
+              />
+              <div className={styles.readiness}>
+                <strong>{scheduleState(trip)}</strong>
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() =>
+                    app.go(trip.days.length ? "Schedule" : "Documents")
+                  }
+                >
+                  {trip.days.length
+                    ? "View schedule"
+                    : "Add dates and bookings"}{" "}
+                  <ArrowRight />
+                </button>
+              </div>
               <div>
                 {items.map((item) => (
                   <div className="row task" key={item.id}>
@@ -557,7 +665,9 @@ export function People({ app }: { app: App }) {
                 confirmation.
               </div>
               <details className="subtle">
-                <summary id="print-list">Print list for {current.name}</summary>
+                <summary id="print-list">
+                  See what to print for {current.name}
+                </summary>
                 <div className="stack small">
                   {printList(trip, current).map(({ title, detail }) => (
                     <div key={title}>
@@ -577,7 +687,7 @@ export function People({ app }: { app: App }) {
                 onClick={report}
               >
                 <Download />
-                Download private checklist
+                Download {current.name}’s checklist (PDF)
               </button>
             </>
           ) : (

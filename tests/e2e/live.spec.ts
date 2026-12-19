@@ -171,7 +171,9 @@ test(
     await expect(page.getByText(/1 of [0-9]+ checked/)).toBeVisible();
     expect(
       (
-        await PDFDocument.load(await getFile("Download private checklist"))
+        await PDFDocument.load(
+          await getFile("Download Traveler 1’s checklist (PDF)"),
+        )
       ).getPageCount(),
     ).toBeGreaterThan(0);
     await btn("Filing").click();

@@ -76,14 +76,24 @@ test("print lists are scoped to the selected traveler and changing answers chang
   const { button } = controls(page);
   await page.goto("/");
   await button("Build my checklist").click();
-  await expect(page.getByText(/Print list for/)).toHaveCount(0);
+  await expect(page.getByText(/See what to print for/)).toHaveCount(0);
+  await page.getByText("Student or graduate? Compare the two lists").click();
+  await expect(
+    page.getByRole("link", { name: "university requirements" }),
+  ).toHaveAttribute("href", /vfsglobal\.com.*requsite\.pdf/);
+  await expect(
+    page.getByRole("link", { name: "official student checklist" }),
+  ).toHaveAttribute("href", /document-checklist-single-entry\.pdf/);
   await page.getByLabel("Everyone on this checklist").check();
+  await expect(
+    page.getByText("Schedule missing", { exact: true }),
+  ).toBeVisible();
   await page.getByRole("combobox").selectOption("yes");
   await button("No ITR").click();
-  await page.getByText("Print list for Traveler 1").click();
+  await page.getByText("See what to print for Traveler 1").click();
   const list = page
     .locator("details")
-    .filter({ hasText: "Print list for Traveler 1" });
+    .filter({ hasText: "See what to print for Traveler 1" });
   await expect(list).toContainText("Previous passports");
   await expect(list).toContainText("Six months of bank statements");
   await page.getByRole("combobox").selectOption("no");

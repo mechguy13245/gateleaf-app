@@ -23,6 +23,27 @@
   font-variant-numeric: tabular-nums;
   opacity: 0.9;
 }
+.unfinished {
+  margin: 0;
+  padding-left: 1.2em;
+}
+.readiness {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: -6px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.answerNotice {
+  padding: 12px 14px;
+  border-inline-start: 3px solid var(--green);
+  background: #edf5ee;
+  font-size: 14px;
+  line-height: 1.5;
+}
 
 .person[aria-pressed="true"]:hover:not(:disabled),
 .answers button[aria-pressed="true"]:hover:not(:disabled) {

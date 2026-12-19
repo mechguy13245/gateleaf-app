@@ -110,11 +110,25 @@ test("an invitation shares status only and organizer deletion leaves the compani
       { username: traveler, owner: false, done: false },
     ]);
 
+    await button(member, "Travelers").click();
+    await button(member, "Share as complete").click();
+    const warning = member.getByRole("dialog", {
+      name: "Share with items still open?",
+    });
+    await expect(warning).toContainText("Schedule missing");
+    await expect(warning).toContainText("open checks");
+    await expect(warning).toContainText("1 unfinished checklist");
+    await button(member, "Keep in progress").click();
+    expect((await state(owner)).members[tripId][1].done).toBe(false);
+    await button(member, "Documents").click();
+
     await enterPrivateTrip(member, memberStay);
     await button(member, "Travelers").click();
     // Confirm visible status sharing in each authenticated browser.
     await expect(button(member, "Share private link")).toHaveCount(0);
     await button(member, "Share as complete").click();
+    await expect(warning).toBeVisible();
+    await button(member, "Share anyway").click();
     await expect(button(member, "Mark in progress")).toBeVisible();
     await button(owner, "Refresh progress").click();
     const sharedProgress = owner.locator("aside");
@@ -122,7 +136,7 @@ test("an invitation shares status only and organizer deletion leaves the compani
       sharedProgress.getByText(traveler, { exact: true }),
     ).toBeVisible();
     await expect(
-      sharedProgress.getByText("Complete", { exact: true }),
+      sharedProgress.getByText("Marked complete by traveler", { exact: true }),
     ).toBeVisible();
     const shared = await state(owner);
     expect(shared.members[tripId]).toContainEqual({

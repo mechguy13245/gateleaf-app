@@ -1,7 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { nextStep, stepForFinding } from "../src/lib/guidance";
-import { findings } from "../src/lib/rules";
+import { checklist, findings } from "../src/lib/rules";
+import { printList } from "../src/lib/print-list";
+import {
+  scheduleState,
+  unfinishedWork,
+  updateChecklist,
+} from "../src/lib/traveler-progress";
 import { makeDays, newTrip, person, sample } from "../src/lib/trip";
 
 function checklistTrip() {
@@ -11,6 +17,71 @@ function checklistTrip() {
   trip.people.push({ ...person("Partner"), scopeConfirmed: true });
   return trip;
 }
+
+test("ticking every local task does not turn an empty or conflicting itinerary into a reviewed schedule", () => {
+  const trip = checklistTrip();
+  for (const person of trip.people) {
+    person.previousPassport = "no";
+    person.checked = checklist(person).map((item) => item.id);
+  }
+  assert.equal(scheduleState(trip), "Schedule missing");
+  assert.deepEqual(unfinishedWork(trip), ["Schedule missing", "3 open checks"]);
+  trip.facts = {
+    arrival: "2027-04-12",
+    returnDate: "2027-04-14",
+    checkIn: "2027-04-12",
+    checkOut: "2027-04-14",
+    hotel: "Tokyo Inn",
+    contact: "desk@example.org",
+  };
+  trip.days = makeDays(trip.facts).map((d) => ({
+    ...d,
+    activity: "Visit gardens",
+  }));
+  assert.equal(scheduleState(trip), "Schedule awaiting review");
+  trip.reviewed = true;
+  assert.equal(scheduleState(trip), "Schedule reviewed");
+  assert.deepEqual(unfinishedWork(trip), []);
+  trip.days[1].accommodation = "Osaka Inn";
+  assert.equal(scheduleState(trip), "Schedule needs attention");
+  assert.match(printList(trip, trip.people[0])[0].detail, /Draft only/);
+});
+
+test("a private sharing warning flags open checklists and requests without exposing any travel details", () => {
+  const trip = sample();
+  trip.facts.request = "A private request about a missing bank statement";
+  const open = unfinishedWork(trip);
+  assert.ok(open.includes("2 unfinished checklists"));
+  assert.ok(open.includes("A follow-up is still open"));
+  assert.doesNotMatch(open.join(" "), /Mori|Meera|Dev|bank statement/);
+});
+
+test("a financial answer change names the newly applicable item, preserves common progress and starts replacements unchecked", () => {
+  const student = {
+    ...person("Isha"),
+    student: true,
+    taxReturn: "no" as const,
+    checked: ["bank-statement", "passport", "student-consent"],
+  };
+  const yes = updateChecklist(student, { taxReturn: "yes" });
+  assert.match(
+    yes.message,
+    /Cleared.*Six months of bank statements \(applicant\).*Please check.*Income tax return/,
+  );
+  assert.deepEqual(yes.next.checked, ["passport", "student-consent"]);
+  const no = updateChecklist(yes.next, { taxReturn: "no" });
+  assert.match(
+    no.message,
+    /Please check.*Six months of bank statements \(applicant\)/,
+  );
+  assert.deepEqual(no.next.checked, ["passport", "student-consent"]);
+  assert.deepEqual(student.checked, [
+    "bank-statement",
+    "passport",
+    "student-consent",
+  ]);
+  assert.equal(updateChecklist(student, { name: "Isha A" }).message, "");
+});
 
 test("the active checklist leads with this traveler's unanswered question", () => {
   const trip = checklistTrip();

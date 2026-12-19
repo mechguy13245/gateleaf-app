@@ -13,7 +13,7 @@ import {
   sources,
 } from "../src/lib/rules";
 import { reportPDF } from "../src/lib/export";
-import { sample } from "../src/lib/trip";
+import { newTrip, sample } from "../src/lib/trip";
 import { tripSchema, type Person } from "../src/lib/types";
 
 const ids = (p: Person) => checklist(p).map((task) => task.id);
@@ -114,4 +114,11 @@ test("printed checklist matches exactly one selected traveler, including progres
     second,
     /Meera|Student consent|Six months of bank statements/,
   );
+});
+
+test("default checklist headings name the traveler only once", async () => {
+  const trip = newTrip();
+  const text = await reportText(await reportPDF(trip));
+  assert.match(text, /Traveler 1 Personal review notes/);
+  assert.doesNotMatch(text, /Traveler 1 \/ Traveler 1/);
 });

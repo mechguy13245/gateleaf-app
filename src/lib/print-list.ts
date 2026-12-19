@@ -1,10 +1,4 @@
-import {
-  checklist,
-  confirmedFor,
-  daysComplete,
-  findings,
-  pageDiff,
-} from "./rules";
+import { checklist, confirmedFor, readyForReview, pageDiff } from "./rules";
 import type { Person, Trip } from "./types";
 
 // Group only the existing, scoped checklist entries. Checked items still need
@@ -22,10 +16,7 @@ export function printList(trip: Trip, person: Person) {
   const other = items.filter(
     (item) => !["schedule", ...printable, ...confirm].includes(item.id),
   );
-  const reviewed =
-    trip.reviewed &&
-    daysComplete(trip.days) &&
-    !findings(trip).some((f) => f.level === "issue" || f.id === "journey");
+  const reviewed = trip.reviewed && readyForReview(trip);
   const diff = trip.lastPrint.length
     ? pageDiff(trip.lastPrint, trip.days)
     : null;

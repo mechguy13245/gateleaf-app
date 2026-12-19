@@ -33,6 +33,8 @@ export const sources = {
     "https://www.in.emb-japan.go.jp/itpr_en/Contact-US-ConsulatesInIndia.html",
   students:
     "https://www.vfsglobal.com/one-pager/japan/india/delhi/pdf/document-checklist-single-entry.pdf",
+  universityRequirements:
+    "https://www.vfsglobal.com/one-pager/japan/india/delhi/pdf/requsite.pdf",
   checkedOn: "2026-12-19",
 };
 

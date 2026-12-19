@@ -7,9 +7,9 @@ test("an organizer handles a first passport, a student and another filing office
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   const checkbox = (name: RegExp) => page.getByRole("checkbox", { name });
-  const saveReport = async () => {
+  const saveReport = async (name: string) => {
     const download = page.waitForEvent("download");
-    await button("Download private checklist").click();
+    await button("Download " + name + "’s checklist (PDF)").click();
     return (await download).suggestedFilename();
   };
   await page.goto("/");
@@ -19,11 +19,15 @@ test("an organizer handles a first passport, a student and another filing office
   await expect(checkbox(/^Previous passports/)).toHaveCount(0);
   await button("No ITR").click();
   await checkbox(/student using the standard/i).check();
+  await expect(
+    checkbox(/^Six months of bank statements \(applicant\)/),
+  ).toBeVisible();
+  await expect(checkbox(/^Parent or spouse financial records/)).toBeVisible();
   await checkbox(/^Student consent/).check();
   await checkbox(/^Six months of bank statements/).check();
   await expect(page.getByText(/2 of [0-9]+ checked/)).toBeVisible();
   await expect(page.getByText("Shared hotel booking")).toBeVisible();
-  expect(await saveReport()).toBe("Gateleaf-traveler-01-checklist.pdf");
+  expect(await saveReport("Meera")).toBe("Gateleaf-traveler-01-checklist.pdf");
   await button("Review Dev’s checklist").click();
   const banner = page.getByRole("region", { name: "Next step" });
   await expect(banner).toContainText("whether Dev has had a previous passport");
@@ -39,7 +43,7 @@ test("an organizer handles a first passport, a student and another filing office
   await expect(checkbox(/^Income tax return/)).toBeVisible();
   await checkbox(/^A dependent is traveling/).check();
   await expect(checkbox(/^Proof of relationship/)).toBeVisible();
-  expect(await saveReport()).toBe("Gateleaf-traveler-02-checklist.pdf");
+  expect(await saveReport("Dev")).toBe("Gateleaf-traveler-02-checklist.pdf");
   await button("Add traveler").click();
   const alias = page.getByLabel("Traveler name or alias");
   await alias.fill(" MEERA ");
@@ -53,7 +57,9 @@ test("an organizer handles a first passport, a student and another filing office
   await expect(
     page.getByRole("link", { name: "consulate directory" }),
   ).toHaveAttribute("href", /in.emb-japan.go.jp/);
-  await expect(button("Download private checklist")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: /^Download .*checklist/ }),
+  ).toHaveCount(0);
   await checkbox(/^Pari is a self-funded/).check();
   await checkbox(/^Pari is a self-funded/).uncheck();
   await button("Meera").click();
@@ -61,8 +67,14 @@ test("an organizer handles a first passport, a student and another filing office
   await expect(checkbox(/^Six months of bank statements/)).toBeChecked();
   await button("Yes").click();
   await expect(checkbox(/^Income tax return/)).not.toBeChecked();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Cleared because" }),
+  ).toContainText("Six months of bank statements");
   await button("No ITR").click();
   await expect(checkbox(/^Six months of bank statements/)).not.toBeChecked();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Please check" }),
+  ).toContainText("Six months of bank statements");
   await button("Dev").click();
   await expect(checkbox(/^Previous passports/)).toBeChecked();
   expect(
