@@ -15,3 +15,15 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Gateleaf product context and decision memory
+
+Before changing product behavior, read [the documentation index](docs/README.md), [the product contract](docs/product-contract.md), and [the decision ledger](docs/decisions.md). Read the relevant audit and operations sections for the task. Preserve the generated Next.js blocks above.
+
+- Treat current user instructions as authoritative. If an accepted decision changes, record the new decision and the decision it supersedes; do not silently erase the earlier rationale.
+- Record consequential product, UX, privacy, storage, authentication, release and testing decisions in `docs/decisions.md` as part of the change. Include the date, source, rationale, user consequence, implementation status, acceptance evidence and supersession. A suggestion is **proposed** until adopted; an accepted requirement is not proof of implementation.
+- Start an audit with the user's goal, including a first visit with no bookings or documents. Do not substitute clicking known controls or loading the example for completing that goal. Follow [the UX acceptance gate](docs/product-contract.md#ux-acceptance-gate).
+- Prompt-first Japan planning is an accepted, **not implemented** requirement. The current evidence reader must continue to reject invented booking facts. Do not describe the existing app as a general trip planner or close this gap with copy alone.
+- Record the served revision separately from the working-tree revision and production revision. Passing fixture tests, an HTTP 200, a successful build or a deployment does not establish good UX.
+- Keep browser verification in the background. Do not activate, focus, relaunch or switch the user's browser. Respect the user's keep-free-plan release constraint; do not upgrade billing or bypass deployment quotas. See decisions GL-012 and GL-013 for the recorded scope and date.
+- Keep credentials, personal documents and private account data out of tracked documentation. Use synthetic examples and sanitized evidence. Keep unresolved findings visible when handing work to another agent.

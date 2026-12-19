@@ -2,6 +2,8 @@
 
 A local-first pilot for preparing **Japan travel paperwork**. Start with a redacted travel confirmation, a hotel voucher and itinerary notes. Gateleaf extracts dates and evidence, checks them against each other, builds a Schedule of Stay and preserves each traveler’s declared filing. The traveler reviews, signs, prints and submits documents independently.
 
+Before continuing development, read the [documentation index](docs/README.md), [product contract](docs/product-contract.md) and [decision ledger](docs/decisions.md). The user has requested a prompt-first way to start planning Japan without bookings or uploads. That requirement is accepted but **not implemented**; the current notes field extracts existing facts and does not generate a trip. The [current UX audit](docs/ux-audit-2026-12-19.md) records the resulting gaps.
+
 ## Start locally
 
 Use Node 22.23.x, npm and a persistent disk. In the shell where you will start the app, load your temporary AWS environment script from its existing location outside this repository. The default provider is AWS Bedrock in us-east-1.

@@ -2,6 +2,8 @@
 
 These checks correspond to the first-time traveler audit of 19 December 2026. Use fictional trips and redacted samples. Run `npm run check` for the offline suite. With a provider configured, `npm run test:live` also exercises the document reader with synthetic tickets, hotel confirmations and follow-up messages.
 
+**Coverage correction, 19 December:** this is a regression checklist, not evidence that the whole product is usable. Item 23 originally labeled upload guidance as “Arrive without bookings”; it did not test asking for a trip plan. The later [prompt-first audit](ux-audit-2026-12-19.md) reproduces that failure. Read the [product contract](product-contract.md) and [decision GL-002](decisions.md#gl-002--begin-japan-planning-from-one-prompt) before closing first-use findings. The [original audit](audits/2026-12-19-first-pass.md) is preserved separately.
+
 ## Schedule, export and filing
 
 | # | What to try | Expected outcome |
@@ -42,7 +44,7 @@ See the [two-account journeys](../tests/e2e/collaboration.spec.ts), [organizer j
 | # | What to try | Expected outcome |
 |---|---|---|
 | 22 | Open the landing site locally or with a configured HTTPS workspace. | Start a trip and Sign in lead to the app. An unconfigured public host remains in preview. The page states the Japan and New Delhi scope. |
-| 23 | Arrive without bookings. | Guidance above the chooser explains what to upload, what to keep offline and where AI review sends the input. |
+| 23 | Inspect upload guidance before choosing documents (the original narrow regression). | Guidance explains what to upload, what to keep offline and where AI review sends the input. This does **not** cover planning with no bookings; that remains open in UX-01/UX-05/UX-06 of the current audit. |
 | 24 | Compare the sample files with the example trip. | The sample files require sign-in for AI review. The prepared example works as a guest. |
 | 25 | Supply a note with two hotels, with or without a separate voucher. | Review dated stays individually. The multi-stay warning clears once all nights have unambiguous coverage with a contact and property. |
 | 26 | Review an uncertain date and add a second pasted source. | The warning names and links to the field. Repeated source controls distinguish the entries. |
