@@ -5,7 +5,7 @@ Read these documents before adopting or changing product behavior. This index se
 ## Read first
 
 1. [Product contract](product-contract.md): prompt-first planning and evidence workflows, their privacy boundaries, and the distinction between local acceptance and hosted publication.
-2. [Decision ledger](decisions.md): adopted choices, reasons, implementation status, acceptance requirements and supersession. Read the 19 December implementation amendments first; they update the original not-implemented statements without erasing their rationale.
+2. [Decision ledger](decisions.md): adopted choices, reasons, implementation status, acceptance requirements and supersession. Read the latest context-first amendments, GL-026–GL-029, before GL-017–GL-025. They supersede generating a first-week outline before collecting missing context; historical rationale and earlier test results remain recorded.
 3. [Current UX audit](ux-audit-2026-12-19.md): the original prompt-first failure, observed user gaps, and closure evidence as verification proceeds. A passing build does not close these findings.
 4. [Operations](operations.md): local and hosted storage, provider configuration, account isolation, release verification and recovery.
 
@@ -13,6 +13,7 @@ Read these documents before adopting or changing product behavior. This index se
 
 | Document | Purpose and limits |
 | --- | --- |
+| [Context-first planning acceptance](context-first-planning-2026-12-19.md) | Planned coordinator-owned report for the latest context, loader and personalization changes. Source integration is underway; central browser and live-provider acceptance are pending. Do not borrow passes from the earlier release. |
 | [13-issue acceptance report](ux-fixes-2026-12-19.md) | Coordinator-owned tested build, repeated user goals, final local results and remaining hosted verification. Check its current status before claiming acceptance or release. |
 | [Earlier 29-issue follow-up](traveler-audit.md) | Regression expectations for the first audit. Its “arrive without bookings” row checked guidance, not open-ended planning. It is not evidence that all first-use goals work. |
 | [Traveler scenarios](traveler-tests.md) | Research-informed fictional examples and the scope of the initial test run. Reported counts belong to that run. |
@@ -28,7 +29,9 @@ The sibling landing repository contains `docs/desktop.webp`, `docs/mobile.webp` 
 
 ## Current implementation record
 
-The user authorized fixing all 13 findings on 19 December. The working source now includes a guest Plan entry, provisional outlines and refinement, explicit transfer into a draft schedule, contextual intake recovery, per-tab recovery for planning and notes, account-bound autosave, and mobile schedule/dialog fixes. The [GL-017–GL-024 amendments](decisions.md#19-december-2026-implementation-amendments) record the adopted choices and interim evidence. Local integration and acceptance are complete under GL-025; this documentation is not a claim that the hosted release has changed. The [acceptance report](ux-fixes-2026-12-19.md) owns the exact tested build and final results.
+The user authorized fixing all 13 findings on 19 December. That release added a guest Plan entry, provisional outlines and refinement, explicit transfer into a draft schedule, contextual intake recovery, per-tab recovery for planning and notes, account-bound autosave, and mobile schedule/dialog fixes. The [GL-017–GL-025 amendments](decisions.md#19-december-2026-implementation-amendments) and [13-issue acceptance report](ux-fixes-2026-12-19.md) retain its local acceptance evidence and exact served build. They do not establish that every later first-use expectation was met or that production changed.
+
+The user subsequently rejected the static planning wait and generic first-week result from an underspecified Japan request. The adopted replacement first extracts only supplied context, asks missing timing, duration and companions one question at a time, then shows an editable brief before the explicit **Build my Japan plan** action. Flexible or unsure answers are valid. Optional starting city, interests, budget and pace remain optional. The loader communicates the actual request phase with rotating guidance; it must not invent location detection, searches or completed work. GL-026–GL-029 record these choices, draft-length limits, recovery and the revised acceptance gate. Source implementation/integration is underway, and central browser/live-provider acceptance is pending in the [planned context-first report](context-first-planning-2026-12-19.md). Keep served, source and hosted revisions separate.
 
 ## Updating the record
 
