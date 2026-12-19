@@ -5,7 +5,7 @@ const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
 async function documents(page: Page) {
   await page.goto("/");
-  await button(page, "Review documents").click();
+  await button(page, "I already have bookings").click();
   await expect(page.getByLabel(/Notes or document text/)).toBeVisible();
 }
 

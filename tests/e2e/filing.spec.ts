@@ -6,7 +6,10 @@ test("traveler checks a filed departure, then receives and updates a dated reque
   await page.setViewportSize({ width: 390, height: 820 });
   const btn = (name: string) => page.getByRole("button", { name, exact: true });
   await page.goto("/");
-  await page.getByText("Explore an example").click();
+  await page.getByRole("button", { name: "My trips", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Explore example trip", exact: true })
+    .click();
   await btn("Filing").click();
   await expect(page.getByText("Departure date differs")).toBeVisible();
   await expect(page.getByRole("article").first()).toContainText(
@@ -56,7 +59,10 @@ test("record the actual earlier version without changing a different applicantâ€
 }) => {
   const btn = (name: string) => page.getByRole("button", { name, exact: true });
   await page.goto("/");
-  await page.getByText("Explore an example").click();
+  await page.getByRole("button", { name: "My trips", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Explore example trip", exact: true })
+    .click();
   await btn("Filing").click();
   await btn("Record a submission").click();
   const form = page.getByRole("dialog");

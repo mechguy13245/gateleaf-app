@@ -100,6 +100,7 @@ test("Google popup preserves a guest trip and unconfirmed notes through same-ori
   const state = await mockGoogle(context);
   const pendingNote = "Unconfirmed travel notes for this account";
   await page.goto("/");
+  await button(page, "I already have bookings").click();
   await button(page, "Enter manually").click();
   for (const [label, value] of [
     ["Depart India", "2028-06-01"],
@@ -159,6 +160,7 @@ test("an account change after Google completion preserves the pending guest save
 }) => {
   const state = await mockGoogle(context, false, true);
   await page.goto("/");
+  await button(page, "I already have bookings").click();
   await button(page, "Enter manually").click();
   await page
     .getByLabel("Accommodation", { exact: true })
@@ -191,6 +193,7 @@ test("cancelling Google rejects a late callback and leaves the guest notes avail
 }) => {
   const state = await mockGoogle(context);
   await page.goto("/");
+  await button(page, "I already have bookings").click();
   await page.getByLabel(/Notes or document text/).fill("Unsaved travel notes");
   await button(page, "Sign in").click();
   const popupPromise = page.waitForEvent("popup");
@@ -237,6 +240,7 @@ test("cancelling while Google starts revokes the flow returned after cancellatio
     });
   });
   await page.goto("/");
+  await button(page, "I already have bookings").click();
   await page
     .getByLabel(/Notes or document text/)
     .fill("Guest notes before the provider opens");

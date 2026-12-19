@@ -101,6 +101,7 @@ test(
     await field("Password").fill(password);
     await btn("Create account").click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
+    await btn("I already have bookings").click();
     await page
       .getByLabel("Travel documents")
       .setInputFiles([

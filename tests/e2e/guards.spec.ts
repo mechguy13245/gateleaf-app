@@ -24,7 +24,7 @@ test("analysis requires a signed-in owner, rejects malformed data and offers man
     .click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page
-    .getByRole("button", { name: "Review documents", exact: true })
+    .getByRole("button", { name: "I already have bookings", exact: true })
     .click();
   expect((await make()).status()).toBe(409);
   const headers = { origin, "X-Gateleaf-User": username };
@@ -93,7 +93,7 @@ test("conflicting newly supplied confirmations require a deliberate source choic
   await page.getByLabel("Password").fill(randomUUID());
   await btn("Create account").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await btn("Review documents").click();
+  await btn("I already have bookings").click();
   await page.route("**/api/analyze", (r) =>
     r.request().method() === "POST"
       ? r.fulfill({
@@ -129,7 +129,7 @@ test("a failed voucher can be retried without resending a successful ticket and 
 }) => {
   const btn = (name: string) => page.getByRole("button", { name, exact: true });
   await page.goto("/");
-  await btn("Review documents").click();
+  await btn("I already have bookings").click();
   await btn("Load sample files").click();
   await btn("Sign in to review").click();
   await btn("New here? Create account").click();

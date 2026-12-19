@@ -77,6 +77,7 @@ test("an invitation shares status only and organizer deletion leaves the compani
   try {
     await owner.goto("/");
     await register(owner, organizer, password);
+    await button(owner, "I already have bookings").click();
     await enterPrivateTrip(owner, ownerStay);
     await button(owner, "Travelers").click();
     await button(owner, "Share private link").click();

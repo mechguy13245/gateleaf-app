@@ -16,6 +16,7 @@ async function start(page: Page) {
   const review = page.getByLabel("I reviewed the dates");
   const checks = page.getByRole("button", { name: /^Checks/ });
   await page.goto("/");
+  await button("I already have bookings").click();
   await button("Enter manually").click();
   await field("Depart India").fill("2027-04-11");
   await field("Arrive in Japan").fill("2027-04-12");

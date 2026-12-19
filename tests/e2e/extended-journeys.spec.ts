@@ -19,7 +19,7 @@ function journey(name: string, run: (page: Page) => Promise<void>) {
     await page.setViewportSize({ width, height: 840 });
     const start = Date.now();
     await page.goto("/");
-    await expect(controls(page).button("Enter manually")).toBeVisible();
+    await expect(controls(page).button("Plan my trip")).toBeVisible();
     await run(page);
     await page.evaluate(() => document.fonts.ready);
     expect(
@@ -68,7 +68,8 @@ for (const [profile, passport, tax, qualifier, item] of profiles)
   ]) {
     journey("Checklist / " + profile + " / " + next, async (page) => {
       const { button, box } = controls(page);
-      await button("Build my checklist").click();
+      await button("I already have bookings").click();
+      await button("Travelers").click();
       const scope = box(/^Everyone on this checklist/);
       await scope.check();
       const history = page.getByRole("combobox", { name: /previous passport/ });
@@ -152,6 +153,7 @@ for (const [period, first, move, last] of calendars)
   ]) {
     journey("Stays / " + period + " / " + shape, async (page) => {
       const { button, field } = controls(page);
+      await button("I already have bookings").click();
       await button("Enter manually").click();
       await field("Depart India").fill(offset(first, -1));
       await field("Arrive in Japan").fill(first);
@@ -250,7 +252,8 @@ for (const [purpose, lines] of plans)
   ]) {
     journey("Plans / " + purpose + " / " + choice, async (page) => {
       const { button, field, box } = controls(page);
-      await page.getByText("Explore an example").click();
+      await button("My trips").click();
+      await button("Explore example trip").click();
       await button("Schedule").click();
       const activities = [1, 2, 3, 4].map((n) => field("Activity " + n));
       const old = await Promise.all(activities.map((f) => f.inputValue()));
@@ -312,7 +315,8 @@ for (const [purpose, label, value] of amendments)
   ]) {
     journey("Filing / " + purpose + " / " + task, async (page) => {
       const { field, button } = controls(page);
-      await page.getByText("Explore an example").click();
+      await button("My trips").click();
+      await button("Explore example trip").click();
       await button("Filing").click();
       const reply = page.getByLabel("Your response");
       await button("Follow up for Dev · Copy 1").click();

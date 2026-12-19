@@ -12,6 +12,7 @@ async function start(page: Page) {
   await page.getByLabel("Password", { exact: true }).fill(randomUUID());
   await button("Create account").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await button("I already have bookings").click();
   return button;
 }
 

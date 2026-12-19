@@ -15,6 +15,7 @@ test("phone itinerary with an overnight flight, a missing night, two hotel chang
       await page.evaluate(() => document.body.scrollWidth),
     ).toBeLessThanOrEqual(390);
   await page.goto("/");
+  await button("I already have bookings").click();
   await button("Enter manually").click();
   await field("Depart India").fill("2027-02-09");
   await field("Arrive in Japan").fill("2027-02-10");
@@ -83,9 +84,10 @@ test("get a checklist before booking and preserve pending notes while switching 
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   await page.goto("/");
+  await button("I already have bookings").click();
   const notes = page.getByLabel(/Notes or document text/);
   await notes.fill("Tokyo, dates TBD");
-  await button("Build my checklist").click();
+  await button("Travelers").click();
   await expect(button("Travelers")).toHaveAttribute("aria-current", "page");
   await button("Documents").click();
   await expect(notes).toHaveValue("Tokyo, dates TBD");
