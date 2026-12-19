@@ -250,3 +250,20 @@ test("the stream scanner returns each finished day once, whatever the chunking",
   const quoted = createPlanScanner();
   assert.deepEqual(quoted.push(JSON.stringify({ plan: JSON.stringify({ days: [{ day: 1 }] }) })).days, []);
 });
+
+test("known rail transfers through the mountains are not mistaken for detours", () => {
+  const plan = outline([
+    { day: 1, place: "Tokyo", base: "Tokyo", activity: "Asakusa." },
+    { day: 2, place: "Tokyo to Takayama", base: "Takayama", activity: "Shinkansen to Nagoya, then the Hida limited express to Takayama." },
+    { day: 3, place: "Takayama to Kanazawa", base: "Kanazawa", activity: "Bus via Shirakawa-go." },
+  ], "Tokyo, Takayama, Shirakawa-go and Kanazawa.");
+  assert.deepEqual(kinds(plan), []);
+  // Tokyo is not a transfer for Hakone when arriving from Kyoto.
+  assert.deepEqual(
+    kinds(outline([
+      { day: 1, place: "Kyoto", base: "Kyoto", activity: "Gion." },
+      { day: 2, place: "Kyoto to Hakone", base: "Hakone", activity: "Change at Odawara for Hakone-Yumoto." },
+    ], "Kyoto and Hakone.")),
+    [],
+  );
+});

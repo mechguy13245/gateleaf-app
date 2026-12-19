@@ -6,6 +6,7 @@ import {
   dayTrips,
   distanceKm,
   places,
+  railHubs,
   type City,
   type Place,
 } from "./japan-places";
@@ -291,6 +292,16 @@ export function checkPlan(plan: PlanningPlan, input: CheckInput): PlanIssue[] {
     const from = cityOf(previous);
     const to = cityOf(base);
     const onRoute = new Set<string>();
+    // Known transfer towns for either end of a travel day.
+    const hubs = new Set(
+      from && to && from !== to
+        ? [...(railHubs[from.name] ?? []), ...(railHubs[to.name] ?? [])]
+        : [],
+    );
+    for (const hub of hubs) {
+      allowed.add(hub);
+      onRoute.add(hub);
+    }
     if (from && to && from !== to)
       for (const city of cities) {
         const route = detour(from, city, to);
@@ -433,7 +444,7 @@ export function checkPlan(plan: PlanningPlan, input: CheckInput): PlanIssue[] {
       for (const match of dayMatches[index]) {
         if (match.entry.type !== "city" || passed.has(match.entry.name)) continue;
         const city = match.entry.city;
-        if (city === from || city === to) continue;
+        if (city === from || city === to || hubs.has(city.name)) continue;
         if (distanceKm(city, from) < 30 || distanceKm(city, to) < 30) continue;
         if (dismissed(text, match.start) || /\bor\s*$/.test(text.slice(0, match.start))) continue;
         const route = detour(from, city, to);

@@ -241,6 +241,49 @@ const dayTripPairs: Record<string, string[]> = {
   Sendai: ["Matsushima"],
 };
 
+// Where rail or bus travel to a town normally changes, for towns that
+// straight-line geometry misjudges (the Japan Alps, Hokuriku, islands and
+// branch lines): Tokyo to Takayama goes via Nagoya or Toyama. A hub here is
+// accepted on a travel day to or from that town. Tokyo is deliberately not a
+// hub for Hakone: from Kyoto, going through Tokyo doubles back.
+export const railHubs: Record<string, string[]> = {
+  Takayama: ["Nagoya", "Toyama", "Gero"],
+  "Shirakawa-go": ["Kanazawa", "Takayama", "Toyama", "Nagoya"],
+  Gero: ["Nagoya", "Takayama"],
+  "Kiso Valley": ["Nagoya", "Matsumoto"],
+  Matsumoto: ["Nagoya", "Nagano"],
+  Kanazawa: ["Toyama", "Nagano", "Nagoya"],
+  Toyama: ["Kanazawa", "Nagano", "Takayama"],
+  Nagano: ["Matsumoto", "Karuizawa"],
+  Yudanaka: ["Nagano"],
+  Karuizawa: ["Nagano"],
+  Hakone: ["Odawara"],
+  Atami: ["Odawara"],
+  Kawaguchiko: ["Tokyo"],
+  Nikko: ["Tokyo"],
+  Koyasan: ["Osaka", "Wakayama"],
+  Kinosaki: ["Kyoto", "Osaka", "Himeji"],
+  Amanohashidate: ["Kyoto", "Osaka"],
+  Ise: ["Nagoya", "Osaka", "Kyoto"],
+  Naoshima: ["Okayama", "Uno", "Takamatsu"],
+  Teshima: ["Okayama", "Uno", "Takamatsu"],
+  Shodoshima: ["Takamatsu", "Okayama"],
+  Uno: ["Okayama"],
+  Kurashiki: ["Okayama"],
+  Kotohira: ["Takamatsu", "Okayama"],
+  Onomichi: ["Okayama", "Hiroshima"],
+  Miyajima: ["Hiroshima"],
+  Iwakuni: ["Hiroshima"],
+  Dazaifu: ["Fukuoka"],
+  Yufuin: ["Fukuoka", "Beppu"],
+  Beppu: ["Fukuoka"],
+  Otaru: ["Sapporo"],
+  Noboribetsu: ["Sapporo"],
+  Furano: ["Sapporo"],
+  Niseko: ["Sapporo"],
+  Matsushima: ["Sendai"],
+};
+
 export const dayTrips = new Map<string, Set<string>>();
 for (const [from, list] of Object.entries(dayTripPairs))
   for (const to of list) {
