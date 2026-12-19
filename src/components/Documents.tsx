@@ -216,7 +216,11 @@ function Confirm({
         "Confirmed details saved",
       )
     ) {
-      if (message) app.selectFiling(message.filingId);
+      if (message) {
+        const copy = trip.filings.find((f) => f.id === message.filingId);
+        if (copy) app.selectTraveler(copy.personId);
+        app.selectFiling(message.filingId);
+      }
       (retry ?? saved)();
     }
   }

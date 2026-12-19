@@ -133,7 +133,9 @@ export function download(file: string, bytes: Uint8Array | string) {
     ? "application/pdf"
     : file.endsWith(".docx")
       ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-      : "text/plain";
+      : file.endsWith(".json")
+        ? "application/json"
+        : "text/plain";
   const href = URL.createObjectURL(
     new Blob([typeof bytes === "string" ? bytes : new Uint8Array(bytes)], {
       type: mime,

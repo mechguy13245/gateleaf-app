@@ -180,6 +180,7 @@ export type Action =
   | { action: "reset"; username: string; code: string; password: string }
   | { action: "erase"; password: string }
   | { action: "save"; trip: Trip }
+  | { action: "extend"; tripId: string; previous: number; expires: number }
   | { action: "delete" | "invite" | "revoke"; tripId: string; version?: number }
   | { action: "previewInvite"; token: string }
   | { action: "accept"; token: string }

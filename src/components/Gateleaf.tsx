@@ -45,7 +45,7 @@ import { findings } from "@/lib/rules";
 import Documents from "./Documents";
 import { useMetrics, metricsEnabled } from "./useMetrics";
 import { Recovery } from "./Recovery";
-import { Retention, expiresOn, exportTrip } from "./Retention";
+import { Retention, expiresOn, exportTrip, RestoreTrip } from "./Retention";
 import { DraftWriter, type SaveStatus } from "@/lib/drafts";
 import {
   position,
@@ -592,7 +592,7 @@ export default function Gateleaf() {
                   <ChevronDown />
                 </button>
                 <div className="muted">{tripDates(trip)}</div>
-                {expiry && <Retention trip={trip} expiry={expiry} />}
+                {expiry && <Retention app={app} trip={trip} expiry={expiry} />}
                 {saveStatus !== "idle" && (
                   <div className="save-state" role="status">
                     {saveStatus === "saving" ? (
@@ -927,9 +927,9 @@ export default function Gateleaf() {
               <button
                 className="link"
                 onClick={() => exportTrip(t)}
-                aria-label={"Download " + t.title}
+                aria-label={"Download " + t.title + " backup (JSON)"}
               >
-                Download
+                Backup (JSON)
               </button>
               <button
                 className="icon"
@@ -944,6 +944,29 @@ export default function Gateleaf() {
             </div>
           ))}
           {active && !workspace.trips.length && <p>No trips saved yet.</p>}
+          {active && (
+            <RestoreTrip
+              busy={busy}
+              restore={async (copy) => {
+                if (
+                  !discardPending() ||
+                  (unsavedGuest &&
+                    !confirm(
+                      "Leave this unsaved trip and open the restored copy?",
+                    ))
+                )
+                  return;
+                const result = await send({ action: "save", trip: copy });
+                const saved = result?.trips.find((t) => t.id === copy.id);
+                if (saved) {
+                  choose(saved, "Checks");
+                  notice(
+                    "Restored a separate private trip. Review the details before using it.",
+                  );
+                }
+              }}
+            />
+          )}
           <button className="primary" onClick={() => switchTrip(newTrip())}>
             <Plus />
             New Japan trip
@@ -1020,9 +1043,11 @@ export default function Gateleaf() {
             is processed by the displayed provider. Remove personal identifiers
             first. Gateleaf keeps no raw uploads. Confirmed details, file names
             and evidence excerpts are encrypted in your workspace. Trip records
-            expire 30 days after the last trip save. Signed-in schedule edits
-            and replies save automatically. Files and unconfirmed notes stay in
-            this tab. Download or delete saved trips in My trips.
+            expire 30 days after the last save, or on a later date you choose
+            with Keep longer. Signed-in schedule edits and replies save
+            automatically. Files and unconfirmed notes stay in this tab. Use My
+            trips to download a private JSON backup, restore a copy or delete a
+            trip.
           </p>
           {metricsEnabled && (
             <p>

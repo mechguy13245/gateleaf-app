@@ -49,6 +49,12 @@ const bodySchema = z.discriminatedUnion("action", [
     action: z.enum(["accept", "previewInvite"]),
     token: z.string().min(1).max(128),
   }),
+  z.object({
+    action: z.literal("extend"),
+    tripId,
+    previous: z.number().int().positive(),
+    expires: z.number().int().positive().max(253402300799999),
+  }),
   z.object({ action: z.literal("status"), tripId, done: z.boolean() }),
 ]);
 

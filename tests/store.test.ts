@@ -470,7 +470,7 @@ test("an account change in a second browser tab cannot redirect a stale form sub
   );
 });
 
-test("only a successful save renews the deletion date, including for legacy trips", async () => {
+test("ordinary reads and rejected saves do not renew a legacy trip", async () => {
   const session = await register("RenewedTrip");
   const trip = (await request(session, { action: "save", trip: fixture() }))
     .trips[0];
@@ -545,4 +545,58 @@ test("reset codes require password confirmation, rotate atomically and revoke ev
   );
   await request(anon, { action: "erase", password: reset.password });
   await request(anon, { ...reset, code: next.recoveryCode }, 400);
+});
+
+test("an explicit extension is private, stale-safe, and survives ordinary saves", async () => {
+  const owner = await register("extended_trip");
+  const peer = await register("other_trip");
+  const saved = await request(owner, { action: "save", trip: fixture() });
+  const trip = saved.trips[0];
+  const previous = saved.expires![trip.id];
+  const extension = {
+    action: "extend",
+    tripId: trip.id,
+    previous,
+    expires: previous + 90 * 86400000,
+  };
+  await request(peer, extension, 404);
+  await request(owner, { ...extension, expires: previous - 1 }, 400);
+  const extended = await request(owner, extension);
+  assert.equal(extended.expires![trip.id], extension.expires);
+  assert.deepEqual(extended.trips[0], trip);
+  await request(owner, extension, 409);
+  const next = await request(owner, {
+    action: "save",
+    trip: { ...trip, title: "Upcoming trip" },
+  });
+  assert.equal(next.expires![trip.id], extension.expires);
+});
+
+test("recovery is optional at registration and a login cannot issue a replacement", async () => {
+  const session = { cookie: "" };
+  const username = "first_time_recovery";
+  const created = await request(session, {
+    action: "register",
+    username,
+    password,
+    offerRecovery: true,
+  });
+  assert.ok(created.recoveryCode);
+  assert.equal((await request(session)).recoveryCode, undefined);
+  await request(session, { action: "logout" });
+  const login = await request(session, {
+    action: "login",
+    username,
+    password,
+    offerRecovery: true,
+  });
+  assert.equal(login.recoveryCode, undefined);
+  await request(session, { action: "logout" });
+  const reset = await request(session, {
+    action: "reset",
+    username,
+    code: created.recoveryCode,
+    password: randomUUID(),
+  });
+  assert.ok(reset.recoveryCode);
 });

@@ -1252,3 +1252,17 @@ details p {
   cursor: pointer;
   margin-top: 5px;
 }
+.retention {
+  display: flex;
+  align-items: baseline;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+}
+.retention .link {
+  font-size: 13px;
+}
+.retention form {
+  flex-basis: 100%;
+  max-width: 320px;
+  margin-top: 8px;
+}

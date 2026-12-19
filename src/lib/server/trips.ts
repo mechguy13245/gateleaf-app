@@ -119,7 +119,7 @@ function save(user: User, trip: Trip) {
   const update = database()
     .prepare(
       `
-    UPDATE trips SET version=?,data=?,modified=?,expires=? WHERE account=? AND id=? AND version=?
+    UPDATE trips SET version=?,data=?,modified=?,expires=MAX(expires,?) WHERE account=? AND id=? AND version=?
   `,
     )
     .run(
@@ -328,7 +328,23 @@ export function mutate(user: User, action: Mutation): Reply {
       ) {
         throw new StoreError(409, stale);
       }
-      if (action.action === "status") {
+      if (action.action === "extend") {
+        if (row.expires !== action.previous)
+          throw new StoreError(
+            409,
+            "The deletion date changed. Refresh the trip before extending it.",
+          );
+        if (action.expires <= row.expires)
+          throw new StoreError(
+            400,
+            "Choose a date after the current deletion date.",
+          );
+        db.prepare("UPDATE trips SET expires=? WHERE account=? AND id=?").run(
+          action.expires,
+          user.id,
+          action.tripId,
+        );
+      } else if (action.action === "status") {
         db.prepare("UPDATE trips SET done=? WHERE account=? AND id=?").run(
           Number(action.done),
           user.id,
