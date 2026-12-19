@@ -54,9 +54,9 @@ async function run() {
       )
         throw Error();
       // A restored database must not reactivate browser sessions, invitation
-      // links or previously consumed password reset codes.
+      // links, stopped plan links or previously consumed password reset codes.
       snapshot.exec(
-        "DELETE FROM sessions; DELETE FROM invitations; DELETE FROM recovery; DELETE FROM limits;",
+        "DELETE FROM sessions; DELETE FROM invitations; DELETE FROM recovery; DELETE FROM limits; DELETE FROM plan_shares;",
       );
       await purgeExpired();
       let trips = 0;
