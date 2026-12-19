@@ -93,6 +93,18 @@ export const filingSchema = z.object({
   note: line,
 });
 export type Filing = z.infer<typeof filingSchema>;
+const requestSchema = z.object({
+  filingId: z.string().max(100),
+  request: z.string().max(2000).optional(),
+  deadline: line.optional(),
+  cutoff: z.string().max(80).optional(),
+});
+export type RequestRecord = z.infer<typeof requestSchema>;
+const replyContextSchema = z.object({
+  filingId: z.string().max(100),
+  signature: z.string().max(100),
+  completedAt: line.optional(),
+});
 export const draftField =
   /^(?:schedule-(?:date|activity|contact|accommodation)-[0-9]{1,2}|filing-response)$/;
 export const tripSchema = z.object({
@@ -104,6 +116,14 @@ export const tripSchema = z.object({
   version: z.number().int().nonnegative(),
   sources: z.array(sourceSchema).max(35),
   facts: factsSchema,
+  activityReview: z
+    .array(z.object({ date: line, hotel: line }))
+    .max(100)
+    .optional(),
+  hotelExceptions: z
+    .array(z.object({ date: line, booked: line, actual: line }))
+    .max(100)
+    .optional(),
   additionalStays: z.array(staySchema).max(29).optional(),
   origins: z.partialRecord(z.enum(fieldKeys), line),
   days: z.array(daySchema).max(100),
@@ -111,20 +131,30 @@ export const tripSchema = z.object({
   filings: z.array(filingSchema).max(30),
   lastPrint: z.array(daySchema).max(100),
   reviewed: z.boolean(),
+  // Older workspaces stored one trip-wide request. Scoped records are
+  // created on the first request edit, without changing submitted copies.
+  requests: z.array(requestSchema).max(31).optional(),
+  requestHistory: z
+    .array(
+      requestSchema.extend({
+        recordedAt: line,
+        completedAt: line.optional(),
+        text: z.string().max(6000),
+        done: z.boolean(),
+      }),
+    )
+    .max(100)
+    .optional(),
   otherReplies: z
     .array(
-      z.object({
-        filingId: z.string().max(100),
-        signature: z.string().max(100),
+      replyContextSchema.extend({
         text: z.string().max(6000),
         done: z.boolean(),
       }),
     )
     .max(30)
     .optional(),
-  responseContext: z
-    .object({ filingId: z.string().max(100), signature: z.string().max(100) })
-    .optional(),
+  responseContext: replyContextSchema.optional(),
   response: z.string().max(6000),
   requestDone: z.boolean(),
   scopeConfirmed: z.boolean(),
@@ -146,6 +176,11 @@ export type Action =
   | { action: "erase"; password: string }
   | { action: "save"; trip: Trip }
   | { action: "delete" | "invite" | "revoke"; tripId: string; version?: number }
+  | { action: "previewInvite"; token: string }
   | { action: "accept"; token: string }
   | { action: "status"; tripId: string; done: boolean };
-export type Reply = Workspace & { token?: string; recoveryCode?: string };
+export type Reply = Workspace & {
+  token?: string;
+  recoveryCode?: string;
+  invitation?: { title: string; organizer: string };
+};
