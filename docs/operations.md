@@ -1,6 +1,24 @@
-# Gateleaf pilot operations
+# Gateleaf operations
 
-## Run one instance
+## Vercel production
+
+The production app uses a dedicated Vercel project, `gateleaf-app`, backed by the private `gateleaf` schema in the shared Supabase Postgres project. Vercel functions run in Tokyo (`hnd1`) beside the database. Each instance connects as the restricted `gateleaf_app` role; no management token, service-role credential or shared database owner credential is deployed. The public landing is a separate `gateleaf-landing` project.
+
+Set these values in the app project's production environment before deployment:
+
+- `GATELEAF_DATABASE_URL`: the transaction-pooler connection for `gateleaf_app`.
+- `GATELEAF_DATABASE_SSL_CA`: the trusted database certificate authority, as PEM. TLS certificate validation stays enabled.
+- `GATELEAF_ENCRYPTION_KEY`: a stable, separately backed-up 32-byte base64 key. Changing it without migrating the encrypted records makes existing data unreadable.
+- `GATELEAF_ORIGIN=https://gateleaf-app.vercel.app`, `GATELEAF_GOOGLE_ENABLED=1`, `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` for the exact production callback.
+- `AI_PROVIDER=anthropic`, `ANTHROPIC_MODEL_ID=claude-haiku-4-5-20251001` and the server-only `ANTHROPIC_API_KEY` for the production document reader. Provider selection is explicit; requests never fall back to another processor.
+
+Apply the versioned migration under `supabase/migrations` using deployment administration access. The runtime role can access only Gateleaf's application tables and read its migration ledger. Transactions protect account changes, revisions, one-use authentication actions and analysis admission across instances. Saved trip contents remain encrypted. Production starts with its own accounts and data; local personal SQLite data is never uploaded automatically.
+
+The app fails closed on Vercel if the hosted database or encryption key is missing. A writable temporary directory is not a durable storage substitute. `.env` files and local databases are excluded from deployment uploads, and production credentials are not assigned to preview deployments. The document-decoding child receives no provider or database secrets; its required runtime packages and fonts are included explicitly in the function trace.
+
+GitHub `main` is the release source. After deployment, verify `/api/health`, anonymous workspace access, sign-up/sign-in, saving and reloading across independent instances, conflicting edits, account deletion, document analysis and the exact Google callback. Keep database backups and the encryption key in separate protected storage. The SQLite backup commands below apply only to local mode; hosted recovery uses Postgres backups and the matching Gateleaf key.
+
+## Run one local instance
 
 Use Node 22.23.x, the full production dependencies, a durable volume, and a separate deployment directory for each build. Keep the active app’s `.next` intact until the replacement has passed checks. The app and decoder use the repository root as the working directory. Include `src/lib/ai/decode.mjs` in the runtime.
 
@@ -46,10 +64,10 @@ The browser records each event at most once per page load. For a new trip, the f
 
 ## Shared project boundaries
 
-Gateleaf stores its paperwork in local encrypted SQLite. Optional Google sign-in uses the shared Supabase Auth service; it requires no shared database migration. `gateleaf`, restricted role `gateleaf_app`, ledger `gateleaf.schema_migrations` and private bucket `gateleaf-private` remain reserved for a future storage migration. Gateleaf never reads VidLash profile rows or other apps' tables. No raw documents are stored.
+Gateleaf stores its paperwork in private Postgres tables on Vercel and encrypted SQLite in local mode. Google sign-in uses the shared Supabase Auth service. The `gateleaf` schema, restricted role `gateleaf_app` and ledger `gateleaf.schema_migrations` belong only to Gateleaf. The private bucket `gateleaf-private` remains reserved and unused. Gateleaf never reads VidLash profile rows or other apps' tables. No raw documents are stored.
 
 Set `GATELEAF_GOOGLE_ENABLED=1`, `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (the existing `NEXT_PUBLIC_` names also work). Set `GATELEAF_ORIGIN` to the exact HTTPS app origin outside local development. Add exactly `<origin>/auth/gateleaf/callback` to the shared project's redirect allowlist, preserving other apps' entries. Google must be configured and enabled in Supabase. The two local callbacks for `127.0.0.1:3026` and `localhost:3026` have been configured. `/auth/gateleaf/confirm` is not implemented because Gateleaf does not offer Supabase email sign-in. Never use the management token or secret key in a browser bundle or as a publishable key.
 
 The server uses the official Supabase Auth SDK with PKCE. A ten-minute, one-use encrypted HttpOnly cookie holds the temporary verifier. Supabase verifies the returned user before a separate same-origin completion step creates the Gateleaf session; this step also checks that the initiating account has not changed. This preserves rotation of the existing Strict session cookie. The temporary Supabase session is signed out with `scope: "local"`, and provider tokens are never retained. The popup returns a random flow marker and the Gateleaf alias to the original tab; both must match before retaining and saving guest work. Cancelled attempts remain cancelled even if a provider request is still in flight or the browser leaves its popup open. Completion and cancellation use an atomic database decision; a cancellation that arrives after sign-in reports that fact. Google sign-in creates a separate account from existing local alias accounts; there is no implicit email matching or account merging.
 
-Gateleaf's cookies use only Gateleaf-specific names (`__Host-` on HTTPS). Signing out or deleting a Gateleaf account never deletes a shared Auth identity or signs out other apps. Google account deletion requires a Google sign-in within ten minutes and explicit confirmation. Reauthentication must use the same Google identity. Password recovery applies only to local accounts; Google accounts recover access through Google. SQLite backup and restore preserve Google identity mappings while clearing all sessions and pending callbacks. Public launch still requires a persistent Gateleaf host, its exact allowed callback, and a real Google consent/login check at that origin.
+Gateleaf's cookies use only Gateleaf-specific names (`__Host-` on HTTPS). Signing out or deleting a Gateleaf account never deletes a shared Auth identity or signs out other apps. Google account deletion requires a Google sign-in within ten minutes and explicit confirmation. Reauthentication must use the same Google identity. Password recovery applies only to local accounts; Google accounts recover access through Google. SQLite backup and restore preserve Google identity mappings while clearing all sessions and pending callbacks. The hosted callback is `https://gateleaf-app.vercel.app/auth/gateleaf/callback`; its additive allowlist entry preserves the other apps' redirects and shared provider settings.

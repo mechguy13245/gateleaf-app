@@ -10,6 +10,25 @@ const config: NextConfig = {
     "pdfjs-dist",
     "sharp",
   ],
+  outputFileTracingIncludes: {
+    "/api/analyze": [
+      "src/lib/ai/decode.mjs",
+      "node_modules/pdfjs-dist/legacy/build/**/*.mjs",
+      "node_modules/pdfjs-dist/standard_fonts/**/*",
+      "node_modules/pdfjs-dist/cmaps/**/*",
+      "node_modules/@napi-rs/canvas/**/*",
+      "node_modules/@napi-rs/canvas-*/**/*",
+      "node_modules/sharp/**/*",
+      "node_modules/@img/**/*",
+      "node_modules/detect-libc/**/*",
+      "node_modules/semver/**/*",
+      "node_modules/@emnapi/runtime/**/*",
+      "node_modules/tslib/**/*",
+    ],
+  },
+  outputFileTracingExcludes: {
+    "/*": [".env*", "tests/**/*", "evals/**/*"],
+  },
   async headers() {
     return [
       {
