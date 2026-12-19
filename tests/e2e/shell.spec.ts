@@ -38,8 +38,10 @@ test.describe("phone shell", () => {
     ])
       await expect(help.getByRole("heading", { name: heading })).toBeVisible();
     await expect(help).toContainText(
-      "Saved trips are kept until 30 days after your trip ends — or 90 days after your last change if your trip has no dates yet.",
+      "Saved trips are kept until 30 days after your trip ends, and always at least 30 days after your last change. A trip with no dates yet is kept 90 days after your last change.",
     );
+    await expect(help).toContainText("a warning from 7 days before");
+    await expect(help).toContainText("read-only view of the plan outline");
     await page.keyboard.press("Escape");
     await expect(help).toHaveCount(0);
     await expect(menu).toBeFocused();

@@ -1790,10 +1790,13 @@ export default function Gateleaf() {
           <section className="help-section">
             <h3>How long trips are kept</h3>
             <p>
-              Saved trips are kept until 30 days after your trip ends — or 90
-              days after your last change if your trip has no dates yet. We show
-              the date in My trips and remind you a week before. You can keep a
-              trip longer at any time.
+              Saved trips are kept until 30 days after your trip ends, and
+              always at least 30 days after your last change. A trip with no
+              dates yet is kept 90 days after your last change.
+            </p>
+            <p>
+              The exact date shows on the trip and in My trips, with a warning
+              from 7 days before. You can keep a trip longer at any time.
             </p>
             <p>
               To keep your own copy, choose Download a backup in My trips. The
@@ -1806,8 +1809,15 @@ export default function Gateleaf() {
             <p>
               People you add to your checklist are visible in your account. To
               give another adult a private space of their own, send an
-              invitation. They see the trip name and the progress you choose to
-              share, not your documents.
+              invitation.
+            </p>
+            <p>
+              While you share, invited travelers see a read-only view of the
+              plan outline, flights, hotels and Japan visa itinerary days.
+              Documents and excerpts, the travelers you manage, checklists,
+              filing records, notes and planning answers stay private. You can
+              stop sharing at any time, and they can copy the shared details
+              into their own trip.
             </p>
           </section>
           {metricsEnabled && (
