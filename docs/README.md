@@ -13,7 +13,8 @@ Read these documents before adopting or changing product behavior. This index se
 
 | Document | Purpose and limits |
 | --- | --- |
-| [ICP user test, 19 December](audits/2026-12-19-icp-user-test.md) | Findings from testing the served release as the ideal customer: a first-time North Indian couple filing at VFS New Delhi, on desktop and iPhone. Fixes are recorded from GL-031 onward. A finding stays open until its scenario is repeated on the served revision. |
+| [ICP fix round acceptance, 20 December](icp-fixes-2026-12-20.md) | Closure of the ICP fix round. It gives the live app, landing and local revisions, the merge order, how each finding closed (hosted without AI calls, or local through Bedrock), the checks on the final tree, the local release switch and the open items. |
+| [ICP user test, 19 December](audits/2026-12-19-icp-user-test.md) | Findings from testing the served release as the ideal customer: a first-time North Indian couple filing at VFS New Delhi, on desktop and iPhone. All are fixed; see the acceptance report above (GL-031 to GL-058). |
 | [Context-first planning acceptance](context-first-planning-2026-12-19.md) | Completed local acceptance of the context, loader and personalization changes, with exact runtime/build identity, configured-provider walkthroughs and the verified localhost 3026 refresh. Records 79 unique browser cases passing across full/focused runs and the remaining hosted and output-verification limits. |
 | [13-issue acceptance report](ux-fixes-2026-12-19.md) | Coordinator-owned tested build, repeated user goals, final local results and remaining hosted verification. Check its current status before claiming acceptance or release. |
 | [Earlier 29-issue follow-up](traveler-audit.md) | Regression expectations for the first audit. Its “arrive without bookings” row checked guidance, not open-ended planning. It is not evidence that all first-use goals work. |

@@ -1,6 +1,6 @@
 # ICP user test, 19 December 2026
 
-**Status:** findings recorded. Fixes are being made under the user's instruction to fix every finding. The decisions are GL-031 onward in [the decision ledger](../decisions.md#19-december-2026-icp-user-test-amendments). A finding closes only after its original scenario is repeated on the served revision, per [the UX acceptance gate](../product-contract.md#ux-acceptance-gate). The coordinator's acceptance report will record each closure. This page keeps the findings as they were observed.
+**Status:** fixed on 20 December 2026. Every finding below is closed, with the evidence and open items in the [ICP fix round acceptance report](../icp-fixes-2026-12-20.md). The decisions are GL-031 to GL-058 in [the decision ledger](../decisions.md#19-december-2026-icp-user-test-amendments). This page keeps the findings as they were observed.
 
 ## How the test was run
 
