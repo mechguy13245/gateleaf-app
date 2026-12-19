@@ -691,7 +691,6 @@ function ReviewProgress({
 export default function Documents({
   active = true,
   app,
-  started,
   example,
   onPlan,
   pendingNotes,
@@ -702,7 +701,9 @@ export default function Documents({
 }: {
   app: App;
   active?: boolean;
-  started: boolean;
+  // Ignored. The tab always opens on its intake; an empty trip adds what the
+  // tab is for (GL-032). Kept so existing callers still type-check.
+  started?: boolean;
   example: () => void;
   onPlan?: (prompt: string) => void;
   pendingNotes?: string;
@@ -1012,6 +1013,14 @@ export default function Documents({
   }, [hasInput, pendingInput]);
 
   if (!active && !review) return null;
+  // A trip with nothing in it yet shows what the tab is for; once details
+  // exist, the side panel lists them.
+  const blank =
+    !app.demo &&
+    !trip.sources.length &&
+    !trip.days.length &&
+    !Object.keys(trip.facts).length &&
+    !trip.additionalStays?.length;
   const decoderDown = failures.some((f) => f.code === "file_reader");
   const stoppedOnly =
     !issue && !failures.length && readerErrors.join() === stopNote;
@@ -1068,15 +1077,10 @@ export default function Documents({
         ) : (
           <section className={"card pad stack " + styles.intake}>
             <PanelTitle
-              title={
-                started
-                  ? "Add your bookings"
-                  : "Already have bookings or document text?"
-              }
+              title="Add your bookings"
               action={
                 <div className="row wrap intake-choices">
                   <button
-                    id={started ? undefined : "details-start"}
                     className="link"
                     disabled={running}
                     onClick={() => setManual(true)}
@@ -1084,7 +1088,7 @@ export default function Documents({
                     <PenLine />
                     Enter manually
                   </button>
-                  {!started && (
+                  {blank && (
                     <button
                       className="link"
                       disabled={running}
@@ -1096,9 +1100,8 @@ export default function Documents({
                 </div>
               }
             >
-              {started
-                ? "Paste the text of a booking or choose the files. We’ll find the dates, stays and contacts for you to check."
-                : "Review existing flight and hotel details here. You can start planning without uploading anything."}
+              Paste the text of a booking or choose the files. We’ll find the
+              dates, stays and contacts for you to check.
             </PanelTitle>
             {app.demo ? (
               <Notice>
@@ -1512,32 +1515,32 @@ export default function Documents({
         )}
       </div>
       <aside className="stack">
-        {started ? (
-          <section className="card pad stack">
-            <PanelTitle
-              title="Trip details"
-              action={
-                <button
-                  id="details-start"
-                  className="link"
-                  disabled={running}
-                  onClick={() => setManual(true)}
-                >
-                  <Plus />
-                  Edit
-                </button>
-              }
-            />
-            <FactsList
-              trip={trip}
-              keys={fieldKeys.filter((k) => !isStayKey(k))}
-            />
-            <StayList trip={trip} />
-            <button className="border-btn" onClick={() => app.go("Checks")}>
-              View checks <ArrowRight />
-            </button>
-          </section>
-        ) : (
+        <section className="card pad stack">
+          <PanelTitle
+            title="Trip details"
+            action={
+              <button
+                id="details-start"
+                className="link"
+                disabled={running}
+                onClick={() => setManual(true)}
+              >
+                <Plus />
+                Edit
+              </button>
+            }
+          />
+          {blank && <p className="fine">No dates or stays yet.</p>}
+          <FactsList
+            trip={trip}
+            keys={fieldKeys.filter((k) => !isStayKey(k))}
+          />
+          <StayList trip={trip} />
+          <button className="border-btn" onClick={() => app.go("Checks")}>
+            View checks <ArrowRight />
+          </button>
+        </section>
+        {blank && (
           <>
             <section className="card pad stack">
               <h2>What you’ll get</h2>

@@ -34,12 +34,15 @@ async function register(page: Page) {
   await button(page, "Create account").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }
-// The Plan home's way into Documents can change; any of these reaches it.
+// Reach the Documents tab the way a traveler does: the Plan home's
+// bookings link, or the tab itself once the trip has started.
 async function documents(page: Page) {
+  const bookings = /I already have bookings/;
   const ways = [
+    page.getByRole("link", { name: bookings }),
+    page.getByRole("button", { name: bookings }),
     button(page, "Documents"),
     button(page, "Review documents"),
-    page.getByRole("link", { name: /documents/i }),
   ];
   for (const way of ways)
     if (await way.first().isVisible()) {
@@ -57,6 +60,11 @@ test("pasting booking text and choosing files are equal first steps, with honest
   await expect(
     page.getByRole("heading", { name: "Add your bookings" }),
   ).toBeVisible();
+  // An empty trip's first view says what the tab is for.
+  await expect(
+    page.getByRole("heading", { name: "What you’ll get" }),
+  ).toBeVisible();
+  await expect(button(page, "Build my checklist")).toBeVisible();
   await expect(
     page.getByText(/sends your input to Amazon Bedrock/),
   ).toBeVisible();
@@ -266,6 +274,13 @@ test("pasted flights and two hotels become two stays, each with its own excerpts
   await page.getByLabel("I checked the details").check();
   await button(page, "Confirm & continue").click();
   await expect(button(page, "Open schedule")).toBeVisible();
+  await button(page, "Documents").click();
+  await expect(
+    page.getByRole("heading", { name: "Trip details" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "What you’ll get" }),
+  ).toHaveCount(0);
   const trip = (await (await page.request.get("/api/workspace")).json())
     .trips[0];
   expect(trip.facts.hotel).toBe("Hotel Gracery Shinjuku");
