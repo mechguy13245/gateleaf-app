@@ -1,3 +1,4 @@
+import { factId } from "@/lib/guidance";
 import { Plus, MapPin, Trash2 } from "lucide-react";
 import {
   type Facts,
@@ -31,11 +32,13 @@ function SourceNotes({ stay, sources }: { stay: Stay; sources: Source[] }) {
   );
 }
 export function StayEditor({
+  manual = false,
   items,
   set,
   facts,
   sources,
 }: {
+  manual?: boolean;
   items: Stay[];
   set: (stays: Stay[]) => void;
   facts: Facts;
@@ -64,38 +67,56 @@ export function StayEditor({
           </div>
           <SourceNotes stay={stay} sources={sources} />
           <div className="grid2">
-            {stayKeys.map((k) => (
-              <label key={k}>
-                {labels[k]}
-                <input
-                  type={isDate(k) ? "date" : "text"}
-                  aria-label={labels[k] + (i ? " " + (i + 1) : "")}
-                  value={stay[k]}
-                  maxLength={500}
-                  placeholder={
-                    k === "hotel"
-                      ? "Property name and city"
-                      : k === "contact"
-                        ? "Phone or email"
-                        : undefined
-                  }
-                  onChange={(e) => {
-                    const val = e.currentTarget.value;
-                    set(
-                      items.map((s, j) =>
-                        j === i
-                          ? {
-                              ...s,
-                              [k]: val,
-                              origins: { ...s.origins, [k]: "manual" },
-                            }
-                          : s,
-                      ),
-                    );
-                  }}
-                />
-              </label>
-            ))}
+            {stayKeys.map((k) => {
+              const source = sources.find((s) => s.id === stay.origins[k]);
+              const field = source?.fields.find(
+                (f) => f.key === k && f.value === stay[k],
+              );
+              return (
+                <label key={k}>
+                  {labels[k]}
+                  <input
+                    id={manual ? factId(k, i) : undefined}
+                    type={isDate(k) ? "date" : "text"}
+                    aria-label={labels[k] + (i ? " " + (i + 1) : "")}
+                    value={stay[k]}
+                    maxLength={500}
+                    placeholder={
+                      k === "hotel"
+                        ? "Property name and city"
+                        : k === "contact"
+                          ? "Phone or email"
+                          : undefined
+                    }
+                    onChange={(e) => {
+                      const val = e.currentTarget.value;
+                      set(
+                        items.map((s, j) =>
+                          j === i
+                            ? {
+                                ...s,
+                                [k]: val,
+                                origins: { ...s.origins, [k]: "manual" },
+                              }
+                            : s,
+                        ),
+                      );
+                    }}
+                  />
+                  {field?.evidence && source && (
+                    <small className={styles.quote}>
+                      “{field.evidence}”
+                      <span>
+                        {source.name} · p. {field.page} ·{" "}
+                        {source.textPages?.includes(field.page)
+                          ? "Matched to text"
+                          : "Check original"}
+                      </span>
+                    </small>
+                  )}
+                </label>
+              );
+            })}
           </div>
         </div>
       ))}

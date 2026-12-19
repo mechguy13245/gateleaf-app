@@ -1,0 +1,462 @@
+import type { Section } from "../components/shared";
+import { changedFields, dateDifferences, defaultFiling } from "./filing";
+import { unsafeText } from "./packet/layout";
+import {
+  bookingContactForReview,
+  bookingHotelDiffers,
+  checklist,
+  confirmedFor,
+  describesExit,
+  findings,
+  missing,
+  pageDiff,
+  type Finding,
+} from "./rules";
+import {
+  datesBetween,
+  staysAt,
+  staysFor,
+  staySummary,
+  validDate,
+} from "./stays";
+import { fmt } from "./trip";
+import type { Day, FieldKey, Person, Stay, Trip } from "./types";
+
+export type Step = {
+  section: Section;
+  message: string;
+  action: string;
+  focus: string;
+  editor?: "manual" | "correction";
+  finding?: Finding;
+  personId?: string;
+  filingId?: string;
+};
+
+const schedule = (message: string, action: string, focus: string): Step => ({
+  section: "Schedule",
+  message,
+  action,
+  focus,
+});
+
+function manual(field: FieldKey, message: string, stay = 0): Step {
+  return {
+    section: "Checks",
+    editor: "manual",
+    focus: factId(field, stay),
+    message,
+    action:
+      field === "contact"
+        ? "Add stay contact"
+        : field === "hotel"
+          ? "Add accommodation"
+          : field === "checkIn" || field === "checkOut"
+            ? "Check stay dates"
+            : field === "request" || field === "deadline"
+              ? "Check request"
+              : field === "policyStart" || field === "policyEnd"
+                ? "Check policy dates"
+                : "Check travel dates",
+  };
+}
+
+export function factId(key: FieldKey, index = 0) {
+  return "details-" + key + "-" + index;
+}
+
+function isMissingDate(stay: Stay) {
+  return (
+    !validDate(stay.checkIn) ||
+    !validDate(stay.checkOut) ||
+    stay.checkOut <= stay.checkIn
+  );
+}
+
+function stayDateTarget(trip: Trip, id: string, message: string): Step {
+  const places = staysFor(trip);
+  const { arrival, returnDate } = trip.facts;
+  const { gaps, conflicts } = staySummary(places, trip.facts);
+  if (id === "stay-overlap") {
+    const later = conflicts[0].stays.at(-1)!;
+    return manual("checkIn", message, places.indexOf(later));
+  }
+  if (id === "stay-gap") {
+    const gap = gaps[0].date;
+    const before = places.findLastIndex((s) => s.checkOut <= gap);
+    return before < 0
+      ? manual("checkIn", message)
+      : manual("checkOut", message, before);
+  }
+  if (id === "stay-outside") {
+    const index = places.findIndex(
+      (s) =>
+        validDate(s.checkIn) &&
+        validDate(s.checkOut) &&
+        (s.checkIn < arrival! || s.checkOut > returnDate!),
+    );
+    return manual(
+      places[index]?.checkIn < arrival! ? "checkIn" : "checkOut",
+      message,
+      index,
+    );
+  }
+  const first = Math.max(0, places.findIndex(isMissingDate));
+  return manual(
+    !validDate(places[first]?.checkIn) ? "checkIn" : "checkOut",
+    message,
+    first,
+  );
+}
+
+function firstRow(trip: Trip, id: string): [number, keyof Day] {
+  const fields = ["date", "activity", "contact", "accommodation"] as const;
+  const places = staysFor(trip);
+  const { days, facts } = trip;
+  for (const [i, day] of days.entries()) {
+    if (id === "row-text") {
+      const field = fields.find((k) => unsafeText(day[k]));
+      if (field) return [i, field];
+    }
+    if (
+      id === "row-order" &&
+      (!validDate(day.date) ||
+        (i > 0 &&
+          Date.parse(day.date) - Date.parse(days[i - 1].date) !== 86400000))
+    )
+      return [i, "date"];
+    if (
+      id === "row-dates" &&
+      ((i === 0 && validDate(facts.arrival) && day.date !== facts.arrival) ||
+        (i === days.length - 1 &&
+          validDate(facts.returnDate) &&
+          day.date !== facts.returnDate))
+    )
+      return [i, "date"];
+    if (
+      id === "row-departure" &&
+      validDate(day.date) &&
+      day.date < facts.returnDate! &&
+      describesExit(day.activity)
+    )
+      return [i, "activity"];
+    if (id === "row-hotel" && bookingHotelDiffers(day, places))
+      return [i, "accommodation"];
+    if (
+      id === "row-contact" &&
+      bookingContactForReview(day, places, facts.returnDate)
+    )
+      return [i, "contact"];
+    if (id === "row-gaps") {
+      const field = missing(day, i === days.length - 1)[0] as
+        keyof Day | undefined;
+      if (field) return [i, field];
+    }
+  }
+  return [0, "date"];
+}
+
+// Use the same rules for the checks list and the returning traveler's next action.
+// This is navigation only. No answer, review or filing is inferred here.
+export function stepForFinding(trip: Trip, finding: Finding): Step {
+  const { id, keys, detail } = finding;
+  const f = trip.facts;
+  if (id.startsWith("row-")) {
+    const [i, field] = firstRow(trip, id);
+    return schedule(detail, "Check " + field, "schedule-" + field + "-" + i);
+  }
+  if (id === "no-rows") {
+    if (!validDate(f.arrival) || !validDate(f.returnDate))
+      return manual(!validDate(f.arrival) ? "arrival" : "returnDate", detail);
+    return schedule(
+      detail,
+      "Start schedule",
+      datesBetween(f.arrival, f.returnDate).length
+        ? "schedule-rebuild"
+        : "schedule-add",
+    );
+  }
+  if (
+    ["draftArrival", "draftReturn", "draftHotel"].includes(id) &&
+    datesBetween(f.arrival, f.returnDate).length
+  ) {
+    return {
+      section: "Checks",
+      editor: "correction",
+      message: detail,
+      action: "Preview fix",
+      focus: "correction-start",
+      finding,
+    };
+  }
+  if (id === "stay" || id.startsWith("stay-") || id === "hotel-dates") {
+    return stayDateTarget(trip, id, detail);
+  }
+  let key = keys[0];
+  if (id === "journey") key = validDate(f.arrival) ? "returnDate" : "arrival";
+  if (id === "first-night") key = "checkIn";
+  if (id === "return") key = "returnDate";
+  if (id === "draft-order") key = "draftReturn";
+  if (
+    id === "policy-order" ||
+    (id === "policy" &&
+      validDate(f.policyStart) &&
+      (!f.policyEnd || (validDate(f.arrival) && f.policyStart <= f.arrival)))
+  )
+    key = "policyEnd";
+  return manual(key, detail);
+}
+
+function checklistStep(trip: Trip, person: Person): Step | undefined {
+  const step = (message: string, action: string, focus: string): Step => ({
+    section: "Travelers",
+    message,
+    action,
+    focus,
+    personId: person.id,
+  });
+  if (!confirmedFor(trip, person)) {
+    if (person.scopeConfirmed === false) return;
+    return step(
+      "Check which paperwork list applies to " + person.name + ".",
+      "Check filing details",
+      "traveler-scope",
+    );
+  }
+  if (person.previousPassport === "unknown")
+    return step(
+      "Confirm whether " + person.name + " has had a previous passport.",
+      "Answer for " + person.name,
+      "passport-history",
+    );
+  const task = checklist(person).find(
+    (item) => !person.checked.includes(item.id),
+  );
+  if (task)
+    return step(
+      "Next on " + person.name + "’s list · " + task.title,
+      "Go to item",
+      "task-" + task.id,
+    );
+}
+
+// Saving a response makes that copy the default. Completing one person's
+// request must not hide another person's unfinished draft.
+export function pendingFiling(trip: Trip) {
+  if (!trip.facts.request && !trip.facts.deadline) return;
+  if (!trip.requestDone) return defaultFiling(trip);
+  return trip.otherReplies?.find((r) => !r.done && r.text.trim())?.filingId;
+}
+
+export function nextStep(trip: Trip): Step {
+  const { facts, days, filings, people } = trip;
+  const pending = pendingFiling(trip);
+  if (pending !== undefined) {
+    const copy = filings.find((f) => f.id === pending);
+    return {
+      section: "Filing",
+      filingId: pending,
+      message:
+        (copy ? copy.name + " · " : "") +
+        (facts.deadline
+          ? "Review the filing office’s request by " +
+            fmt(facts.deadline) +
+            ". Check the time in the original."
+          : "A follow-up request is open. Check the original for a deadline."),
+      action: "View request",
+      focus: "follow-up",
+    };
+  }
+  // A checklist can be started before any flight or stay has been booked.
+  if (!days.length && !Object.keys(facts).length && !trip.sources.length) {
+    for (const person of people) {
+      if (confirmedFor(trip, person)) {
+        const step = checklistStep(trip, person);
+        if (step) return step;
+      }
+    }
+    return {
+      section: "Documents",
+      message: "Start with your travel dates or a redacted booking.",
+      action: "Add travel details",
+      focus: "details-start",
+    };
+  }
+  const concerns = findings(trip).filter((f) => f.level !== "match");
+  const dates = concerns.find(
+    (f) => f.id === "journey" || f.id === "date-format",
+  );
+  const issue = dates ?? concerns.find((f) => f.level === "issue");
+  if (issue) return stepForFinding(trip, issue);
+
+  const gaps = concerns.find((f) => f.id === "row-gaps");
+  if (gaps) {
+    // One missing hotel number can cause many incomplete daily rows.
+    const places = staysFor(trip);
+    if (
+      concerns.some((f) => f.id === "hotel-dates") &&
+      days.length > 1 &&
+      days.some((d, i) =>
+        missing(d, i === days.length - 1).some((k) => k !== "activity"),
+      )
+    ) {
+      return manual(
+        validDate(facts.checkIn) ? "checkOut" : "checkIn",
+        "Add your stay dates to fill the overnight details in your schedule.",
+      );
+    }
+    for (const [i, day] of days.entries()) {
+      const booked = staysAt(places, day.date);
+      if (booked.length !== 1) continue;
+      const stay = booked[0];
+      const incomplete = missing(day, i === days.length - 1);
+      const index = places.indexOf(stay);
+      if (incomplete.includes("accommodation") && !stay.hotel)
+        return manual(
+          "hotel",
+          "Add the property name for the night of " + fmt(day.date) + ".",
+          index,
+        );
+      if (incomplete.includes("contact") && !stay.contact)
+        return manual(
+          "contact",
+          "Add a phone number or email for " +
+            (stay.hotel || "stay " + (index + 1)) +
+            ".",
+          index,
+        );
+    }
+    return stepForFinding(trip, gaps);
+  }
+  const empty = concerns.find((f) => f.id === "no-rows");
+  if (empty) return stepForFinding(trip, empty);
+  if (!trip.reviewed)
+    return schedule(
+      concerns.length
+        ? "Check the remaining questions against your originals before reviewing your schedule."
+        : "Check each day against your originals before you export.",
+      "Review schedule",
+      "schedule-review",
+    );
+  const unfiled = people.filter(
+    (p) => !filings.some((f) => f.personId === p.id),
+  );
+  if (
+    unfiled.length &&
+    (!trip.lastPrint.length || pageDiff(trip.lastPrint, days).pages.length)
+  )
+    return schedule(
+      "Your reviewed schedule is ready to download.",
+      "Get reviewed copy",
+      "schedule-pdf",
+    );
+  for (const person of unfiled) {
+    const step = checklistStep(trip, person);
+    if (step) return step;
+  }
+  if (filings.length) {
+    const changed = people.some((p) => {
+      const copy = filings.findLast((f) => f.personId === p.id);
+      return (
+        copy &&
+        (changedFields(copy.days, days).length ||
+          dateDifferences(trip, copy).length)
+      );
+    });
+    return {
+      section: "Filing",
+      focus: "filing-record",
+      message: changed
+        ? "Your draft differs from a submitted copy. Check with the filing office before sending changes."
+        : "Your submitted copies are preserved. Check here for any follow-up.",
+      action: changed ? "Compare copies" : "View record",
+    };
+  }
+  const person = people.find((p) => confirmedFor(trip, p));
+  if (person)
+    return {
+      section: "Travelers",
+      focus: "print-list",
+      personId: person.id,
+      message:
+        "Review the print list and check current instructions with your filing office.",
+      action: "View print list",
+    };
+  return {
+    section: "Travelers",
+    focus: "traveler-scope",
+    message: "Use your filing office’s instructions to check what to bring.",
+    action: "Find official guidance",
+  };
+}
+
+// applyEvidence already refreshes cells that still match the old booking.
+// Offer one explicit override for hand-edited cells on changed nights. Never
+// guess between overlapping vouchers or overwrite unrelated fields.
+export function alignChangedStays(
+  before: Trip,
+  proposed: Trip,
+): Trip | undefined {
+  const old = staysFor(before);
+  const current = staysFor(proposed);
+  const nights = new Set(
+    datesBetween(proposed.facts.arrival, proposed.facts.returnDate).slice(
+      0,
+      -1,
+    ),
+  );
+  let changed = false;
+  const days = proposed.days.map((day) => {
+    if (!nights.has(day.date)) return day;
+    const was = staysAt(old, day.date);
+    const now = staysAt(current, day.date);
+    if (was.length !== 1 || now.length !== 1) return day;
+    const next = { ...day };
+    for (const field of ["hotel", "contact"] as const) {
+      const key = field === "hotel" ? "accommodation" : field;
+      const value = now[0][field];
+      if (value && value !== was[0][field] && day[key] !== value) {
+        next[key] = value;
+        changed = true;
+      }
+    }
+    return next;
+  });
+  const draft = proposed.facts.draftHotel;
+  if (
+    draft &&
+    draft === before.facts.draftHotel &&
+    !current.some((s) => s.hotel === draft)
+  ) {
+    const match = old.filter((s) => s.hotel === draft);
+    const replacements =
+      match.length === 1
+        ? current.filter(
+            (s) =>
+              s.checkIn === match[0].checkIn &&
+              s.checkOut === match[0].checkOut &&
+              !!s.hotel,
+          )
+        : [];
+    if (
+      replacements.length === 1 &&
+      validDate(match[0].checkIn) &&
+      validDate(match[0].checkOut) &&
+      match[0].checkOut > match[0].checkIn &&
+      !current.some(
+        (s) =>
+          s !== replacements[0] &&
+          s.checkIn < match[0].checkOut &&
+          s.checkOut > match[0].checkIn,
+      )
+    ) {
+      return {
+        ...proposed,
+        days,
+        facts: { ...proposed.facts, draftHotel: replacements[0].hotel },
+        origins: { ...proposed.origins, draftHotel: "manual" },
+      };
+    }
+  }
+  return changed ? { ...proposed, days } : undefined;
+}

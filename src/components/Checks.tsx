@@ -1,3 +1,6 @@
+import { useGuide } from "./Guidance";
+import { stepForFinding } from "@/lib/guidance";
+import { ChangePreview } from "./ChangePreview";
 import { StayList } from "./Stays";
 import { useState } from "react";
 import {
@@ -27,6 +30,7 @@ function Correction({
   close: () => void;
 }) {
   const { trip } = app;
+  const guide = useGuide();
   const key = issue.id as FieldKey;
   const source = align[key],
     value = trip.facts[source]!;
@@ -49,7 +53,7 @@ function Correction({
   const removed = trip.days.filter((d) => !days.some((n) => n.date === d.date));
   return (
     <Modal title="Preview the correction" close={close}>
-      <p>
+      <p id="correction-start" tabIndex={-1}>
         Change {labels[key].toLowerCase()} from <b>{fmt(trip.facts[key])}</b> to{" "}
         <b>{fmt(value)}</b>. The submitted copies stay unchanged.
       </p>
@@ -109,12 +113,13 @@ function Correction({
           </label>
         ))
       )}
+      <ChangePreview trip={trip} days={days} />
       <button
         className="primary"
         disabled={app.busy}
         onClick={async () => {
           if (
-            await app.save(
+            await guide.saveChange(
               {
                 ...trip,
                 facts,
@@ -136,9 +141,12 @@ function Correction({
 }
 export default function Checks({ app }: { app: App }) {
   const { trip } = app;
+  const guide = useGuide();
   const list = findings(trip);
   const [manual, setManual] = useState(false),
     [correction, setCorrection] = useState<Finding | null>(null);
+  const guided = guide.target;
+  const editing = guided?.editor === "correction" ? guided.finding : correction;
   const concerns = list.filter((f) => f.level !== "match").length;
   const canAlign =
     validDate(trip.facts.arrival) &&
@@ -170,6 +178,7 @@ export default function Checks({ app }: { app: App }) {
             )),
           )}
           {list.map((f) => {
+            const step = f.level !== "match" ? stepForFinding(trip, f) : null;
             const good = f.level === "match",
               Icon = good
                 ? Check
@@ -192,7 +201,7 @@ export default function Checks({ app }: { app: App }) {
                     )}
                   </details>
                 )}
-                {!good && (
+                {step && (
                   <div className="row wrap">
                     {align[f.id] && canAlign && (
                       <button
@@ -202,15 +211,28 @@ export default function Checks({ app }: { app: App }) {
                         Review correction
                       </button>
                     )}
-                    {f.id.startsWith("row-") || f.id === "no-rows" ? (
+                    {step.section === "Schedule" ? (
                       <button
                         className="link"
-                        onClick={() => app.go("Schedule")}
+                        onClick={() => guide.visit(step)}
                       >
                         Edit schedule <ArrowRight />
                       </button>
                     ) : (
-                      <button className="link" onClick={() => setManual(true)}>
+                      <button
+                        className="link"
+                        onClick={() =>
+                          guide.visit(
+                            step.editor === "correction"
+                              ? {
+                                  ...step,
+                                  editor: "manual",
+                                  focus: "details-" + f.id + "-0",
+                                }
+                              : step,
+                          )
+                        }
+                      >
                         Edit details
                       </button>
                     )}
@@ -257,12 +279,25 @@ export default function Checks({ app }: { app: App }) {
           </Notice>
         )}
       </aside>
-      {manual && <Manual app={app} close={() => setManual(false)} />}
-      {correction && (
+      {(manual || guided?.editor === "manual") && (
+        <Manual
+          key={guided?.focus}
+          app={app}
+          close={() => {
+            setManual(false);
+            guide.close();
+          }}
+        />
+      )}
+      {editing && (
         <Correction
           app={app}
-          issue={correction}
-          close={() => setCorrection(null)}
+          key={editing.id}
+          issue={editing}
+          close={() => {
+            setCorrection(null);
+            guide.close();
+          }}
         />
       )}
     </div>

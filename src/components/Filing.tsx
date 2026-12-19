@@ -1,3 +1,5 @@
+import { pendingFiling } from "@/lib/guidance";
+import { useGuide } from "./Guidance";
 import { useEffect, useState } from "react";
 import { Check, Plus, FileText, ArrowRight, Download } from "lucide-react";
 import { type App, Modal, Notice, PanelTitle, download } from "./shared";
@@ -393,10 +395,21 @@ export function Filing({ app }: { app: App }) {
   const { trip, save, busy } = app;
   const [edit, setEdit] = useState(false);
   const [manual, setManual] = useState(false);
-  const [selected, select] = useState(() => defaultFiling(trip));
-  const [reply, changeReply] = useState<{ basis: string; text: string } | null>(
-    null,
+  const guide = useGuide();
+  const [chosen, choose] = useState(
+    () => pendingFiling(trip) ?? defaultFiling(trip),
   );
+  const selected = guide.target?.filingId ?? chosen;
+  function select(id: string) {
+    guide.close();
+    choose(id);
+  }
+  const [editing, changeReply] = useState<{
+    filingId: string;
+    basis: string;
+    text: string;
+  } | null>(null);
+  const reply = editing?.filingId === selected ? editing : null;
   const [digest, setDigest] = useState<{
     basis: string;
     signature: string;
@@ -426,8 +439,22 @@ export function Filing({ app }: { app: App }) {
       ready &&
       (!digest.signature || entry?.signature !== digest.signature);
   const dirty =
-    !!reply && (text !== saved || entry?.signature !== digest?.signature);
-  const completed = !!entry?.done;
+    !!reply &&
+    (text !== saved ||
+      (reply.basis === basis && entry?.signature !== digest?.signature));
+  const automatic = !app.demo && ready && !!digest.signature;
+  function editReply(value: string) {
+    changeReply({ filingId: selected, basis, text: value });
+    if (automatic)
+      app.autosave(saveReply(trip, selected, digest.signature, value, false));
+  }
+  const completed =
+    !!entry?.done &&
+    ready &&
+    !!digest.signature &&
+    entry.signature === digest.signature &&
+    !stale &&
+    !dirty;
   const deadline = trip.facts.deadline;
   useDirty(dirty);
   const discard = () => !dirty || confirm("Discard the unsaved response?");
@@ -445,10 +472,12 @@ export function Filing({ app }: { app: App }) {
     <div className="columns">
       <div className="stack">
         <section className="card pad stack">
-          <PanelTitle title="Filing record">
-            Keep a dated copy of what each person actually submitted. Nothing is
-            sent to an authority.
-          </PanelTitle>
+          <div id="filing-record" tabIndex={-1}>
+            <PanelTitle title="Filing record">
+              Keep a dated copy of what each person actually submitted. Nothing
+              is sent to an authority.
+            </PanelTitle>
+          </div>
           {deadline && !completed && (
             <button className="link" onClick={() => follow(selected)}>
               Follow-up · {deadlineLabel(deadline, isoToday())} ·{" "}
@@ -579,9 +608,14 @@ export function Filing({ app }: { app: App }) {
           )}
           <button
             className="border-btn"
+            disabled={busy || !ready}
             onClick={() => {
-              if (!dirty || confirm("Replace your unsaved response?"))
-                changeReply({ basis, text: prepareReply(trip, linked) });
+              if (
+                !text.trim() ||
+                (!automatic && !dirty) ||
+                confirm("Replace this response with a fresh draft?")
+              )
+                editReply(prepareReply(trip, linked));
             }}
           >
             Prepare response draft
@@ -589,8 +623,10 @@ export function Filing({ app }: { app: App }) {
           <label>
             Your response
             <textarea
+              id="filing-response"
+              disabled={busy || !ready}
               value={text}
-              onChange={(e) => changeReply({ basis, text: e.target.value })}
+              onChange={(e) => editReply(e.target.value)}
               rows={text ? 10 : 3}
               placeholder="Add your own wording or prepare a draft above."
               maxLength={6000}
@@ -603,7 +639,13 @@ export function Filing({ app }: { app: App }) {
           <div className="row wrap">
             <button
               className="primary"
-              disabled={busy || !ready || !digest.signature || stale || !dirty}
+              disabled={
+                busy ||
+                !ready ||
+                !digest.signature ||
+                stale ||
+                (!dirty && !(automatic && reply))
+              }
               onClick={async () => {
                 if (!ready || !digest.signature || stale) return;
                 if (

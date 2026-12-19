@@ -1,0 +1,35 @@
+.next {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 18px 22px;
+  margin-bottom: 20px;
+  border: 1px solid #cadfce;
+  border-radius: 15px;
+  background: #edf5ee;
+}
+.next > div:first-child {
+  flex-basis: 310px;
+}
+.next > div:last-child {
+  max-width: 100%;
+}
+.next p {
+  margin-top: 5px;
+  font-size: 15px;
+  font-weight: 520;
+}
+.next button {
+  min-height: 40px;
+  max-width: 100%;
+  align-self: center;
+}
+@media (max-width: 580px) {
+  .next {
+    padding: 15px 16px;
+    gap: 9px;
+    margin-bottom: 14px;
+  }
+}

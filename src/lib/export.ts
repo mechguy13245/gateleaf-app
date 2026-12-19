@@ -1,3 +1,4 @@
+import { printList } from "./print-list";
 import type { Day, Trip, Person } from "./types";
 import type { PDFPage, PDFFont } from "pdf-lib";
 import {
@@ -351,6 +352,9 @@ export async function reportPDF(
         sources.checkedOn +
         ". Follow the official instructions for your situation.",
     );
+    for (const group of printList(trip, applicant)) {
+      item("Print list · " + group.title, group.detail);
+    }
     for (const task of tasks) {
       const checked = applicant.checked.includes(task.id);
       item((checked ? "[x]   " : "[  ]   ") + task.title, task.detail);

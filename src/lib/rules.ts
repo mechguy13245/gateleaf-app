@@ -264,6 +264,21 @@ function property(text: string) {
   return clean(text.toLowerCase().replace(/[,.]/g, " "));
 }
 
+export function bookingHotelDiffers(day: Day, places: Stay[]) {
+  const booked = staysAt(places, day.date);
+  if (booked.length !== 1 || !booked[0].hotel.trim()) return false;
+  const hotel = property(booked[0].hotel);
+  const name = property(day.accommodation);
+  return (
+    validDate(day.date) &&
+    name &&
+    name !== "same as above" &&
+    name !== hotel &&
+    !name.startsWith(hotel + " ") &&
+    !hotel.startsWith(name + " ")
+  );
+}
+
 export function findings(trip: Trip): Finding[] {
   const f = trip.facts;
   const rows = trip.days;
@@ -784,20 +799,7 @@ export function findings(trip: Trip): Finding[] {
           ...(places.length === 1 ? ["contact" as const] : []),
         );
       }
-      const changed = rows.find((day) => {
-        const booked = staysAt(places, day.date);
-        if (booked.length !== 1 || !booked[0].hotel.trim()) return false;
-        const hotel = property(booked[0].hotel);
-        const name = property(day.accommodation);
-        return (
-          validDate(day.date) &&
-          name &&
-          name !== "same as above" &&
-          name !== hotel &&
-          !name.startsWith(hotel + " ") &&
-          !hotel.startsWith(name + " ")
-        );
-      });
+      const changed = rows.find((day) => bookingHotelDiffers(day, places));
       if (changed) {
         add(
           "row-hotel",

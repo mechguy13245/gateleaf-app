@@ -1,3 +1,8 @@
+import MaskImage from "./MaskImage";
+import { checkPrivacy, sensitiveMessage } from "@/lib/ai/redaction";
+import { factId, alignChangedStays } from "@/lib/guidance";
+import { useGuide } from "./Guidance";
+import { ChangePreview } from "./ChangePreview";
 import { StayEditor, StayList } from "./Stays";
 import { isStayKey, primaryStay, splitStays, withStays } from "@/lib/stays";
 import { useState, useEffect, useRef } from "react";
@@ -47,15 +52,18 @@ const groups: [string, FieldKey[]][] = [
   ["Document request (optional)", ["deadline", "request"]],
 ];
 export function FactInput({
+  id,
   field,
   value,
   change,
 }: {
+  id?: string;
   field: FieldKey;
   value: string;
   change: (s: string) => void;
 }) {
   const props = {
+    id,
     "aria-label": labels[field],
     value,
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
@@ -75,7 +83,9 @@ export function Manual({ app, close }: { app: App; close: () => void }) {
     ...(trip.additionalStays ?? []),
   ]);
   const [error, setErr] = useState("");
-  async function submit() {
+  const guide = useGuide();
+  const [replace, setReplace] = useState(false);
+  function preview() {
     const origins = { ...trip.origins },
       next: Facts = {};
     for (const key of fieldKeys) {
@@ -86,24 +96,30 @@ export function Manual({ app, close }: { app: App; close: () => void }) {
       } else delete origins[key];
     }
     const result = withStays(next, origins, stays);
-    if (!Object.keys(result.facts).length && !trip.version) {
+    return applyEvidence(
+      trip,
+      result.facts,
+      result.origins,
+      [],
+      false,
+      result.additionalStays,
+    );
+  }
+  const proposed = preview();
+  const aligned = alignChangedStays(trip, proposed);
+  const draft = replace && aligned ? aligned : proposed;
+  async function submit() {
+    if (!Object.keys(draft.facts).length && !trip.version) {
       setErr("Enter at least one detail.");
       return;
     }
-    if (
-      await app.save(
-        applyEvidence(
-          trip,
-          result.facts,
-          result.origins,
-          [],
-          false,
-          result.additionalStays,
-        ),
-        "Checks",
-      )
-    )
-      close();
+    if (draft.days.length > 100) {
+      setErr(
+        "This change would leave more than 100 days. Review your existing rows in Schedule first.",
+      );
+      return;
+    }
+    if (await guide.saveChange(draft, "Checks")) close();
     else setErr("Couldn’t save. Close this dialog to see the issue.");
   }
   return (
@@ -119,7 +135,11 @@ export function Manual({ app, close }: { app: App; close: () => void }) {
               <legend>Places to stay</legend>
               <StayEditor
                 items={stays}
-                set={setStays}
+                manual
+                set={(next) => {
+                  setStays(next);
+                  setReplace(false);
+                }}
                 facts={facts}
                 sources={trip.sources}
               />
@@ -131,9 +151,13 @@ export function Manual({ app, close }: { app: App; close: () => void }) {
               <label key={k} className={k === "request" ? "full" : ""}>
                 {labels[k]}
                 <FactInput
+                  id={factId(k)}
                   field={k}
                   value={facts[k] || ""}
-                  change={(value) => setFacts({ ...facts, [k]: value })}
+                  change={(value) => {
+                    setFacts({ ...facts, [k]: value });
+                    setReplace(false);
+                  }}
                 />
               </label>
             ))}
@@ -160,6 +184,29 @@ export function Manual({ app, close }: { app: App; close: () => void }) {
           </details>
         );
       })}
+      {aligned && (
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={replace}
+            onChange={(e) => setReplace(e.target.checked)}
+          />
+          <span>
+            Use the updated stay throughout the draft, including custom entries
+            on affected nights.
+            {aligned.facts.draftHotel !== proposed.facts.draftHotel && (
+              <small>
+                {" "}
+                Draft accommodation will change from {
+                  proposed.facts.draftHotel
+                }{" "}
+                to {aligned.facts.draftHotel}.
+              </small>
+            )}
+          </span>
+        </label>
+      )}
+      <ChangePreview trip={trip} days={draft.days} />
       {error && <Notice>{error}</Notice>}
       <button disabled={app.busy} onClick={submit} className="primary">
         Check details <ArrowRight />
@@ -181,11 +228,15 @@ function candidate(t: Trip, ss: Source[]) {
   return { facts, origins };
 }
 function Confirm({
+  active,
+  saved,
   sources,
   app,
   cancel,
   retry,
 }: {
+  active: boolean;
+  saved: () => void;
   retry?: () => void;
   sources: Source[];
   app: App;
@@ -199,6 +250,7 @@ function Confirm({
   const [override, setOverride] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [resolved, resolve] = useState<Partial<Record<FieldKey, boolean>>>({});
+  if (!active) return null;
   const fields = fieldKeys.filter(
     (k) =>
       !(separateStays && isStayKey(k)) &&
@@ -272,7 +324,7 @@ function Confirm({
         "Confirmed details saved",
       )
     )
-      (retry ?? cancel)();
+      (retry ?? saved)();
   }
   return (
     <section className="card pad stack">
@@ -309,7 +361,12 @@ function Confirm({
         const candidates = sources.flatMap((s) =>
           s.fields
             .filter((f) => f.key === key)
-            .map((f) => ({ ...f, name: s.name, id: s.id })),
+            .map((f) => ({
+              ...f,
+              name: s.name,
+              id: s.id,
+              matched: s.textPages?.includes(f.page),
+            })),
         );
         const conflict = conflicting.includes(key);
         return (
@@ -350,7 +407,12 @@ function Confirm({
                   <b>
                     {c.name} · p. {c.page}
                   </b>{" "}
-                  {c.evidence || c.value}
+                  <span>{c.evidence || c.value}</span>
+                  <small style={{ display: "block" }}>
+                    {c.matched
+                      ? "Matched source text"
+                      : "Check against your original"}
+                  </small>
                 </button>
               ))}
             </div>
@@ -480,6 +542,9 @@ export function FactsList({
               <details>
                 <summary>
                   {s.name} · p. {f.page}
+                  {s.textPages?.includes(f.page)
+                    ? " · Matched source text"
+                    : " · Check original"}
                 </summary>
                 <p>{f.evidence}</p>
               </details>
@@ -493,11 +558,13 @@ export function FactsList({
   );
 }
 export default function Documents({
+  active = true,
   app,
   started,
   example,
 }: {
   app: App;
+  active?: boolean;
   started: boolean;
   example: () => void;
 }) {
@@ -512,20 +579,25 @@ export default function Documents({
     [notes, setNotes] = useState(""),
     [progress, setProgress] = useState(""),
     [drag, setDrag] = useState(false);
+  const [masking, setMasking] = useState<number | null>(null);
+  const [originalNote, setOriginalNote] = useState<string>();
+  const [issue, setIssue] = useState("");
+  const privacy = checkPrivacy(notes.normalize("NFKC"));
   const [provider, setProvider] = useState("the AI provider");
   const cancel = useRef<AbortController | null>(null);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     fetch("/api/analyze")
       .then((r) => r.json())
-      .then((i) =>
-        setProvider(i.provider === "anthropic" ? "Anthropic" : "AWS Bedrock"),
-      )
+      .then((i) => {
+        setProvider(i.provider === "anthropic" ? "Anthropic" : "AWS Bedrock");
+        if (i.issue) setIssue(i.issue);
+      })
       .catch(() => {});
     return () => cancel.current?.abort();
   }, []);
   function add(items: FileList | null) {
-    if (!items) return;
+    if (!items || cancel.current) return;
     const fresh = Array.from(items);
     if (
       fresh.some(
@@ -565,6 +637,11 @@ export default function Documents({
     }
   }
   async function analyze() {
+    if (cancel.current) return;
+    if (privacy.count || privacy.removeRecord) {
+      app.error(sensitiveMessage);
+      return;
+    }
     if (!workspace.user) {
       app.auth();
       return;
@@ -581,6 +658,8 @@ export default function Documents({
     }
     const controller = new AbortController();
     cancel.current = controller;
+    setIssue("");
+    setOriginalNote(undefined);
     const results: Source[] = [];
     const failed: string[] = [];
     const retryItems: (File | string)[] = [];
@@ -611,13 +690,23 @@ export default function Documents({
           else {
             retryItems.push(item);
             failed.push(name + " — " + (data.error || "Try again."));
+            if (data.code || [401, 409, 429].includes(res.status)) {
+              // This applies to the whole queue. Do not transmit more
+              // documents or discard the ones we haven't reached.
+              retryItems.push(...inputs.slice(index + 1));
+              if (data.code || res.status === 429)
+                setIssue(data.code || "reader_busy");
+              break;
+            }
           }
         } catch {
           if (controller.signal.aborted) return;
-          retryItems.push(item);
+          retryItems.push(...inputs.slice(index));
           failed.push(
             name + " — Could not connect. Retry or enter details manually.",
           );
+          setIssue("reader_busy");
+          break;
         }
       }
       if (failed.length) app.error(failed.join(" "));
@@ -641,11 +730,24 @@ export default function Documents({
     return () => pendingInput(false);
   }, [hasInput, pendingInput]);
 
+  if (!active && !review) return null;
   return (
     <div className="columns">
       <div className="stack">
         {review ? (
           <Confirm
+            key={JSON.stringify([
+              trip.facts,
+              trip.origins,
+              trip.additionalStays,
+            ])}
+            active={active}
+            saved={() => {
+              setNotes("");
+              setFiles([]);
+              setReview(null);
+              pendingInput(false);
+            }}
             app={app}
             sources={review.sources}
             cancel={() => setReview(null)}
@@ -679,6 +781,7 @@ export default function Documents({
               action={
                 <div className="row wrap intake-choices">
                   <button
+                    id={started ? undefined : "details-start"}
                     className="link"
                     disabled={!!progress}
                     onClick={() => setManual(true)}
@@ -760,6 +863,16 @@ export default function Documents({
                       <div className="row entry" key={i}>
                         <FileText />
                         <span className="grow">{f.name}</span>
+                        {f.type !== "application/pdf" && (
+                          <button
+                            className="link"
+                            disabled={!!progress}
+                            aria-label={"Redact " + f.name}
+                            onClick={() => setMasking(i)}
+                          >
+                            Redact
+                          </button>
+                        )}
                         <button
                           className="icon"
                           aria-label={"Remove " + f.name}
@@ -774,6 +887,12 @@ export default function Documents({
                     ))}
                   </div>
                 )}
+                {files.some((file) => file.type === "application/pdf") && (
+                  <p className="fine">
+                    Private details in a PDF? Remove the file and paste just the
+                    travel text, or use Redact on a screenshot.
+                  </p>
+                )}
                 <label>
                   Notes or document text{" "}
                   <span className="optional">Optional</span>
@@ -782,20 +901,73 @@ export default function Documents({
                     maxLength={16000}
                     rows={3}
                     value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
+                    onChange={(e) => {
+                      setOriginalNote(undefined);
+                      setNotes(e.target.value);
+                    }}
                     placeholder="Paste your plans, travel dates or a request from the visa office…"
                   />
                 </label>
+                {privacy.removeRecord ? (
+                  <Notice>
+                    Remove financial records or identity documents. Paste just
+                    the travel details instead.
+                  </Notice>
+                ) : privacy.count > 0 ? (
+                  <Notice>
+                    {privacy.count === 1
+                      ? "One possible private detail"
+                      : privacy.count + " possible private details"}{" "}
+                    found in your notes.{" "}
+                    <button
+                      className="link"
+                      onClick={() => {
+                        setOriginalNote(notes);
+                        setNotes(privacy.masked);
+                        app.error("");
+                      }}
+                    >
+                      Hide private details
+                    </button>
+                  </Notice>
+                ) : originalNote ? (
+                  <div className="row split fine">
+                    Check the edited notes before sending.
+                    <button
+                      className="link"
+                      onClick={() => {
+                        setNotes(originalNote);
+                        setOriginalNote(undefined);
+                      }}
+                    >
+                      Undo masking
+                    </button>
+                  </div>
+                ) : null}
                 <div className="fine row">
                   <LockKeyhole />
                   <p>
-                    Remove IDs, references and financial details first. AI
-                    review sends your input to {provider}. Raw files aren’t
-                    saved.
+                    Check for names, IDs and booking codes. Automatic checks can
+                    miss details, especially in scans. AI review sends your
+                    input to {provider}. Raw files aren’t saved.
                   </p>
                 </div>
+                {issue && !progress && (
+                  <Notice>
+                    <strong>
+                      {issue === "reader_expired"
+                        ? "AI access has expired."
+                        : "AI review is temporarily unavailable."}
+                    </strong>{" "}
+                    {hasInput &&
+                      "Your pending items stay in this tab. Return to Documents to retry before leaving the page. "}
+                    <button className="link" onClick={() => setManual(true)}>
+                      Continue manually
+                    </button>
+                  </Notice>
+                )}
                 {progress ? (
-                  <div className="progress row">
+                  <div className="progress row" role="status">
                     {spin}
                     <span className="grow">{progress}</span>
                     <button
@@ -878,7 +1050,12 @@ export default function Documents({
             <PanelTitle
               title="Trip details"
               action={
-                <button className="link" onClick={() => setManual(true)}>
+                <button
+                  id="details-start"
+                  className="link"
+                  disabled={!!progress}
+                  onClick={() => setManual(true)}
+                >
                   <Plus />
                   Edit
                 </button>
@@ -946,7 +1123,19 @@ export default function Documents({
           </>
         )}
       </aside>
-      {manual && <Manual app={app} close={() => setManual(false)} />}
+      {manual && active && <Manual app={app} close={() => setManual(false)} />}
+      {active && masking !== null && files[masking] && (
+        <MaskImage
+          file={files[masking]}
+          index={masking}
+          close={() => setMasking(null)}
+          apply={(copy) => {
+            setFiles(files.map((file, i) => (i === masking ? copy : file)));
+            setMasking(null);
+            app.error("");
+          }}
+        />
+      )}
     </div>
   );
 }

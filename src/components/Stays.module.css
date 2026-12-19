@@ -37,3 +37,12 @@
     padding: 9px 11px;
   }
 }
+.quote,
+.quote span {
+  display: block;
+  margin-top: 5px;
+  overflow-wrap: anywhere;
+}
+.quote span {
+  font-size: 12px;
+}

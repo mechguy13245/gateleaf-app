@@ -1,3 +1,5 @@
+import { ChangePreview } from "./ChangePreview";
+import { focusField, useGuide } from "./Guidance";
 import { QuickPlans } from "./QuickPlans";
 import { staysAt, staysFor } from "@/lib/stays";
 import { useState, useEffect } from "react";
@@ -12,7 +14,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import type { Day } from "@/lib/types";
-import { type App, download, Notice, PanelTitle } from "./shared";
+import { type App, download, Modal, Notice, PanelTitle } from "./shared";
 import {
   bookingContactForReview,
   daysComplete,
@@ -36,7 +38,7 @@ export function useDirty(dirty: boolean) {
       if (
         e.target instanceof Element &&
         e.target.closest(
-          ".bar button,.tabs button,.tripHead button,footer button",
+          ".bar button,.tabs button,.tripHead button,footer button,[data-guide-leave]",
         ) &&
         !confirm("Discard your unsaved edits? Save first to keep them.")
       ) {
@@ -86,8 +88,17 @@ export default function Schedule({ app }: { app: App }) {
   const { trip } = app;
   const [bulk, setBulk] = useState(false);
   const [manual, setManual] = useState(false);
-  const [days, setDays] = useState<Day[]>(trip.days);
-  const [checked, check] = useState(trip.reviewed);
+  // Guest changes stay in the tab so Save trip captures the field being
+  // edited. Only the fictional example keeps a separate local scratch copy.
+  const automatic = !app.demo;
+  const { preview } = useGuide();
+  useEffect(() => () => preview(null), [preview]);
+  const [localDays, setDays] = useState<Day[]>(trip.days);
+  const [localChecked, check] = useState(trip.reviewed);
+  const [rebuild, confirmRebuild] = useState(false);
+  const [undo, remember] = useState<Day[] | null>(null);
+  const days = automatic ? trip.days : localDays;
+  const checked = automatic ? trip.reviewed : localChecked;
   const [loading, setLoading] = useState("");
   const dirty =
     JSON.stringify(days) !== JSON.stringify(trip.days) ||
@@ -106,19 +117,37 @@ export default function Schedule({ app }: { app: App }) {
     !!trip.facts.arrival &&
     !!trip.facts.returnDate;
   const draft = !(ready && checked);
-  function update(next: Day[]) {
-    setDays(next);
-    check(false);
+  function update(next: Day[], reversible = false) {
+    remember(reversible ? days : null);
+    if (automatic) app.autosave({ ...trip, days: next, reviewed: false });
+    else {
+      setDays(next);
+      check(false);
+      preview({ ...trip, days: next, reviewed: false });
+    }
+  }
+  function review(value: boolean) {
+    remember(null);
+    if (automatic) app.autosave({ ...trip, reviewed: value });
+    else {
+      check(value);
+      preview({ ...trip, days, reviewed: value });
+    }
   }
   function edit(index: number, key: keyof Day, value: string) {
     update(days.map((d, i) => (i === index ? { ...d, [key]: value } : d)));
   }
   async function save() {
-    return app.save(
+    const saved = await app.save(
       { ...trip, days, reviewed: !draft },
       undefined,
       "Schedule saved",
     );
+    if (saved) {
+      preview(null);
+      focusIncomplete();
+    }
+    return saved;
   }
   async function exportFile(type: "pdf" | "docx") {
     setLoading(type);
@@ -141,6 +170,7 @@ export default function Schedule({ app }: { app: App }) {
         ))
       )
         return;
+      preview(null);
       download(
         "Gateleaf-Schedule" + (draft ? "-Draft" : "") + "." + type,
         bytes,
@@ -162,16 +192,12 @@ export default function Schedule({ app }: { app: App }) {
   const focusIncomplete = () => {
     const first = incomplete[0];
     if (!first) return;
-    const el = document.getElementById(
-      "schedule-" + first.field + "-" + first.i,
-    );
-    el?.focus({ preventScroll: true });
-    el?.scrollIntoView({ block: "center" });
+    focusField("schedule-" + first.field + "-" + first.i);
   };
   const template = makeDays(trip.facts, days, true, trip.additionalStays);
   return (
     <div className="stack">
-      <section className="card pad stack">
+      <section className="card pad stack" inert={app.busy || !!loading}>
         <PanelTitle
           title="Schedule of Stay"
           action={
@@ -219,18 +245,19 @@ export default function Schedule({ app }: { app: App }) {
             {template.length > 0 && (
               <button
                 className="link"
+                id="schedule-rebuild"
                 onClick={() => {
-                  if (
-                    !days.length ||
-                    confirm(
-                      "Rebuild the dates and accommodation from confirmed documents? This removes out-of-range days. Activities on matching dates are kept.",
-                    )
-                  )
-                    update(template);
+                  if (days.length) confirmRebuild(true);
+                  else update(template, true);
                 }}
               >
                 <RotateCcw />
                 Use confirmed dates &amp; stay
+              </button>
+            )}
+            {undo && (
+              <button className="link" onClick={() => update(undo)}>
+                <RotateCcw /> Undo schedule change
               </button>
             )}
             {!template.length && (
@@ -241,6 +268,7 @@ export default function Schedule({ app }: { app: App }) {
           </div>
           <button
             className="link"
+            id="schedule-add"
             disabled={days.length >= 100}
             onClick={() =>
               update([
@@ -364,7 +392,10 @@ export default function Schedule({ app }: { app: App }) {
                       )
                     )
                       return;
-                    update(days.filter((_, idx) => i !== idx));
+                    update(
+                      days.filter((_, idx) => i !== idx),
+                      true,
+                    );
                   }}
                 >
                   <Trash2 />
@@ -421,8 +452,10 @@ export default function Schedule({ app }: { app: App }) {
             <label className="check">
               <input
                 type="checkbox"
+                id="schedule-review"
+                disabled={app.busy || !!loading}
                 checked={checked}
-                onChange={(e) => check(e.target.checked)}
+                onChange={(e) => review(e.target.checked)}
               />
               I reviewed the dates, activities, accommodation and contacts.
             </label>
@@ -436,6 +469,7 @@ export default function Schedule({ app }: { app: App }) {
             <button
               className="primary"
               disabled={!!loading || app.busy}
+              id="schedule-pdf"
               onClick={() => exportFile("pdf")}
             >
               <Printer />
@@ -462,15 +496,39 @@ export default function Schedule({ app }: { app: App }) {
           </div>
         </section>
       )}
+      {rebuild && (
+        <Modal
+          title="Preview the rebuilt schedule"
+          close={() => confirmRebuild(false)}
+        >
+          <p>
+            Keep plans on matching dates. Replace lodging and contacts with
+            confirmed stays. Rows outside the trip will be removed.
+          </p>
+          <ChangePreview trip={{ ...trip, days }} days={template} />
+          <button
+            className="primary"
+            disabled={app.busy}
+            onClick={() => {
+              update(template, true);
+              confirmRebuild(false);
+            }}
+          >
+            Use these rows
+          </button>
+        </Modal>
+      )}
       {bulk && days.length > 0 && (
         <QuickPlans
           days={days}
           close={() => setBulk(false)}
           apply={(next) => {
-            update(next);
+            update(next, true);
             setBulk(false);
             app.notice(
-              "Activities added to this draft. Save to keep your edits.",
+              automatic
+                ? "Activities added to the draft."
+                : "Activities added to this draft. Save to keep your edits.",
             );
           }}
         />

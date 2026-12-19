@@ -1213,3 +1213,20 @@ details p {
     min-height: 87px;
   }
 }
+
+.save-state {
+  color: var(--green);
+  font-size: 13px;
+  font-weight: 600;
+  margin-top: 3px;
+}
+.save-state:has(button) {
+  color: var(--rust);
+}
+.entry.row {
+  flex-wrap: wrap;
+}
+.entry.row > .stack {
+  flex: 1 1 160px;
+  min-width: 0;
+}

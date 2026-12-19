@@ -1,5 +1,11 @@
 "use client";
-import { useEffect, useState, useRef, type FormEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useRef,
+  type FormEvent,
+} from "react";
 import {
   ArrowRight,
   Check,
@@ -31,12 +37,19 @@ import type { Trip, Action, Reply, Workspace } from "@/lib/types";
 import { newTrip, sample, reopenTasks } from "@/lib/trip";
 import { findings } from "@/lib/rules";
 import Documents from "./Documents";
+import { Recovery } from "./Recovery";
+import { Retention, expiresOn, exportTrip } from "./Retention";
+import { DraftWriter, type SaveStatus } from "@/lib/drafts";
+import { position, remember, forgetPosition } from "./resume";
+import Guidance from "./Guidance";
+import { nextStep } from "@/lib/guidance";
 import Checks from "./Checks";
 import Schedule from "./Schedule";
 import { People, Filing } from "./People";
 
 type Dialog =
   | "login"
+  | "recovery"
   | "register"
   | "account"
   | "trips"
@@ -48,12 +61,13 @@ type Dialog =
   | null;
 const clean: Workspace = { user: null, trips: [], members: {} };
 const icons = [Files, FileCheck2, TableProperties, Users, History];
-const screens = { Documents, Checks, Schedule, Travelers: People, Filing };
+const screens = { Checks, Schedule, Travelers: People, Filing };
 async function request(action?: Action, username?: string): Promise<Reply> {
   const res = await fetch(
     "/api/workspace",
     action
       ? {
+          signal: AbortSignal.timeout(20000),
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -63,7 +77,7 @@ async function request(action?: Action, username?: string): Promise<Reply> {
           },
           body: JSON.stringify(action),
         }
-      : { cache: "no-store" },
+      : { cache: "no-store", signal: AbortSignal.timeout(20000) },
   );
   if (!res.headers.get("content-type")?.includes("application/json"))
     throw Error("Workspace unavailable. Try again.");
@@ -96,7 +110,12 @@ function hasWork(t: Trip) {
 export default function Gateleaf() {
   const [workspace, setWorkspace] = useState<Workspace>(clean);
   const [selected, select] = useState<Trip | null>(null);
+  const latest = useRef<Trip | null>(null);
+  useLayoutEffect(() => {
+    latest.current = selected;
+  }, [selected]);
   const [section, setSection] = useState<Section>("Documents");
+  const [entered, setEntered] = useState(false);
   const [demo, setDemo] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [invite, setInvite] = useState("");
@@ -107,6 +126,8 @@ export default function Gateleaf() {
   const [pending, setPending] = useState<Trip | null>(null);
   const lock = useRef(false);
   const pendingInput = useRef(false);
+  const writer = useRef<DraftWriter | null>(null);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
   const [saveAfterLogin, setSaveAfterLogin] = useState(false);
   const active = workspace.user;
   const error = (s: string) => {
@@ -124,36 +145,96 @@ export default function Gateleaf() {
   function discardPending() {
     return (
       !pendingInput.current ||
-      confirm("Leave Documents and discard unconfirmed files and notes?")
+      confirm("Discard the unconfirmed files and notes from this trip?")
     );
   }
-  function go(key: Section, confirmed = false) {
-    if (
-      !confirmed &&
-      section === "Documents" &&
-      key !== section &&
-      !discardPending()
-    )
+  function autosave(t: Trip) {
+    if (demo || t.id !== selected?.id) return;
+    if (!active) {
+      select(reopenTasks(selected, t));
       return;
+    }
+    writer.current ??= new DraftWriter(
+      async (draft) => {
+        const result = await request(
+          { action: "save", trip: draft },
+          active.username,
+        );
+        const saved = result.trips.find((a) => a.id === draft.id);
+        if (!saved) throw Error("Draft was not saved.");
+        setWorkspace(result);
+        // Retain object order for comparing an export started before this acknowledgment.
+        return { ...draft, version: saved.version };
+      },
+      (status, draft, message) => {
+        setSaveStatus(status);
+        select(draft);
+        setProblem(message ?? "");
+      },
+    );
+    writer.current.edit(reopenTasks(selected, t));
+  }
+  function go(key: Section) {
+    if (writer.current?.pending && saveStatus !== "error")
+      void writer.current.flush();
     setInfo("");
+    if (key !== "Documents") setEntered(true);
     setSection(key);
-    setProblem("");
+    if (saveStatus !== "error") setProblem("");
     window.scrollTo({ top: 0, behavior: "instant" });
   }
-  function choose(t: Trip, tab: Section = "Documents", fiction = false) {
+  function choose(t: Trip, tab?: Section, fiction = false) {
+    writer.current = null;
+    setSaveStatus("idle");
     select(t);
     setDemo(fiction);
+    setEntered(false);
     open(null);
-    go(tab, true);
+    go(tab ?? (t.version ? nextStep(t).section : "Documents"));
     setInfo("");
   }
+  useEffect(() => {
+    const flush = () => {
+      if (writer.current?.pending) void writer.current.flush();
+    };
+    const hide = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    window.addEventListener("online", flush);
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      window.removeEventListener("online", flush);
+      document.removeEventListener("visibilitychange", hide);
+    };
+  }, []);
+  useEffect(() => {
+    if (!selected?.version || demo) return;
+    const capture = () =>
+      remember(selected, section, document.activeElement?.id);
+    capture();
+    document.addEventListener("focusin", capture);
+    return () => document.removeEventListener("focusin", capture);
+  }, [selected, section, demo]);
   useEffect(() => {
     let current = true;
     request()
       .then((w) => {
         if (!current) return;
         setWorkspace(w);
-        select(w.trips[0] ?? newTrip());
+        const resume = position(w.trips);
+        const initial = resume?.trip ?? w.trips[0] ?? newTrip();
+        select(initial);
+        setSection(
+          resume?.section ??
+            (initial.version ? nextStep(initial).section : "Documents"),
+        );
+        if (resume?.field && !location.hash)
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              if (document.activeElement === document.body)
+                document.getElementById(resume.field)?.focus();
+            }),
+          );
         const code = new URLSearchParams(location.hash.slice(1)).get("join");
         if (code) {
           setInvite(code);
@@ -185,7 +266,12 @@ export default function Gateleaf() {
     !!selected && !demo && !selected.version && hasWork(selected);
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {
-      if (unsavedGuest || pendingInput.current) {
+      if (
+        unsavedGuest ||
+        pendingInput.current ||
+        writer.current?.pending ||
+        lock.current
+      ) {
         event.preventDefault();
         event.returnValue = true;
       }
@@ -199,12 +285,35 @@ export default function Gateleaf() {
     setBusy(true);
     setProblem("");
     try {
+      if (writer.current?.pending) {
+        const saved = await writer.current.flush();
+        if (
+          saved === false &&
+          ((action?.action !== "logout" && action?.action !== "erase") ||
+            !confirm(
+              "This draft couldn’t be saved. Discard your unsaved edits and continue?",
+            ))
+        )
+          return null;
+        if (saved && action?.action === "save" && action.trip.id === saved.id) {
+          action = {
+            ...action,
+            trip: { ...action.trip, version: saved.version },
+          };
+        }
+      }
       const r = await request(action, username);
       if (!action && active?.username !== r.user?.username) {
         location.reload();
         return null;
       }
-      setWorkspace({ user: r.user, trips: r.trips, members: r.members });
+      if (!r.user) forgetPosition();
+      setWorkspace({
+        user: r.user,
+        trips: r.trips,
+        members: r.members,
+        expires: r.expires,
+      });
       return r;
     } catch (e) {
       error(e instanceof Error ? e.message : "Try again.");
@@ -215,28 +324,50 @@ export default function Gateleaf() {
     }
   }
   async function save(t: Trip, tab?: Section, message?: string) {
-    if (selected?.id === t.id) t = reopenTasks(selected, t);
+    const current = latest.current;
+    if (!current || t.id !== current.id) return false;
+    if (selected !== current) {
+      // A PDF can take longer than the autosave. Advance only if this exact
+      // edit was acknowledged, never if the user has since typed something else.
+      if (
+        !selected ||
+        JSON.stringify({ ...selected, version: current.version }) !==
+          JSON.stringify(current)
+      ) {
+        error(
+          "The draft changed. Please review the latest version and try again.",
+        );
+        return false;
+      }
+      t = { ...t, version: current.version };
+    }
+    t = reopenTasks(current, t);
     let next = t;
     if (active && !demo) {
       if (lock.current) return false;
       // Reflect changes to controlled inputs immediately. A rejected write restores the last accepted revision.
-      const optimistic = t.version > 0 && !tab && selected?.id === t.id;
+      const optimistic =
+        !writer.current?.pending &&
+        t.version > 0 &&
+        !tab &&
+        selected?.id === t.id;
       if (optimistic) select(t);
       const r = await send({ action: "save", trip: t });
       if (!r) {
-        if (optimistic) select(selected);
+        if (optimistic) select(current);
         return false;
       }
       const record = r.trips.find((a) => a.id === t.id);
       if (!record) {
-        if (optimistic) select(selected);
+        if (optimistic) select(current);
         error("Trip was not saved.");
         return false;
       }
       next = record;
+      setSaveStatus("idle");
     }
     select(next);
-    if (tab) go(tab, true);
+    if (tab) go(tab);
     notice(
       message ??
         (demo
@@ -293,12 +424,15 @@ export default function Gateleaf() {
   if (!ready || !selected)
     return <main className="startup">{spin} Opening Gateleaf…</main>;
   const trip = selected;
-  const started = demo || section !== "Documents" || hasWork(trip);
+  const started = demo || entered || section !== "Documents" || hasWork(trip);
   const count = started
     ? findings(trip).filter((f) => f.level !== "match").length
     : 0;
-  const Screen = screens[section];
+  const Screen = section === "Documents" ? null : screens[section];
+  const expiry = workspace.expires?.[trip.id];
   const app: App = {
+    autosave,
+    saveStatus,
     pendingInput: (has) => {
       pendingInput.current = has;
     },
@@ -321,7 +455,10 @@ export default function Gateleaf() {
       </button>
     </div>
   );
-  function switchTrip(next: Trip, isSample = false) {
+  async function switchTrip(next: Trip, isSample = false) {
+    if (lock.current) return;
+    if (writer.current?.pending && (await writer.current.flush()) === false)
+      return;
     if (!discardPending()) return;
     if (
       !trip.version &&
@@ -330,7 +467,7 @@ export default function Gateleaf() {
       !confirm("Discard changes in this unsaved guest trip?")
     )
       return;
-    choose(next, isSample ? "Checks" : "Documents", isSample);
+    choose(next, isSample ? "Checks" : undefined, isSample);
   }
   return (
     <>
@@ -340,6 +477,7 @@ export default function Gateleaf() {
       <header className="bar">
         <div className="shell row split">
           <button
+            disabled={busy}
             className="brand"
             onClick={() => go("Documents")}
             aria-label="Gateleaf home"
@@ -391,7 +529,7 @@ export default function Gateleaf() {
           </nav>
         </div>
       </header>
-      <main id="content" className="shell">
+      <main id="content" className="shell" inert={busy}>
         {started ? (
           <>
             <div className="tripHead row split">
@@ -408,6 +546,50 @@ export default function Gateleaf() {
                   <ChevronDown />
                 </button>
                 <div className="muted">{tripDates(trip)}</div>
+                {expiry && <Retention trip={trip} expiry={expiry} />}
+                {saveStatus !== "idle" && (
+                  <div className="save-state" role="status">
+                    {saveStatus === "saving" ? (
+                      "Saving draft…"
+                    ) : saveStatus === "saved" ? (
+                      "Draft saved"
+                    ) : (
+                      <>
+                        Draft not saved. Keep this tab open.{" "}
+                        <button
+                          className="link"
+                          onClick={() => void writer.current?.flush()}
+                        >
+                          Retry save
+                        </button>{" "}
+                        ·{" "}
+                        <button
+                          className="link"
+                          onClick={() => exportTrip(trip)}
+                        >
+                          Download my draft
+                        </button>
+                        {" · "}
+                        <button
+                          className="link"
+                          onClick={() => {
+                            if (
+                              !confirm(
+                                "Discard the unsaved draft and unconfirmed documents in this tab? The last saved trip will reopen.",
+                              )
+                            )
+                              return;
+                            writer.current = null;
+                            pendingInput.current = false;
+                            window.location.reload();
+                          }}
+                        >
+                          Discard draft and reload
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
               {demo ? (
                 <button className="primary" onClick={() => choose(newTrip())}>
@@ -479,12 +661,17 @@ export default function Gateleaf() {
           </section>
         )}
         {!dialog && warning}
-        <Screen
-          key={trip.id + "-" + section}
-          app={app}
-          started={started}
-          example={() => switchTrip(sample(), true)}
-        />
+        <Guidance key={trip.id} app={app} section={section} started={started}>
+          <div hidden={section !== "Documents"}>
+            <Documents
+              active={section === "Documents"}
+              app={app}
+              started={started}
+              example={() => switchTrip(sample(), true)}
+            />
+          </div>
+          {Screen && <Screen key={section} app={app} />}
+        </Guidance>
         <footer className="row split">
           <span className="row">
             <Leaf /> Gateleaf · Independent paperwork assistant
@@ -497,6 +684,14 @@ export default function Gateleaf() {
           <Check />
           {info}
         </div>
+      )}
+      {dialog === "recovery" && (
+        <Recovery
+          app={app}
+          warning={warning}
+          close={() => open(null)}
+          login={() => open("login")}
+        />
       )}
       {(dialog === "login" || dialog === "register") && (
         <Modal
@@ -515,7 +710,7 @@ export default function Gateleaf() {
                 ? "We’ll save this guest trip to your account after you sign in. Unconfirmed files and notes stay in this tab."
                 : dialog === "login"
                   ? "Sign in to save trips and review documents with AI."
-                  : "Use an alias. Keep your password safe. This local pilot has no email recovery."}
+                  : "Use an alias. After signing up, get a recovery code from your account in case you forget your password."}
           </p>
           <form onSubmit={authenticate} className="stack">
             {warning}
@@ -549,6 +744,11 @@ export default function Gateleaf() {
               {dialog === "login" ? "Sign in" : "Create account"}
             </button>
           </form>
+          {dialog === "login" && (
+            <button className="link" onClick={() => open("recovery")}>
+              Forgot password?
+            </button>
+          )}
           <button
             className="link"
             onClick={() => open(dialog === "login" ? "register" : "login")}
@@ -586,10 +786,14 @@ export default function Gateleaf() {
         <Modal title={active?.username || "Account"} close={() => open(null)}>
           {warning}
           <p>Documents and filing records are private to this account.</p>
+          <button className="border-btn" onClick={() => open("recovery")}>
+            <LockKeyhole />
+            Get recovery code
+          </button>
           <button
             className="border-btn"
             onClick={async () => {
-              if (await send({ action: "logout" })) {
+              if (discardPending() && (await send({ action: "logout" }))) {
                 choose(newTrip());
                 notice("Signed out");
               }
@@ -647,6 +851,18 @@ export default function Gateleaf() {
               <button className="stack tiny" onClick={() => switchTrip(t)}>
                 <strong>{t.title}</strong>
                 <span className="muted">{tripDates(t)}</span>
+                {workspace.expires?.[t.id] && (
+                  <small className="muted">
+                    Deletes {expiresOn(workspace.expires[t.id])}
+                  </small>
+                )}
+              </button>
+              <button
+                className="link"
+                onClick={() => exportTrip(t)}
+                aria-label={"Download " + t.title}
+              >
+                Download
               </button>
               <button
                 className="icon"
@@ -719,7 +935,7 @@ export default function Gateleaf() {
                 const t = r.trips.find(
                   (t) => !workspace.trips.some((old) => old.id === t.id),
                 );
-                choose(t ?? r.trips[0] ?? newTrip());
+                choose(t ?? r.trips[0] ?? newTrip(), "Documents");
                 setInvite("");
               }
             }}
@@ -741,7 +957,9 @@ export default function Gateleaf() {
             is processed by the displayed provider. Remove personal identifiers
             first. Gateleaf keeps no raw uploads. Confirmed details, file names
             and evidence excerpts are encrypted in your workspace. Trip records
-            expire after 30 days. You can delete them in My trips.
+            expire 30 days after the last trip save. Signed-in schedule edits
+            and replies save automatically. Files and unconfirmed notes stay in
+            this tab. Download or delete saved trips in My trips.
           </p>
           <p>
             <strong>Working with others.</strong> A traveler added to your own

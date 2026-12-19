@@ -15,6 +15,8 @@ export type App = {
   workspace: Workspace;
   busy: boolean;
   demo: boolean;
+  autosave: (next: Trip) => void;
+  saveStatus: import("@/lib/drafts").SaveStatus;
   save: (next: Trip, section?: Section, message?: string) => Promise<boolean>;
   go: (section: Section) => void;
   notice: (message: string) => void;

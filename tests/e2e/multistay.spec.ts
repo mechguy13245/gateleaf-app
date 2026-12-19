@@ -75,7 +75,7 @@ test("phone itinerary with an overnight flight, a missing night, two hotel chang
     (await PDFDocument.load(await readFile(await pdf.path()))).getPageCount(),
   ).toBeGreaterThanOrEqual(1);
 });
-test("get a checklist before booking and preserve pending notes when navigation is cancelled", async ({
+test("get a checklist before booking and preserve pending notes while switching tabs", async ({
   page,
 }) => {
   const button = (name: string) =>
@@ -83,11 +83,12 @@ test("get a checklist before booking and preserve pending notes when navigation 
   await page.goto("/");
   const notes = page.locator("textarea").first();
   await notes.fill("Tokyo, dates TBD");
-  page.once("dialog", (d) => d.dismiss());
   await button("Build my checklist").click();
+  await expect(button("Travelers")).toHaveAttribute("aria-current", "page");
+  await button("Documents").click();
   await expect(notes).toHaveValue("Tokyo, dates TBD");
   await notes.fill("");
-  await button("Build my checklist").click();
+  await button("Travelers").click();
   await page.getByLabel("Everyone on this checklist").check();
   const passport = page.getByRole("checkbox", { name: /^Current passport/ });
   await passport.check();

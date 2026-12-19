@@ -335,6 +335,28 @@ export function reopenTasks(before: Trip, next: Trip): Trip {
     before.facts.returnDate !== next.facts.returnDate;
   const scheduleChanged =
     JSON.stringify(before.days) !== JSON.stringify(next.days);
+  const replyChanged =
+    scheduleChanged ||
+    before.facts.arrival !== next.facts.arrival ||
+    before.facts.returnDate !== next.facts.returnDate ||
+    before.facts.hotel !== next.facts.hotel ||
+    before.facts.contact !== next.facts.contact ||
+    before.facts.checkIn !== next.facts.checkIn ||
+    before.facts.checkOut !== next.facts.checkOut ||
+    JSON.stringify(before.additionalStays ?? []) !==
+      JSON.stringify(next.additionalStays ?? []);
+  if (
+    replyChanged &&
+    (next.requestDone || next.otherReplies?.some((r) => r.done))
+  ) {
+    // Preserve the wording and old signature so a changed basis must be
+    // reviewed even when the user leaves Filing and opens it again later.
+    next = {
+      ...next,
+      requestDone: false,
+      otherReplies: next.otherReplies?.map((r) => ({ ...r, done: false })),
+    };
+  }
   if (!travelChanged && !scheduleChanged) return next;
   return {
     ...next,

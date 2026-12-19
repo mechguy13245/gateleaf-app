@@ -1,3 +1,5 @@
+import { useGuide } from "./Guidance";
+import { printList } from "@/lib/print-list";
 import { useRef, useState } from "react";
 import {
   ArrowRight,
@@ -195,7 +197,13 @@ function Sharing({ app }: { app: App }) {
 }
 export function People({ app }: { app: App }) {
   const { trip, busy, save } = app;
-  const [id, select] = useState(trip.people[0].id);
+  const guide = useGuide();
+  const [chosen, choose] = useState(trip.people[0].id);
+  const id = guide.target?.personId ?? chosen;
+  function select(id: string) {
+    guide.close();
+    choose(id);
+  }
   const current = trip.people.find((p) => p.id === id) || trip.people[0];
   const [dialog, setDialog] = useState<"add" | "rename" | null>(null);
   const [working, setWorking] = useState(false);
@@ -310,6 +318,7 @@ export function People({ app }: { app: App }) {
           </div>
           <label className="check subtle">
             <input
+              id="traveler-scope"
               type="checkbox"
               disabled={busy}
               checked={inScope}
@@ -424,6 +433,7 @@ export function People({ app }: { app: App }) {
                     <label className="check grow">
                       <input
                         type="checkbox"
+                        id={"task-" + item.id}
                         disabled={busy || item.id === "history"}
                         checked={current.checked.includes(item.id)}
                         onChange={(e) =>
@@ -466,6 +476,21 @@ export function People({ app }: { app: App }) {
                 instructions before submitting. Checked items reflect your own
                 confirmation.
               </div>
+              <details className="subtle">
+                <summary id="print-list">Print list for {current.name}</summary>
+                <div className="stack small">
+                  {printList(trip, current).map(({ title, detail }) => (
+                    <div key={title}>
+                      <strong>{title}</strong>
+                      <p>{detail}</p>
+                    </div>
+                  ))}
+                  <small>
+                    Included in your private checklist. Keep this list for
+                    yourself and verify the current instructions before filing.
+                  </small>
+                </div>
+              </details>
               <button
                 className="border-btn"
                 disabled={working || busy}

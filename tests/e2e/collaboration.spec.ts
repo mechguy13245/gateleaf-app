@@ -131,6 +131,11 @@ test("an invitation shares status only and organizer deletion leaves the compani
     ).toBeVisible();
     expect((await state(owner)).trips).toEqual([]);
     await member.reload();
+    await expect(button(member, "Travelers")).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await button(member, "Documents").click();
     await expect(member.getByText(memberStay, { exact: true })).toBeVisible();
     const retained = await state(member);
     expect(retained.members[tripId]).toEqual([
