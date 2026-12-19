@@ -245,14 +245,16 @@ test("refinement uses the visible outline; downloads and schedules remain provis
   await expect(page.getByLabel(/Your answers or changes/)).toHaveValue("");
   await expect(btn(page, "Update my plan")).toBeDisabled();
   await expect(btn(page, "Rework my plan")).toBeEnabled();
+  // The designed PDF replaced the .txt download (GL-051); plan-share.spec.ts
+  // and tests/plan-share.test.ts check its contents.
   const downloadPending = page.waitForEvent("download");
-  await btn(page, "Download plan").click();
+  await btn(page, "Download PDF").click();
   const download = await downloadPending;
-  expect(download.suggestedFilename()).toBe("Japan-trip-plan.txt");
-  const contents = await readFile((await download.path())!, "utf8");
-  expect(contents).toContain(outline.title);
-  expect(contents).toContain("Provisional ideas — no bookings are confirmed.");
-  expect(contents).toContain("Day 1 · Tokyo");
+  expect(download.suggestedFilename()).toBe(
+    "Japan-trip-plan-A-relaxed-first-visit-to-Japan.pdf",
+  );
+  const contents = await readFile((await download.path())!);
+  expect(contents.subarray(0, 5).toString()).toBe("%PDF-");
   await page.getByLabel(/Proposed arrival in Japan/).fill("2027-01-11");
   await btn(page, "Use these ideas in my schedule").click();
   await expect(page.getByLabel("Date 1", { exact: true })).toHaveValue(

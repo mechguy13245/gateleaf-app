@@ -1,0 +1,94 @@
+.share {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 100%;
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.note {
+  max-width: 320px;
+  font-size: 13px;
+  color: var(--muted);
+  text-align: right;
+}
+.section {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.section h3 {
+  font-size: 16px;
+}
+.section p :global(.spin) {
+  width: 15px;
+  height: 15px;
+  vertical-align: -3px;
+  margin-right: 4px;
+}
+.linkField {
+  width: 100%;
+  font-size: 13px;
+}
+.linkField input {
+  font-size: 14px;
+  color: var(--ink);
+  background: var(--soft);
+}
+.whatsapp {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 45px;
+  padding: 12px 18px;
+  border-radius: 10px;
+  background: #075e54;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 620;
+  text-decoration: none;
+  transition: background 0.16s;
+}
+.whatsapp:hover {
+  background: #064c44;
+  color: #fff;
+}
+.changed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--soft);
+}
+.status {
+  color: var(--green);
+  font-weight: 560;
+}
+.problem {
+  color: #9b331f;
+}
+
+@media (max-width: 600px) {
+  .share {
+    align-items: flex-start;
+  }
+  .note {
+    text-align: left;
+  }
+  .section .buttons,
+  .section .buttons > * {
+    width: 100%;
+  }
+}
