@@ -53,9 +53,19 @@ function useNow() {
   }, []);
   return now;
 }
+// Calendar days in the traveler's own time zone: "today", "tomorrow" or
+// "in 5 days".
 function daysLeft(expiry: number, now: number) {
-  const days = Math.ceil((expiry - now) / day);
-  return days <= 1 ? "tomorrow or sooner" : "in " + days + " days";
+  const midnight = (time: number) => {
+    const date = new Date(time);
+    return new Date(
+      date.getFullYear(),
+      date.getMonth(),
+      date.getDate(),
+    ).getTime();
+  };
+  const days = Math.round((midnight(expiry) - midnight(now)) / day);
+  return days <= 0 ? "today" : days === 1 ? "tomorrow" : "in " + days + " days";
 }
 // GL-042: the open trip states its deletion date and reason plainly. From
 // seven days before deletion it warns, with Keep longer one tap away.
@@ -120,6 +130,8 @@ export function TripListRetention({
   basis?: RetentionBasis;
 }) {
   const now = useNow();
+  if (expiry <= now)
+    return <small className={styles.warning}>Due for deletion</small>;
   if (expiry - now <= warningWindow)
     return (
       <small className={styles.warning}>

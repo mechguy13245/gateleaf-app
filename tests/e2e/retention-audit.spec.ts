@@ -162,13 +162,13 @@ test.describe("trip-based retention", () => {
       .getByRole("button", { name: /^Checks/ })
       .click();
     const warning = page.getByText(
-      /This trip will be deleted on 13 May 2027, 23:59 \(in 5 days\)/,
+      /This trip will be deleted on 13 May 2027, 23:59 \(in 4 days\)/,
     );
     await expect(warning).toBeVisible();
     await expect(button(page, "Keep longer")).toBeVisible();
     await button(page, "My trips").click();
     const dialog = page.getByRole("dialog", { name: "My trips" });
-    await expect(dialog).toContainText("Deletes 13 May 2027 (in 5 days)");
+    await expect(dialog).toContainText("Deletes 13 May 2027 (in 4 days)");
     await dialog
       .getByRole("button", { name: /^Keep .* until 12 Jun 2027$/ })
       .click();

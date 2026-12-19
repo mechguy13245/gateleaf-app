@@ -149,8 +149,7 @@ export default function AuthDialog({
           ? "Sign in to open your saved trips."
           : "Sign in to save trips and review documents with AI.";
   // New visitors see Google first; the username form is one tap away.
-  const formVisible =
-    !google.enabled || !register || usernameForm || !!google.losing;
+  const formVisible = !google.enabled || !register || usernameForm;
   const expired =
     !!join?.error && /expired|already been used/i.test(join.error);
   if (joining && join?.error)
@@ -189,7 +188,7 @@ export default function AuthDialog({
           Selected files and unconfirmed notes stay in this tab.
         </p>
       )}
-      {(!formVisible || google.losing) && warning}
+      {!formVisible && warning}
       {google.enabled && (
         <div className="stack small">
           <button
@@ -263,20 +262,22 @@ export default function AuthDialog({
               <span>or use a username</span>
             </div>
           ) : (
-            <button
-              type="button"
-              className="link"
-              disabled={google.pending}
-              onClick={() => showUsernameForm(true)}
-            >
-              Use a username and password instead
-            </button>
+            !google.losing && (
+              <button
+                type="button"
+                className="link"
+                disabled={google.pending}
+                onClick={() => showUsernameForm(true)}
+              >
+                Use a username and password instead
+              </button>
+            )
           )}
         </div>
       )}
       {formVisible && (
         <form onSubmit={submit} className="stack">
-          {!google.losing && warning}
+          {warning}
           <label>
             Username
             <input
