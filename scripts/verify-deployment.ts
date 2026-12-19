@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { createCanvas } from "@napi-rs/canvas";
 import { newTrip } from "../src/lib/trip";
-import type { Trip, Workspace } from "../src/lib/types";
+import { extractionSchema, type Trip, type Workspace } from "../src/lib/types";
 
 const configured = process.env.GATELEAF_DEPLOYMENT_URL;
 if (!configured || process.env.GATELEAF_VERIFY_DEPLOYMENT !== "1")
@@ -104,6 +104,20 @@ async function analyze(account: Account, form: FormData, label: string) {
     result && typeof result === "object" && !result.error,
     label + " returned no extraction",
   );
+  const extraction = extractionSchema.parse(result);
+  for (const [key, value] of [
+    ["hotel", "Nara Test Stay"],
+    ["checkIn", "2028-06-02"],
+    ["checkOut", "2028-06-03"],
+  ]) {
+    assert.ok(
+      extraction.fields.some(
+        (field) => field.key === key && field.value === value && field.evidence,
+      ),
+      `${label} did not extract the synthetic ${key} with evidence`,
+    );
+  }
+  if (label === "pdfReader") assert.deepEqual(result.textPages, [1]);
   report[label] = true;
 }
 

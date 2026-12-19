@@ -18,6 +18,15 @@ The app fails closed on Vercel if the hosted database or encryption key is missi
 
 GitHub `main` is the release source. After deployment, verify `/api/health`, anonymous workspace access, sign-up/sign-in, saving and reloading across independent instances, conflicting edits, account deletion, document analysis and the exact Google callback. Keep database backups and the encryption key in separate protected storage. The SQLite backup commands below apply only to local mode; hosted recovery uses Postgres backups and the matching Gateleaf key.
 
+The current Vercel plan rejects Git integration for this private organization repository. Publish the clean, pushed `main` checkout using the supported Vercel CLI:
+
+```sh
+vercel deploy --prod --yes --project gateleaf-app
+GATELEAF_DEPLOYMENT_URL=https://gateleaf-app.vercel.app GATELEAF_VERIFY_DEPLOYMENT=1 node --import tsx scripts/verify-deployment.ts
+```
+
+Confirm the deployment is READY at the pushed commit before running verification. The verifier creates and removes two synthetic accounts, checks saved-trip isolation and conflicting edits, and submits synthetic text, PDF and image inputs to the configured provider. It incurs three analysis requests. Git pushes alone do not publish this project while Git integration is unavailable. Deployment uploads exclude local scripts together with their evaluation fixtures; type checking remains enabled for the uploaded application.
+
 ## Run one local instance
 
 Use Node 22.23.x, the full production dependencies, a durable volume, and a separate deployment directory for each build. Keep the active app’s `.next` intact until the replacement has passed checks. The app and decoder use the repository root as the working directory. Include `src/lib/ai/decode.mjs` in the runtime.
@@ -32,7 +41,7 @@ The [supervisor](../scripts/supervise.mjs) binds the app to 127.0.0.1 on port 30
 
 A healthy probe returns HTTP 200 with a single ready status. An unavailable database or key returns 503 without paths or secrets. The probe checks local availability and triggers cleanup at most every five minutes. It makes no provider calls. Check the independent provider status in Documents. Expired or unavailable access stops the queue. Keep the tab open, enter details manually or retry after an operator refreshes the provider credentials and restarts the service. Never send AWS credentials or Claude keys to a browser.
 
-For a hosted pilot, run a single unprivileged replica on a persistent disk with a stable, separately managed 32-byte base64 key, and set `GATELEAF_ORIGIN` to the exact HTTPS origin. Use a TLS reverse proxy with request limits and timeouts. Monitor the probe externally, disk capacity, restore success, server errors and provider availability. Do not log cookies, headers, query strings, forms, extracted documents, keys or response bodies. Configure no caching on private routes. Keep the supervisor and decoder in a constrained service with OS memory, CPU and process limits. Native codecs need additional OS-level isolation. The short-lived Node child and its JS permission restrictions alone are insufficient to sandbox hostile native code.
+For a self-hosted SQLite pilot, run a single unprivileged replica on a persistent disk with a stable, separately managed 32-byte base64 key, and set `GATELEAF_ORIGIN` to the exact HTTPS origin. Use a TLS reverse proxy with request limits and timeouts. Monitor the probe externally, disk capacity, restore success, server errors and provider availability. Do not log cookies, headers, query strings, forms, extracted documents, keys or response bodies. Configure no caching on private routes. Keep the supervisor and decoder in a constrained service with OS memory, CPU and process limits. Native codecs need additional OS-level isolation. The short-lived Node child and its JS permission restrictions alone are insufficient to sandbox hostile native code.
 
 No public deployment or external security audit is implied by these checks. Before real paperwork, review the filing guidance, data processors, host security, independent upload isolation, secret rotation, deletion procedures and alert ownership.
 
