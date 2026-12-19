@@ -240,6 +240,20 @@ test("ambiguous or impossible stays are left for the traveler with a reason", ()
   ]);
 });
 
+test("a reader that flags several stays but returns none still asks for them", () => {
+  const result = read(
+    [f("arrival", "2027-04-03", "Tokyo Haneda (HND) 3 Apr 2027 08:40")],
+    note,
+    "mixed",
+    ["multiple_stays"],
+  );
+  assert.deepEqual(
+    result.fields.map((field) => field.key),
+    ["arrival"],
+  );
+  assert.ok(result.warnings.includes(contextualWarnings.multiple_stays));
+});
+
 test("a single stay keeps its original shape without stay numbers", () => {
   const text =
     "Hotel Gracery Shinjuku. Check-in 3 April 2027. Check-out 6 April 2027.";

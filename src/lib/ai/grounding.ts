@@ -262,6 +262,8 @@ export function groupStays(
   unsure: boolean,
 ): Grouped {
   const stays = fields.filter((f) => stayKeys.has(f.key));
+  // Flagged as several stays but nothing to place: say so, keep the rest.
+  if (!stays.length) return { fields, complete: !unsure };
   const hotels: Field[] = [];
   for (const field of stays)
     if (
