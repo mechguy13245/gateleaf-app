@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { openMyTrips } from "./scope";
 for (const width of [1400, 390, 320]) {
   test("Review sample and manual entry at " + width, async ({ page }, info) => {
     const errors: string[] = [];
@@ -20,7 +21,7 @@ for (const width of [1400, 390, 320]) {
       ).toBeLessThanOrEqual(width);
     }
     await check("intake");
-    await btn("My trips").click();
+    await openMyTrips(page);
     await btn("Explore example trip").click();
     await expect(btn("Review correction")).toBeVisible();
     await check("checks");
@@ -30,7 +31,7 @@ for (const width of [1400, 390, 320]) {
     await check("schedule");
     await btn("Travelers").click();
     await check("travelers");
-    await btn("Filing").click();
+    await btn("After VFS").click();
     await check("filing");
     await btn("View submitted copy")
       .or(page.locator("summary", { hasText: "View submitted copy" }))

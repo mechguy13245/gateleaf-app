@@ -245,7 +245,9 @@ test("reworking keeps the traveler's words and renames only an unrenamed trip", 
   const submitted = await mockPlan(page, [outline, reworked, third]);
   await page.goto("/");
   await buildPlan(page);
-  const tripName = page.locator(".tripName h1");
+  // The trip title is the page's only h1. On the Plan tab a plan with the
+  // same title keeps it for screen readers instead of repeating it (GL-045).
+  const tripName = page.getByRole("heading", { level: 1 });
   await expect(tripName).toHaveText(outline.title);
   const change = "skip takayama, swap in naoshima for the art.";
   await page.getByLabel(/Your answers or changes/).fill(change);
@@ -267,9 +269,12 @@ test("reworking keeps the traveler's words and renames only an unrenamed trip", 
   ).toHaveValue(`${prompt}\n\n${change}`);
   await btn(page, "Close").click();
 
+  // Rename from a tab where the header shows the trip name, then return.
+  await btn(page, "Documents").click();
   await page.locator(".tripName").click();
   await page.getByLabel("Name", { exact: true }).fill("Our April trip");
   await btn(page, "Save name").click();
+  await btn(page, "Plan").click();
   await expect(tripName).toHaveText("Our April trip");
   await page
     .getByLabel(/Your answers or changes/)

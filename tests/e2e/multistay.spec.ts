@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { confirmNewDelhiRoute } from "./scope";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { PDFDocument } from "pdf-lib";
@@ -93,7 +94,7 @@ test("get a checklist before booking and preserve pending notes while switching 
   await expect(notes).toHaveValue("Tokyo, dates TBD");
   await notes.fill("");
   await button("Travelers").click();
-  await page.getByLabel("Everyone on this checklist").check();
+  await confirmNewDelhiRoute(page);
   const passport = page.getByRole("checkbox", { name: /^Current passport/ });
   await passport.check();
   await button("Documents").click();

@@ -176,7 +176,7 @@ export function RestoreTrip({
   const [reading, setReading] = useState(false);
   return (
     <details>
-      <summary>Restore a JSON backup</summary>
+      <summary>Restore from a backup</summary>
       <div className="stack small">
         <p>
           Use a private backup you trust. This creates a separate trip with your

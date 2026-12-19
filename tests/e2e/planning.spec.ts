@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
+import { openMyTrips } from "./scope";
 import type { PlanningContext } from "../../src/lib/planning";
 
 const prompt = "Help me plan a journey to Japan.";
@@ -366,7 +367,7 @@ test("fictional plan edits work and saves explicitly remain in the example", asy
 }) => {
   await mockPlan(page);
   await page.goto("/");
-  await btn(page, "My trips").click();
+  await openMyTrips(page);
   await btn(page, "Explore example trip").click();
   await btn(page, "Plan").click();
   await beginBrief(page);

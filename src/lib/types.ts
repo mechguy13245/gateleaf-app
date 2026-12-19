@@ -79,6 +79,19 @@ export const personSchema = z.object({
   id,
   name: line,
   scopeConfirmed: z.boolean().optional(),
+  // Optional since 20 Dec 2026. The state or union territory the traveler
+  // lives in decides their Japan visa office (see jurisdiction.ts), and the
+  // answers below replace the single route statement (see eligibility.ts).
+  residence: z.string().max(40).optional(),
+  eligibility: z
+    .object({
+      passport: z.boolean().optional(),
+      adult: z.boolean().optional(),
+      tourism: z.boolean().optional(),
+      selfFunded: z.boolean().optional(),
+      guarantor: z.boolean().optional(),
+    })
+    .optional(),
   taxReturn: z.enum(["yes", "no", "unknown"]).optional(),
   student: z.boolean().optional(),
   explanation: z.boolean().optional(),

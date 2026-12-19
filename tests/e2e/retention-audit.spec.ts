@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openMyTrips } from "./scope";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { newTrip } from "../../src/lib/trip";
@@ -41,7 +42,7 @@ test("switching trips discards the unfinished storage extension", async ({
   await button(page, "Keep longer").click();
   const date = page.getByLabel("Keep this private trip through");
   await date.fill("2099-12-31");
-  await button(page, "My trips").click();
+  await openMyTrips(page);
   await page
     .getByRole("dialog")
     .getByRole("button", { name: /^Kyoto/ })
@@ -57,7 +58,7 @@ test("a refreshed list keeps an expired trip downloadable and warns before switc
 }) => {
   const current = await openTrips(page, true);
   await expect(page.getByText(/This trip has expired/)).toBeVisible();
-  await button(page, "My trips").click();
+  await openMyTrips(page);
   const dialog = page.getByRole("dialog", { name: "My trips" });
   await expect(dialog).toContainText("no longer in your workspace");
   const next = dialog.getByRole("button", { name: /^Kyoto/ });
@@ -77,7 +78,7 @@ test("a refreshed list keeps an expired trip downloadable and warns before switc
   await button(page, "Close").click();
   await expect(button(page, "Download JSON backup")).toBeVisible();
   await expect(button(page, "Keep longer")).toHaveCount(0);
-  await button(page, "My trips").click();
+  await openMyTrips(page);
   page.once("dialog", (prompt) => prompt.accept());
   await next.click();
   await expect(button(page, "Kyoto")).toBeVisible();
@@ -140,7 +141,7 @@ test.describe("trip-based retention", () => {
       .fill("Japan with my partner, dates not fixed yet");
     await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
     const after = Date.now();
-    await button(page, "My trips").click();
+    await openMyTrips(page);
     const dialog = page.getByRole("dialog", { name: "My trips" });
     await expect(dialog).toContainText(
       "Kept until 13 May 2027 · 30 days after your trip",
@@ -173,7 +174,7 @@ test.describe("trip-based retention", () => {
     );
     await expect(warning).toBeVisible();
     await expect(button(page, "Keep longer")).toBeVisible();
-    await button(page, "My trips").click();
+    await openMyTrips(page);
     const dialog = page.getByRole("dialog", { name: "My trips" });
     await expect(dialog).toContainText("Deletes 13 May 2027 (in 4 days)");
     await dialog

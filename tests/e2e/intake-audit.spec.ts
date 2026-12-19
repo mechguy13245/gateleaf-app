@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openMyTrips } from "./scope";
 import { randomUUID } from "node:crypto";
 import { createCanvas } from "@napi-rs/canvas";
 import { readFile } from "node:fs/promises";
@@ -124,14 +125,14 @@ test("the landing links lead to intake guidance and optional signup recovery, th
   await expect(expiry).toBeVisible();
   await page.reload();
   await expect(expiry).toBeVisible();
-  await button("My trips").click();
+  await openMyTrips(page);
   page.once("dialog", (d) => d.accept());
   const backup = page.waitForEvent("download");
-  await button("Download Japan backup (JSON)").click();
+  await button("Download a backup of Japan").click();
   const buffer = await readFile(await (await backup).path());
   const original: Trip = JSON.parse(buffer.toString());
   expect(original.days[0].activity).toContain("京都駅");
-  await page.getByText("Restore a JSON backup").click();
+  await page.getByText("Restore from a backup").click();
   const input = field("Gateleaf backup (.json)");
   const file = { name: "trip.json", mimeType: "application/json", buffer };
   await input.setInputFiles({ ...file, buffer: Buffer.from("{}") });

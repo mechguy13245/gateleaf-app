@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { confirmNewDelhiRoute } from "./scope";
 import { randomUUID } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
 import { readFile } from "node:fs/promises";
@@ -163,7 +164,7 @@ test(
       "PK",
     );
     await btn("Travelers").click();
-    await page.getByLabel("Everyone on this checklist").check();
+    await confirmNewDelhiRoute(page);
     await page.locator("select").selectOption("yes");
     await expect(
       page.getByRole("checkbox", { name: /Previous passports/ }),
@@ -181,7 +182,8 @@ test(
         )
       ).getPageCount(),
     ).toBeGreaterThan(0);
-    await btn("Filing").click();
+    // Until something is recorded, After VFS is reached from Travelers.
+    await btn("Applied? Record what you submitted").click();
     await btn("Record a submission").click();
     await page.getByLabel("I submitted this version").check();
     await btn("Save submitted copy").click();
@@ -195,7 +197,7 @@ test(
       }),
     ).toBeVisible();
     await page.reload();
-    await btn("Filing").click();
+    await btn("After VFS").click();
     const t = await current();
     expect(t.sources).toHaveLength(3);
     expect(t.days[1].activity).toBe("Visit Ueno Park");

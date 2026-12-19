@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { confirmNewDelhiRoute, openMyTrips } from "./scope";
 
 test.use({ viewport: { width: 375, height: 812 } });
 
@@ -10,7 +11,7 @@ test("the selected empty Schedule offers dates instead of an unrelated passport 
     .getByRole("button", { name: "I already have bookings", exact: true })
     .click();
   await page.getByRole("button", { name: "Travelers", exact: true }).click();
-  await page.getByLabel("Everyone on this checklist").check();
+  await confirmNewDelhiRoute(page);
   await expect(page.getByRole("region", { name: "Next step" })).toContainText(
     "previous passport",
   );
@@ -33,7 +34,7 @@ test("mobile day navigation reaches missing work and PDF status uses readable da
   page,
 }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "My trips", exact: true }).click();
+  await openMyTrips(page);
   await page
     .getByRole("button", { name: "Explore example trip", exact: true })
     .click();

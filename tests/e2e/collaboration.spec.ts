@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
+import { openMyTrips } from "./scope";
 import type { Reply } from "../../src/lib/types";
 
 const button = (page: Page, name: string) =>
@@ -214,7 +215,7 @@ test("an invited partner joins as a new visitor, sees the organizer's trip read-
     expect(unshared.trips[0].facts.hotel).toBe(ownerStay);
 
     // Organizer deletion leaves the companion's own trip intact.
-    await button(owner, "My trips").click();
+    await openMyTrips(owner);
     await button(owner, "Delete Japan").click();
     await button(owner, "Delete trip").click();
     await expect(

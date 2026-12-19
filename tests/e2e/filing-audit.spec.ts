@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { openMyTrips } from "./scope";
 
 test("the selected traveler, both request deadlines and completed replies survive a corrected submission", async ({
   page,
@@ -11,13 +12,13 @@ test("the selected traveler, both request deadlines and completed replies surviv
   const response = follow.getByLabel("Your response");
   const modal = page.getByRole("dialog");
   await page.goto("/");
-  await page.getByRole("button", { name: "My trips", exact: true }).click();
+  await openMyTrips(page);
   await page
     .getByRole("button", { name: "Explore example trip", exact: true })
     .click();
   await button("Travelers").click();
   await button("Dev").click();
-  await button("Filing").click();
+  await button("After VFS").click();
   await button("Edit request").click();
   await modal
     .getByLabel("Document request")

@@ -603,8 +603,17 @@ export default function Schedule({ app }: { app: App }) {
               )
             }
           >
-            Downloads include the schedule only. Recording a submission is a
-            separate step in Filing.
+            Downloads include the schedule only. Applied at VFS?{" "}
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                if (!dirty || confirm("Leave without saving your edits?"))
+                  app.go("Filing");
+              }}
+            >
+              Record what you submitted
+            </button>
           </PanelTitle>
           <div className={styles.ready}>
             <h3>Make it embassy-ready</h3>

@@ -1,3 +1,4 @@
+import { routedElsewhere, scopeStatus } from "./eligibility";
 import { pendingReply } from "./requests";
 import { checklist, confirmedFor, findings, readyForReview } from "./rules";
 import type { Person, Trip } from "./types";
@@ -18,12 +19,13 @@ export function unfinishedWork(trip: Trip) {
   const concerns = checks.filter((f) => f.level !== "match").length;
   if (concerns)
     open.push(concerns + (concerns === 1 ? " open check" : " open checks"));
-  const incomplete = trip.people.filter(
-    (p) =>
-      !confirmedFor(trip, p) ||
-      checklist(p).some(
-        (item) => item.id === "history" || !p.checked.includes(item.id),
-      ),
+  // A traveler routed to another office has no checklist here to finish.
+  const incomplete = trip.people.filter((p) =>
+    !confirmedFor(trip, p)
+      ? !routedElsewhere(scopeStatus(trip, p))
+      : checklist(p).some(
+          (item) => item.id === "history" || !p.checked.includes(item.id),
+        ),
   ).length;
   if (incomplete)
     open.push(

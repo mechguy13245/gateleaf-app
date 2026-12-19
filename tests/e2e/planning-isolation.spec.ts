@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openMyTrips } from "./scope";
 import { newTrip } from "../../src/lib/trip";
 import type { Trip, Workspace } from "../../src/lib/types";
 
@@ -196,7 +197,7 @@ test("an identity refresh drops the previous account's recovery copy and delayed
       .poll(async () => page.evaluate(() => JSON.stringify(sessionStorage)))
       .toContain(privateRequest);
     state.switchIdentity();
-    await button(page, "My trips").click();
+    await openMyTrips(page);
     await expect(
       page.getByLabel("What would you like to do in Japan?"),
     ).toHaveValue(otherRequest);

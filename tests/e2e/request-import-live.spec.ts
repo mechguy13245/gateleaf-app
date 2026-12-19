@@ -78,7 +78,8 @@ test(
         exact: true,
       }),
     ).toBeVisible();
-    await button("Filing").click();
+    // Until something is recorded, After VFS is reached from the schedule.
+    await button("Record what you submitted").click();
     await button("Record a submission").click();
     await page.getByLabel("I submitted this version").check();
     await button("Save submitted copy").click();
@@ -187,7 +188,7 @@ test(
     await expect(button("Save response")).toBeDisabled();
     await expect(button("Download text")).toBeEnabled();
     await page.reload();
-    await button("Filing").click();
+    await button("After VFS").click();
     await expect(reply).toHaveValue(newReply);
     await expect(follow).toContainText("24 Dec 2026 3 pm IST");
     const history = page

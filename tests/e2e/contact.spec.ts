@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { openMyTrips } from "./scope";
 test("a phone user can keep a custom contact and accept the booking only on a chosen night", async ({
   page,
 }) => {
@@ -6,7 +7,7 @@ test("a phone user can keep a custom contact and accept the booking only on a ch
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   await page.goto("/");
-  await page.getByRole("button", { name: "My trips", exact: true }).click();
+  await openMyTrips(page);
   await page
     .getByRole("button", { name: "Explore example trip", exact: true })
     .click();

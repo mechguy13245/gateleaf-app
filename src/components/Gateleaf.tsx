@@ -8,7 +8,7 @@ import {
 } from "react";
 import {
   ArrowRight,
-  Check,
+  BadgeIndianRupee,
   ChevronDown,
   CircleHelp,
   FileCheck2,
@@ -30,7 +30,6 @@ import {
   type Section,
   sections,
   Modal,
-  spin,
   tripDates,
   Notice,
 } from "./shared";
@@ -42,7 +41,6 @@ import {
   type Workspace,
 } from "@/lib/types";
 import { newTrip, sample, reopenTasks } from "@/lib/trip";
-import { findings } from "@/lib/rules";
 import Documents from "./Documents";
 import Planner from "./Planner";
 import { forgetDraft, keepDraft, recoverDraft } from "@/lib/draft-recovery";
@@ -80,11 +78,20 @@ import {
   focusEditor,
 } from "./resume";
 import Guidance from "./Guidance";
-import { nextStep } from "@/lib/guidance";
+import { checksBadge, nextStep } from "@/lib/guidance";
 import Checks from "./Checks";
 import Schedule from "./Schedule";
 import { People, Filing, InvitationPreview } from "./People";
 import Pricing from "./Pricing";
+import {
+  Mark,
+  MobileMenu,
+  Startup,
+  Toast,
+  TripTabs,
+  type TabItem,
+} from "./Shell";
+import { afterVfsStarted } from "@/lib/filing";
 
 type Dialog =
   | "login"
@@ -106,7 +113,18 @@ const googleError = (result: string) =>
     ? "Google sign-in expired. Please try again."
     : "Google sign-in wasn’t completed. Please try again.";
 const icons = [MapPinned, Files, FileCheck2, TableProperties, Users, History];
+// "Filing" stays the internal section key (saved positions, guidance and
+// recovery use it). Travelers see the plainer "After VFS".
+const sectionLabels: Record<Section, string> = {
+  Plan: "Plan",
+  Documents: "Documents",
+  Checks: "Checks",
+  Schedule: "Schedule",
+  Travelers: "Travelers",
+  Filing: "After VFS",
+};
 const screens = { Checks, Schedule, Travelers: People, Filing };
+
 async function cancelGoogleFlow(flow: string) {
   const response = await fetch("/auth/google/cancel", {
     method: "POST",
@@ -168,6 +186,7 @@ function hasWork(t: Trip) {
     t.people.some(
       (p) =>
         p.scopeConfirmed !== undefined ||
+        p.residence !== undefined ||
         p.checked.length ||
         p.name !== "Traveler 1",
     ) ||
@@ -204,6 +223,8 @@ export default function Gateleaf() {
   const pricingButton = useRef<HTMLButtonElement>(null);
   const [invite, setInvite] = useState("");
   const [ready, setReady] = useState(false);
+  const [afterVisited, setAfterVisited] = useState<string>();
+  const menuToggle = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [info, setInfo] = useState("");
@@ -365,6 +386,7 @@ export default function Gateleaf() {
       void writer.current.flush();
     setInfo("");
     if (key !== "Documents") setEntered(true);
+    if (key === "Filing") setAfterVisited(latest.current?.id);
     setSection(key);
     if (saveStatus !== "error") setProblem("");
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -1237,8 +1259,7 @@ export default function Gateleaf() {
       notice("Account deleted");
     }
   }
-  if (!ready || !selected)
-    return <main className="startup">{spin} Opening Gateleaf…</main>;
+  if (!ready || !selected) return <Startup />;
   const trip = selected;
   // GL-041: before a companion starts a plan of their own, their Plan tab
   // shows the organizer's shared trip instead of a blank planner.
@@ -1257,9 +1278,24 @@ export default function Gateleaf() {
     !!trip.planning?.plan ||
     !!trip.sources.length ||
     !!trip.days.length;
-  const count = started
-    ? findings(trip).filter((f) => f.level !== "match").length
-    : 0;
+  const badge = started ? checksBadge(trip) : undefined;
+  // A plan named after the trip shows that title on the Plan tab itself, so
+  // the header doesn't repeat it there.
+  const titleBelow =
+    section === "Plan" &&
+    !!trip.planning?.plan &&
+    trip.planning.plan.title.trim() === trip.title.trim();
+  // Keep "After VFS" out of the way until someone has applied. It stays
+  // visible while open, and for the rest of the visit once opened.
+  const tabs: TabItem[] = sections
+    .map((key, i) => ({ key, label: sectionLabels[key], icon: icons[i] }))
+    .filter(
+      ({ key }) =>
+        key !== "Filing" ||
+        section === "Filing" ||
+        afterVisited === trip.id ||
+        afterVfsStarted(trip),
+    );
   const Screen =
     section === "Documents" || section === "Plan" ? null : screens[section];
   const app: App = {
@@ -1332,6 +1368,10 @@ export default function Gateleaf() {
         ?.focus({ preventScroll: true }),
     );
   };
+  async function openTrips() {
+    if (active && !(await send())) return;
+    open("trips");
+  }
   async function switchTrip(next: Trip, isSample = false) {
     if (lock.current) return;
     if (writer.current?.pending && (await writer.current.flush()) === false)
@@ -1359,41 +1399,31 @@ export default function Gateleaf() {
             onClick={() => go("Plan")}
             aria-label="Gateleaf home"
           >
-            <svg viewBox="0 0 42 42" aria-hidden>
-              <path
-                d="M2 22 40 2 28 39 19 26 34 9 15 24Z"
-                fill="currentColor"
-              />
-              <path d="M15 28C9 28 6 31 4 38c7 0 11-3 11-10Z" fill="#ca4a24" />
-            </svg>
+            <Mark />
             Gateleaf
           </button>
-          <nav className="row nav">
-            <button
-              disabled={busy}
-              onClick={async () => {
-                if (active && !(await send())) return;
-                open("trips");
-              }}
-            >
-              <FolderOpen />
-              My trips
-            </button>
-            <button
-              ref={pricingButton}
-              onClick={() => open("pricing")}
-              aria-haspopup="dialog"
-            >
-              Pricing
-            </button>
-            <button
-              className="help"
-              aria-label="Help and privacy"
-              onClick={() => open("privacy")}
-            >
-              <CircleHelp />
-              <span>Help</span>
-            </button>
+          <nav className="row nav" aria-label="Gateleaf">
+            <div className="nav-items">
+              <button disabled={busy} onClick={openTrips}>
+                <FolderOpen />
+                My trips
+              </button>
+              <button
+                ref={pricingButton}
+                onClick={() => open("pricing")}
+                aria-haspopup="dialog"
+              >
+                Pricing
+              </button>
+              <button
+                className="help"
+                aria-label="Help and privacy"
+                onClick={() => open("privacy")}
+              >
+                <CircleHelp />
+                <span>Help</span>
+              </button>
+            </div>
             <button
               className={active ? "account" : "border-btn"}
               onClick={() => open(active ? "account" : "login")}
@@ -1410,6 +1440,27 @@ export default function Gateleaf() {
                 "Sign in"
               )}
             </button>
+            <MobileMenu
+              toggle={menuToggle}
+              items={[
+                {
+                  label: "My trips",
+                  icon: <FolderOpen />,
+                  select: openTrips,
+                  disabled: busy,
+                },
+                {
+                  label: "Pricing",
+                  icon: <BadgeIndianRupee />,
+                  select: () => open("pricing"),
+                },
+                {
+                  label: "Help & privacy",
+                  icon: <CircleHelp />,
+                  select: () => open("privacy"),
+                },
+              ]}
+            />
           </nav>
         </div>
       </header>
@@ -1434,10 +1485,19 @@ export default function Gateleaf() {
                           ? "Private draft"
                           : "Guest trip · This tab only"}
                 </div>
-                <button className="tripName" onClick={() => open("rename")}>
-                  <h1>{trip.title}</h1>
-                  <ChevronDown />
-                </button>
+                {titleBelow ? (
+                  // The plan below already shows this title as its heading.
+                  <h1 className="sr-only">{trip.title}</h1>
+                ) : (
+                  <button
+                    className="tripName"
+                    title={trip.title}
+                    onClick={() => open("rename")}
+                  >
+                    <h1>{trip.title}</h1>
+                    <ChevronDown />
+                  </button>
+                )}
                 <div className="muted">{tripDates(trip)}</div>
                 {unavailable ? (
                   <OpenCopy trip={trip} />
@@ -1521,30 +1581,7 @@ export default function Gateleaf() {
                 </button>
               )}
             </div>
-            <nav className="tabs" aria-label="Trip sections">
-              {sections.map((s, i) => {
-                const Icon = icons[i];
-                return (
-                  <button
-                    key={s}
-                    aria-current={section === s ? "page" : undefined}
-                    onClick={(e) => {
-                      go(s);
-                      e.currentTarget.scrollIntoView({
-                        block: "nearest",
-                        inline: "nearest",
-                      });
-                    }}
-                  >
-                    <Icon />
-                    {s}
-                    {s === "Checks" && count > 0 && (
-                      <span className="count">{count}</span>
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
+            <TripTabs items={tabs} current={section} go={go} badge={badge} />
           </>
         ) : null}
         {!dialog && warning}
@@ -1599,17 +1636,12 @@ export default function Gateleaf() {
         </Guidance>
         <footer className="row split">
           <span className="row">
-            <Leaf /> Gateleaf · Japan planning &amp; paperwork
+            <Leaf /> Gateleaf · Japan trip planning and visa papers
           </span>
-          <button onClick={() => open("privacy")}>Privacy &amp; help</button>
+          <button onClick={() => open("privacy")}>Help &amp; privacy</button>
         </footer>
       </main>
-      {info && !dialog && (
-        <div className="toast" role="status">
-          <Check />
-          {info}
-        </div>
-      )}
+      {info && !dialog && <Toast key={info} message={info} />}
       {dialog === "recovery" && (
         <Recovery
           app={app}
@@ -1752,7 +1784,13 @@ export default function Gateleaf() {
         <Pricing
           close={() => {
             open(null);
-            requestAnimationFrame(() => pricingButton.current?.focus());
+            // On a phone, Pricing lives in the menu; return focus to it.
+            requestAnimationFrame(() =>
+              (pricingButton.current?.getClientRects().length
+                ? pricingButton.current
+                : menuToggle.current
+              )?.focus(),
+            );
           }}
         />
       )}
@@ -1843,9 +1881,9 @@ export default function Gateleaf() {
               <button
                 className="link"
                 onClick={() => exportTrip(t)}
-                aria-label={"Download " + t.title + " backup (JSON)"}
+                aria-label={"Download a backup of " + t.title}
               >
-                Backup (JSON)
+                Download a backup
               </button>
               <button
                 className="icon"
@@ -1949,48 +1987,96 @@ export default function Gateleaf() {
         </Modal>
       )}
       {dialog === "privacy" && (
-        <Modal title="Privacy & help" close={() => open(null)}>
-          <p>
-            <strong>Plan first, add paperwork when ready.</strong> Start with an
-            idea for Japan. Planning suggestions stay separate from confirmed
-            bookings. Add redacted confirmations or type known dates later.
-            Gateleaf never signs or submits applications. Verify the current
-            requirements with the filing office.
-          </p>
-          <p>
-            <strong>Private by default.</strong> When you choose AI, your input
-            is processed by the displayed provider. Remove personal identifiers
-            first. Gateleaf keeps no raw uploads. Confirmed details, file names
-            and evidence excerpts are encrypted in your workspace. Trip records
-            expire 30 days after the last save, or on a later date you choose
-            with Keep longer. Signed-in schedule edits and replies save
-            automatically. Planning requests and unconfirmed text also save in
-            your signed-in workspace. A recovery copy of planning and
-            unconfirmed text stays in this browser tab for up to 24 hours,
-            clears on sign-out, and is unavailable to a different signed-in
-            account. Raw files are never stored and must be reselected after
-            reload. Use My trips to download a private JSON backup, restore a
-            copy or delete a trip.
-          </p>
-          {metricsEnabled && (
+        <Modal title="Help & privacy" close={() => open(null)}>
+          <section className="help-section">
+            <h3>What Gateleaf does</h3>
             <p>
-              <strong>Usage counts.</strong> Gateleaf counts visits to each step
-              and broad timing ranges. These totals contain no account IDs or
-              document information. We honor Do Not Track and Global Privacy
-              Control.
+              Gateleaf helps you plan a Japan trip, check your travel dates and
+              prepare your visa papers for VFS New Delhi.
             </p>
+            <p>
+              It never signs, submits or decides a visa application. You sign
+              and hand in your application at VFS Global, and the Japanese
+              embassy or consulate decides it. Check the latest requirements
+              with VFS before you apply.
+            </p>
+          </section>
+          <section className="help-section">
+            <h3>What leaves your device</h3>
+            <p>
+              When you use AI, your text goes to the AI service named on the
+              screen. Leave out passport numbers, bank details and other private
+              identifiers.
+            </p>
+            <p>
+              Gateleaf never keeps the files you upload. It keeps the details
+              you confirm, with each file’s name and the matching excerpt,
+              encrypted in your workspace.
+            </p>
+          </section>
+          <section className="help-section">
+            <h3>What is saved</h3>
+            <p>
+              When you’re signed in, your trip is saved privately and encrypted.
+              Schedule edits, replies and unfinished plans save as you go. As a
+              guest, your work stays in this browser tab.
+            </p>
+            <p>
+              Unfinished plans and notes are also kept in this tab for up to 24
+              hours, so a reload doesn’t lose them. They clear when you sign
+              out. Files you chose need to be added again after a reload.
+            </p>
+          </section>
+          <section className="help-section">
+            <h3>How long trips are kept</h3>
+            <p>
+              Saved trips are kept until 30 days after your trip ends, and
+              always at least 30 days after your last change. A trip with no
+              dates yet is kept 90 days after your last change.
+            </p>
+            <p>
+              The exact date shows on the trip and in My trips, with a warning
+              from 7 days before. You can keep a trip longer at any time.
+            </p>
+            <p>
+              To keep your own copy, choose Download a backup in My trips. The
+              file contains your private details in readable form, so store it
+              somewhere safe.
+            </p>
+          </section>
+          <section className="help-section">
+            <h3>Traveling together</h3>
+            <p>
+              People you add to your checklist are visible in your account. To
+              give another adult a private space of their own, send an
+              invitation.
+            </p>
+            <p>
+              While you share, invited travelers see a read-only view of the
+              plan outline, flights, hotels and Japan visa itinerary days.
+              Documents and excerpts, the travelers you manage, checklists,
+              filing records, notes and planning answers stay private. You can
+              stop sharing at any time, and they can copy the shared details
+              into their own trip.
+            </p>
+          </section>
+          {metricsEnabled && (
+            <section className="help-section">
+              <h3>Usage counts</h3>
+              <p>
+                Gateleaf counts visits to each step and broad timing ranges. The
+                totals contain no account IDs or document details. We honor Do
+                Not Track and Global Privacy Control.
+              </p>
+            </section>
           )}
-          <p>
-            <strong>Working with others.</strong> A traveler added to your own
-            checklist is visible in your account. Use a private invitation when
-            another adult needs their own workspace. A shared status does not
-            include documents.
-          </p>
-          <p>
-            For product help,{" "}
-            <a href="mailto:team@helion.agency">contact Helion</a>. Don’t email
-            travel documents.
-          </p>
+          <section className="help-section">
+            <h3>Need help?</h3>
+            <p>
+              <a href="mailto:team@helion.agency">Email Helion</a> for help with
+              Gateleaf. Please don’t email travel documents.
+            </p>
+          </section>
           <button className="border-btn" onClick={() => open(null)}>
             <LockKeyhole />
             Got it
