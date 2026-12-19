@@ -108,13 +108,18 @@ test(
     });
     async function read(continuing = false) {
       await btn(continuing ? "Continue review" : "Review with AI").click();
-      await expect(
-        page
-          .getByText("Confirm what we found")
-          .or(page.getByRole("alert"))
-          .first(),
-      ).toBeVisible({ timeout: 310000 });
-      await expect(page.getByRole("alert")).toHaveCount(0);
+      const reviewHeading = page.getByRole("heading", {
+        name: "Confirm what we found",
+        exact: true,
+      });
+      // Ignore only the framework's route announcer outside main; actual
+      // reader and application errors remain part of the success assertion.
+      const reviewErrors = page.getByRole("main").getByRole("alert");
+      await expect(reviewHeading.or(reviewErrors).first()).toBeVisible({
+        timeout: 310000,
+      });
+      await expect(reviewErrors).toHaveCount(0);
+      await expect(reviewHeading).toBeVisible();
     }
     async function confirm() {
       await page.getByLabel("I checked the details").check();

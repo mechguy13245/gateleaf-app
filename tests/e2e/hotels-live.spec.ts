@@ -121,13 +121,18 @@ test(
         results.push(response.status());
     });
     await btn("Review with AI").click();
-    await expect(
-      page
-        .getByText("Confirm what we found")
-        .or(page.getByRole("alert"))
-        .first(),
-    ).toBeVisible({ timeout: live ? 310_000 : 7000 });
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    const reviewHeading = page.getByRole("heading", {
+      name: "Confirm what we found",
+      exact: true,
+    });
+    // Next keeps an empty route-announcement alert outside the workspace.
+    // The reader's inline errors and application save errors are inside main.
+    const reviewErrors = page.getByRole("main").getByRole("alert");
+    await expect(reviewHeading.or(reviewErrors).first()).toBeVisible({
+      timeout: live ? 310_000 : 7000,
+    });
+    await expect(reviewErrors).toHaveCount(0);
+    await expect(reviewHeading).toBeVisible();
     expect(results).toEqual([200, 200, 200]);
     await expect(page.getByText("Review your stays")).toBeVisible();
     await expect(field("Arrive in Japan")).toHaveValue(flight.arrival);
