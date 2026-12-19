@@ -1,5 +1,5 @@
 import { validDate, staySummary, staysFor, staysAt } from "./stays";
-import type { Day, FieldKey, Person, Trip } from "./types";
+import type { Day, FieldKey, Person, Stay, Trip } from "./types";
 import { clean, compareLayout, dayCells, unsafeText } from "./packet/layout";
 
 export type Finding = {
@@ -180,14 +180,57 @@ function calendarOK(days: Day[]) {
 
 // A change of cities in Japan is not an exit. Only flag explicit international departures.
 export function describesExit(activity: string) {
-  return /\b(?:(?:depart(?:ing|ure from)?|leav(?:e|ing)|fly(?:ing)? out of) Japan|(?:return(?:ing)?|fly(?:ing)?|flight)(?: back)? to (?:India|Delhi|Mumbai|Bengaluru)|depart (?:Tokyo|Osaka|Japan) for (?:India|Delhi|Mumbai|Bengaluru))\b/i.test(
-    clean(activity),
+  const plan = clean(activity);
+  return (
+    /\b(?:depart(?:ing)?(?: from)?|departure from|leav(?:e|ing)|fly(?:ing)? (?:out of|from)) Japan\b(?! (?:Airlines|Rail(?:ways)?)\b)/i.test(
+      plan,
+    ) ||
+    /\b(?:return(?:ing)?|fly(?:ing)?|flight)(?: back)? to (?:India|Delhi|Mumbai|Bengaluru)\b/i.test(
+      plan,
+    ) ||
+    /\bdepart(?:ing)?(?: from)? (?:Tokyo|Osaka) for (?:India|Delhi|Mumbai|Bengaluru)\b/i.test(
+      plan,
+    )
   );
 }
+
+// Consider only whole-field placeholders. A longer plan can include a note
+// about a pending reservation without losing its actual itinerary.
+function blank(value: string) {
+  const compact = value.normalize("NFKC").replace(/[\s./_?–—-]+/gu, "");
+  return /^(?:tbd|tbc|tobeconfirmed|tobedecided|tobedetermined|todo|na|pending|unknown)?$/i.test(
+    compact,
+  );
+}
+
+function contactKey(value: string) {
+  const text = clean(value.normalize("NFKC")).toLowerCase();
+  // Strip visual separators only for phone numbers, never in an email address.
+  return /^\+?[\d ().-]+$/.test(text) ? text.replace(/[ ().-]/g, "") : text;
+}
+
+// A traveler may have deliberately entered a different contact. Offer the
+// booking value for review only when exactly one booking covers this night.
+export function bookingContactForReview(
+  day: Day,
+  places: Stay[],
+  returnDate?: string,
+) {
+  if (
+    !validDate(day.date) ||
+    (validDate(returnDate) && day.date >= returnDate) ||
+    blank(day.contact)
+  )
+    return;
+  const booked = staysAt(places, day.date);
+  if (booked.length !== 1) return;
+  const contact = booked[0].contact;
+  if (!blank(contact) && contactKey(day.contact) !== contactKey(contact))
+    return contact;
+}
+
 export function missing(day: Day, last: boolean) {
   const fields = [];
-  const blank = (s: string) =>
-    /^(?:tbd|to be confirmed|todo|n\/?a|[-–—?]+)?$/i.test(clean(s));
   if (blank(day.activity)) fields.push("activity");
   if (!last && blank(day.contact)) fields.push("contact");
   if (!last && blank(day.accommodation)) fields.push("accommodation");
@@ -718,6 +761,29 @@ export function findings(trip: Trip): Finding[] {
       );
     }
     if (places.length) {
+      const contacts = rows.filter((day) =>
+        bookingContactForReview(day, places, returnDate),
+      );
+      if (contacts.length) {
+        add(
+          "row-contact",
+          "question",
+          contacts.length === 1
+            ? "Check the contact on " + show(contacts[0].date)
+            : "Check contacts for " + contacts.length + " nights",
+          "The schedule and booking list different contacts" +
+            (contacts.length === 1
+              ? ""
+              : " on " +
+                contacts
+                  .slice(0, 3)
+                  .map((day) => show(day.date))
+                  .join(", ") +
+                (contacts.length > 3 ? " and other dates" : "")) +
+            ". Keep your own contact if intended, or use the booking contact in the schedule.",
+          ...(places.length === 1 ? ["contact" as const] : []),
+        );
+      }
       const changed = rows.find((day) => {
         const booked = staysAt(places, day.date);
         if (booked.length !== 1 || !booked[0].hotel.trim()) return false;

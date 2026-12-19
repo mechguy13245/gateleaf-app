@@ -14,6 +14,7 @@ import {
 import type { Day } from "@/lib/types";
 import { type App, download, Notice, PanelTitle } from "./shared";
 import {
+  bookingContactForReview,
   daysComplete,
   findings,
   pageDiff,
@@ -95,6 +96,10 @@ export default function Schedule({ app }: { app: App }) {
   const checks = findings({ ...trip, days });
   const issues = checks.filter((f) => f.level === "issue");
   const exitWarning = checks.find((f) => f.id === "row-departure");
+  const places = staysFor(trip);
+  const contacts = days.map((d) =>
+    bookingContactForReview(d, places, trip.facts.returnDate),
+  );
   const ready =
     daysComplete(days) &&
     !issues.length &&
@@ -301,7 +306,7 @@ export default function Schedule({ app }: { app: App }) {
                       : k === "contact"
                         ? "contact"
                         : undefined;
-                  const properties = staysAt(staysFor(trip), d.date);
+                  const properties = staysAt(places, d.date);
                   const stay = properties.length === 1 ? properties[0] : null;
                   const source =
                     trip.sources.find((s) =>
@@ -364,6 +369,23 @@ export default function Schedule({ app }: { app: App }) {
                 >
                   <Trash2 />
                 </button>
+                {contacts[i] && (
+                  <div
+                    style={{ gridColumn: "1 / -1", overflowWrap: "anywhere" }}
+                  >
+                    <Notice>
+                      The booking for {fmt(d.date)} lists <b>{contacts[i]}</b>.
+                      Keep your contact if intended.{" "}
+                      <button
+                        className="link"
+                        aria-label={"Use booking contact for " + fmt(d.date)}
+                        onClick={() => edit(i, "contact", contacts[i]!)}
+                      >
+                        Use booking contact
+                      </button>
+                    </Notice>
+                  </div>
+                )}
               </div>
             ))}
           </div>
