@@ -1,4 +1,12 @@
-import { validDate } from "./rules";
+import {
+  validDate,
+  datesBetween,
+  staysFor,
+  staysAt,
+  withStays,
+  primaryStay,
+} from "./stays";
+import type { Stay } from "./types";
 import type { Day, Facts, FieldKey, Person, Source, Trip } from "./types";
 
 export const uid = () => crypto.randomUUID();
@@ -66,31 +74,22 @@ export function newTrip(title = "Japan", name?: string): Trip {
     scopeConfirmed: false,
   };
 }
-export function datesBetween(start?: string, end?: string) {
-  if (!validDate(start) || !validDate(end)) return [];
-  const n = (Date.parse(end) - Date.parse(start)) / 86400000;
-  if (!Number.isInteger(n) || n < 0 || n > 89) return [];
-  return Array.from({ length: n + 1 }, (_, i) =>
-    new Date(Date.parse(start) + 86400000 * i).toISOString().slice(0, 10),
-  );
-}
+export { datesBetween };
 export function makeDays(
   facts: Facts,
   existing: Day[] = [],
   resetHotel = false,
+  additionalStays: Stay[] = [],
 ): Day[] {
+  const stays = [primaryStay(facts), ...additionalStays];
   const dates = datesBetween(facts.arrival, facts.returnDate);
   return dates.map((date, index) => {
     const night = index < dates.length - 1;
-    const covered =
-      night &&
-      !!facts.checkIn &&
-      !!facts.checkOut &&
-      facts.checkIn <= date &&
-      date < facts.checkOut;
+    const booked = night ? staysAt(stays, date) : [];
+    const stay = booked.length === 1 ? booked[0] : undefined;
     const old = existing.find((row) => row.date === date);
-    const hotel = covered ? facts.hotel || "" : "",
-      phone = covered ? facts.contact || "" : "";
+    const hotel = stay?.hotel || "",
+      phone = stay?.contact || "";
     return {
       date,
       activity: old?.activity || "",
@@ -122,19 +121,50 @@ export function mergeDays(current: Day[], extra: Day[], replace: boolean) {
     a.date.localeCompare(b.date),
   );
 }
+// Preserve edits linked to a specific filing. The previous signature will
+// require a fresh review before another download. Reset every completion.
+export function reopenRequest(t: Trip) {
+  return {
+    requestDone: false,
+    response: t.responseContext ? t.response : "",
+    otherReplies: t.otherReplies?.map((r) => ({ ...r, done: false })),
+  };
+}
 export function applyEvidence(
   trip: Trip,
   facts: Facts,
   origins: Trip["origins"],
   sources: Source[],
   overwrite = false,
+  additionalStays: Stay[] = trip.additionalStays ?? [],
 ) {
+  // Refill just the cells that still match the old stay. Traveler edits stay visible.
+  const oldStays = staysFor(trip),
+    newStays = [primaryStay(facts), ...additionalStays];
+  const dates = new Set(datesBetween(facts.arrival, facts.returnDate));
+  const prior = trip.days.map((row) => {
+    const prev = staysAt(oldStays, row.date),
+      next = staysAt(newStays, row.date);
+    if (prev.length !== 1 || !dates.has(row.date)) return row;
+    const was = prev[0],
+      now = next.length === 1 ? next[0] : undefined;
+    if (was.hotel === now?.hotel && was.contact === now?.contact) return row;
+    return {
+      ...row,
+      accommodation: row.accommodation === was.hotel ? "" : row.accommodation,
+      contact: row.contact === was.contact ? "" : row.contact,
+    };
+  });
   const combined = mergeDays(
-    trip.days,
+    prior,
     sources.flatMap((s) => s.days),
     overwrite,
   );
-  const days = mergeDays(combined, makeDays(facts, combined), false);
+  const days = mergeDays(
+    combined,
+    makeDays(facts, combined, false, additionalStays),
+    false,
+  );
   const reset =
     trip.facts.request !== facts.request ||
     trip.facts.deadline !== facts.deadline;
@@ -142,10 +172,11 @@ export function applyEvidence(
     ...trip,
     facts,
     origins,
+    additionalStays,
     days,
     sources: [...trip.sources, ...sources],
     reviewed: false,
-    ...(reset ? { response: "", requestDone: false } : {}),
+    ...(reset ? reopenRequest(trip) : {}),
   };
 }
 export function removeSource(trip: Trip, id: string): Trip {
@@ -159,11 +190,23 @@ export function removeSource(trip: Trip, id: string): Trip {
   return {
     ...trip,
     sources: trip.sources.filter((s) => s.id !== id),
-    facts,
-    origins,
+    ...withStays(
+      facts,
+      origins,
+      staysFor(trip).map((s) => {
+        const stay = { ...s, origins: { ...s.origins } };
+        for (const key of Object.keys(s.origins) as (keyof Stay["origins"])[])
+          if (s.origins[key] === id) {
+            delete stay.origins[key];
+            stay[key] = "";
+          }
+        return stay;
+      }),
+    ),
     reviewed: false,
-    ...(trip.facts.request !== facts.request
-      ? { response: "", requestDone: false }
+    ...(trip.facts.request !== facts.request ||
+    trip.facts.deadline !== facts.deadline
+      ? reopenRequest(trip)
       : {}),
   };
 }

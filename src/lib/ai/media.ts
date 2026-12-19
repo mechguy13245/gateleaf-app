@@ -5,7 +5,12 @@ export type DocumentInput = {
   text?: string;
   file?: { bytes: Uint8Array; mime: string };
 };
-export type Prepared = { text: string; pages: Uint8Array[] };
+export type Prepared = {
+  text: string;
+  pages: Uint8Array[];
+  // Local grounding only. Neither adapter includes this in its request.
+  pageTexts?: string[];
+};
 
 export class ExtractionError extends Error {
   constructor(
@@ -113,12 +118,15 @@ async function preparePdf(bytes: Uint8Array) {
         413,
       );
     const pages: Uint8Array[] = [];
+    const pageTexts: string[] = [];
     for (let i = 1; i <= doc.numPages; i++) {
       const page = await doc.getPage(i);
       const text = await page.getTextContent();
-      rejectSensitive(
-        text.items.map((item) => ("str" in item ? item.str : "")).join(" "),
-      );
+      const layer = text.items
+        .map((item) => ("str" in item ? item.str : ""))
+        .join(" ");
+      rejectSensitive(layer);
+      pageTexts.push(layer);
       const size = page.getViewport({ scale: 1 });
       const viewport = page.getViewport({
         scale: longestSide / Math.max(size.width, size.height),
@@ -138,7 +146,7 @@ async function preparePdf(bytes: Uint8Array) {
         page.cleanup();
       }
     }
-    return { pages, text: "" };
+    return { pages, pageTexts, text: "" };
   } catch (error) {
     if (error instanceof ExtractionError) throw error;
     if (error instanceof Error && error.name === "PasswordException")

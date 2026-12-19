@@ -1148,3 +1148,68 @@ details p {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+.inlinehint {
+  margin-top: 10px;
+}
+.manualgroup {
+  border-top: 1px solid var(--border);
+  padding: 13px 0 0;
+}
+.manualgroup summary {
+  font-size: 15px;
+}
+.manualgroup[open] summary {
+  margin-bottom: 14px;
+}
+
+.schedule-progress {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: 11px 12px;
+  background: #edf4ed;
+  border-radius: 10px;
+  box-shadow: 0 2px 0 0 #213e2a12;
+  gap: 8px;
+}
+.schedule-progress .link {
+  align-self: center;
+}
+.schedule-progress .border-btn {
+  min-height: 36px;
+  padding: 8px 13px;
+}
+.plans-preview {
+  max-height: 220px;
+  overflow: auto;
+  font-size: 14px;
+}
+.plans-preview > div {
+  padding: 10px 0;
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 10px;
+  border-bottom: 1px solid var(--border);
+}
+@media (max-width: 520px) {
+  .schedule-progress {
+    font-size: 13px;
+  }
+  .schedule-progress .link {
+    font-size: 13px;
+    order: 3;
+    width: 100%;
+  }
+  .schedule-progress .border-btn {
+    font-size: 13px;
+    padding: 6px 9px;
+  }
+  .plans-preview > div {
+    grid-template-columns: 1fr;
+    gap: 3px;
+  }
+  .dayrow textarea {
+    min-height: 87px;
+  }
+}

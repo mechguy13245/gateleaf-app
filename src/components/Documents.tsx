@@ -1,3 +1,5 @@
+import { StayEditor, StayList } from "./Stays";
+import { isStayKey, primaryStay, splitStays, withStays } from "@/lib/stays";
 import { useState, useEffect, useRef } from "react";
 import {
   ArrowRight,
@@ -68,6 +70,10 @@ export function FactInput({
 export function Manual({ app, close }: { app: App; close: () => void }) {
   const { trip } = app;
   const [facts, setFacts] = useState<Facts>(trip.facts);
+  const [stays, setStays] = useState(() => [
+    primaryStay(trip.facts, trip.origins),
+    ...(trip.additionalStays ?? []),
+  ]);
   const [error, setErr] = useState("");
   async function submit() {
     const origins = { ...trip.origins },
@@ -79,11 +85,24 @@ export function Manual({ app, close }: { app: App; close: () => void }) {
         if (trip.facts[key] !== value) origins[key] = "manual";
       } else delete origins[key];
     }
-    if (!Object.keys(next).length && !trip.version) {
+    const result = withStays(next, origins, stays);
+    if (!Object.keys(result.facts).length && !trip.version) {
       setErr("Enter at least one detail.");
       return;
     }
-    if (await app.save(applyEvidence(trip, next, origins, []), "Checks"))
+    if (
+      await app.save(
+        applyEvidence(
+          trip,
+          result.facts,
+          result.origins,
+          [],
+          false,
+          result.additionalStays,
+        ),
+        "Checks",
+      )
+    )
       close();
     else setErr("Couldn’t save. Close this dialog to see the issue.");
   }
@@ -93,9 +112,20 @@ export function Manual({ app, close }: { app: App; close: () => void }) {
         Use local calendar dates from your documents. Leave unknown fields
         blank.
       </p>
-      {groups.map(([heading, keys]) => (
-        <fieldset key={heading}>
-          <legend>{heading}</legend>
+      {groups.map(([heading, keys]) => {
+        if (heading === "Stay")
+          return (
+            <fieldset key={heading}>
+              <legend>Places to stay</legend>
+              <StayEditor
+                items={stays}
+                set={setStays}
+                facts={facts}
+                sources={trip.sources}
+              />
+            </fieldset>
+          );
+        const grid = (
           <div className="grid2">
             {keys.map((k) => (
               <label key={k} className={k === "request" ? "full" : ""}>
@@ -108,8 +138,28 @@ export function Manual({ app, close }: { app: App; close: () => void }) {
               </label>
             ))}
           </div>
-        </fieldset>
-      ))}
+        );
+        return heading === "Journey" ? (
+          <fieldset key={heading}>
+            <legend>Journey</legend>
+            {grid}
+            <p className="fine inlinehint">
+              Leaving India at night? Use the day you land in Japan for arrival.
+              Use the day you leave Japan for departure, even if you reach home
+              later.
+            </p>
+          </fieldset>
+        ) : (
+          <details
+            className="manualgroup"
+            key={heading}
+            open={keys.some((k) => !!trip.facts[k])}
+          >
+            <summary>{heading}</summary>
+            {grid}
+          </details>
+        );
+      })}
       {error && <Notice>{error}</Notice>}
       <button disabled={app.busy} onClick={submit} className="primary">
         Check details <ArrowRight />
@@ -134,18 +184,25 @@ function Confirm({
   sources,
   app,
   cancel,
+  retry,
 }: {
+  retry?: () => void;
   sources: Source[];
   app: App;
   cancel: () => void;
 }) {
   const { trip } = app;
   const [data, set] = useState(() => candidate(trip, sources));
+  const [separateStays, setSeparateStays] = useState(() =>
+    splitStays(trip, sources),
+  );
   const [override, setOverride] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [resolved, resolve] = useState<Partial<Record<FieldKey, boolean>>>({});
-  const fields = fieldKeys.filter((k) =>
-    sources.some((s) => s.fields.some((f) => k === f.key)),
+  const fields = fieldKeys.filter(
+    (k) =>
+      !(separateStays && isStayKey(k)) &&
+      sources.some((s) => s.fields.some((f) => k === f.key)),
   );
   const conflicting = fields.filter(
     (key) =>
@@ -180,7 +237,23 @@ function Confirm({
         delete facts[k];
         delete origins[k];
       }
-    const next = applyEvidence(trip, facts, origins, sources, override);
+    const nextBookings = separateStays
+      ? withStays(facts, origins, separateStays)
+      : { facts, origins, additionalStays: trip.additionalStays };
+    if ((nextBookings.additionalStays?.length ?? 0) > 29) {
+      app.error(
+        "Keep up to 30 stays. Remove duplicate accommodation before continuing.",
+      );
+      return;
+    }
+    const next = applyEvidence(
+      trip,
+      nextBookings.facts,
+      nextBookings.origins,
+      sources,
+      override,
+      nextBookings.additionalStays,
+    );
     if (
       !trip.version &&
       sources.some((s) => s.name === "Example itinerary.pdf")
@@ -195,11 +268,11 @@ function Confirm({
     if (
       await app.save(
         next,
-        fields.includes("request") ? "Filing" : "Checks",
+        retry ? undefined : fields.includes("request") ? "Filing" : "Checks",
         "Confirmed details saved",
       )
     )
-      cancel();
+      (retry ?? cancel)();
   }
   return (
     <section className="card pad stack">
@@ -218,6 +291,12 @@ function Confirm({
         Check these details against your originals. Existing values stay
         selected when documents disagree.
       </PanelTitle>
+      {retry && (
+        <Notice>
+          Only the successful items are shown. After you confirm them, you can
+          retry the remaining items without sending these again.
+        </Notice>
+      )}
       {sources.flatMap((s) =>
         s.warnings.map((w, i) => (
           <Notice key={s.id + i}>
@@ -283,6 +362,25 @@ function Confirm({
           </div>
         );
       })}
+      {separateStays && (
+        <section className="stack small">
+          <h3>Review your stays</h3>
+          <p className="fine">
+            Keep separate stays for different nights. If a voucher replaces an
+            older booking, remove the old stay here. Your earlier submissions
+            stay intact.
+          </p>
+          <StayEditor
+            items={separateStays}
+            set={(list) => {
+              setSeparateStays(list);
+              setConfirmed(false);
+            }}
+            facts={data.facts}
+            sources={[...trip.sources, ...sources]}
+          />
+        </section>
+      )}
       {!!days.length && (
         <div className="stack small">
           <h3>Schedule entries</h3>
@@ -323,7 +421,7 @@ function Confirm({
           )}
         </div>
       )}
-      {!fields.length && !days.length ? (
+      {!fields.length && !days.length && !separateStays?.length ? (
         <Notice>
           No usable details found. Go back and try a clearer file or enter the
           details yourself.
@@ -350,7 +448,8 @@ function Confirm({
             disabled={!confirmed || !!unanswered.length || app.busy}
             onClick={commit}
           >
-            Confirm &amp; continue <ArrowRight />
+            {retry ? "Save and review remaining items" : "Confirm & continue"}{" "}
+            <ArrowRight />
           </button>
         </>
       )}
@@ -404,7 +503,11 @@ export default function Documents({
 }) {
   const { trip, workspace } = app;
   const [manual, setManual] = useState(false),
-    [review, setReview] = useState<Source[]>([]),
+    [review, setReview] = useState<{
+      sources: Source[];
+      failed: (File | string)[];
+      message: string;
+    } | null>(null),
     [files, setFiles] = useState<File[]>([]),
     [notes, setNotes] = useState(""),
     [progress, setProgress] = useState(""),
@@ -480,6 +583,7 @@ export default function Documents({
     cancel.current = controller;
     const results: Source[] = [];
     const failed: string[] = [];
+    const retryItems: (File | string)[] = [];
     app.error("");
     try {
       for (const [index, item] of inputs.entries()) {
@@ -504,9 +608,13 @@ export default function Documents({
           if (controller.signal.aborted) return;
           if (res.ok)
             results.push({ ...data, id: uid(), name, addedAt: isoToday() });
-          else failed.push(name + " — " + (data.error || "Try again."));
+          else {
+            retryItems.push(item);
+            failed.push(name + " — " + (data.error || "Try again."));
+          }
         } catch {
           if (controller.signal.aborted) return;
+          retryItems.push(item);
           failed.push(
             name + " — Could not connect. Retry or enter details manually.",
           );
@@ -514,7 +622,11 @@ export default function Documents({
       }
       if (failed.length) app.error(failed.join(" "));
       if (results.length) {
-        setReview(results);
+        setReview({
+          sources: results,
+          failed: retryItems,
+          message: failed.join(" "),
+        });
         window.scrollTo(0, 0);
       } else if (failed.length) window.scrollTo(0, 0);
     } finally {
@@ -532,21 +644,63 @@ export default function Documents({
   return (
     <div className="columns">
       <div className="stack">
-        {review.length > 0 ? (
-          <Confirm app={app} sources={review} cancel={() => setReview([])} />
+        {review ? (
+          <Confirm
+            app={app}
+            sources={review.sources}
+            cancel={() => setReview(null)}
+            retry={
+              review.failed.length
+                ? () => {
+                    setReview(null);
+                    setFiles(
+                      review.failed.filter(
+                        (item): item is File => typeof item !== "string",
+                      ),
+                    );
+                    setNotes(
+                      review.failed.some((item) => typeof item === "string")
+                        ? notes
+                        : "",
+                    );
+                    app.error(
+                      "Confirmed items saved. Retry or remove the remaining items. " +
+                        review.message,
+                    );
+                    window.scrollTo(0, 0);
+                  }
+                : undefined
+            }
+          />
         ) : (
           <section className="card pad stack">
             <PanelTitle
               title={started ? "Add evidence" : "Add your documents"}
               action={
-                <button className="link" onClick={() => setManual(true)}>
-                  <PenLine />
-                  Enter manually
-                </button>
+                <div className="row wrap intake-choices">
+                  <button
+                    className="link"
+                    disabled={!!progress}
+                    onClick={() => setManual(true)}
+                  >
+                    <PenLine />
+                    Enter manually
+                  </button>
+                  {!started && (
+                    <button
+                      className="link"
+                      disabled={!!progress}
+                      onClick={() => app.go("Travelers")}
+                    >
+                      <ListChecks /> Build my checklist
+                    </button>
+                  )}
+                </div>
               }
             >
-              Start with a flight confirmation, hotel voucher or draft
-              itinerary.
+              {started
+                ? "Add confirmations and a draft itinerary. Use one file per stay."
+                : "Use one file per stay. You can start a checklist before booking."}
             </PanelTitle>
             {app.demo ? (
               <Notice>
@@ -682,6 +836,9 @@ export default function Documents({
                   <summary>
                     {s.name} · {kinds[s.kind]}
                   </summary>
+                  {s.warnings.map((w, i) => (
+                    <Notice key={"warn" + i}>{w}</Notice>
+                  ))}
                   {s.fields.map((f, i) => (
                     <p key={i}>
                       <b>{labels[f.key]}</b> · p. {f.page} ·{" "}
@@ -727,7 +884,11 @@ export default function Documents({
                 </button>
               }
             />
-            <FactsList trip={trip} />
+            <FactsList
+              trip={trip}
+              keys={fieldKeys.filter((k) => !isStayKey(k))}
+            />
+            <StayList trip={trip} />
             <button className="border-btn" onClick={() => app.go("Checks")}>
               View checks <ArrowRight />
             </button>

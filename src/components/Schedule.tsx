@@ -1,16 +1,26 @@
+import { QuickPlans } from "./QuickPlans";
+import { staysAt, staysFor } from "@/lib/stays";
 import { useState, useEffect } from "react";
 import {
   ArrowRight,
   Download,
   FileDown,
   Printer,
+  ClipboardPaste,
   Trash2,
   Plus,
   RotateCcw,
 } from "lucide-react";
 import type { Day } from "@/lib/types";
 import { type App, download, Notice, PanelTitle } from "./shared";
-import { daysComplete, findings, pageDiff, sources } from "@/lib/rules";
+import {
+  daysComplete,
+  findings,
+  pageDiff,
+  sources,
+  missing,
+  validDate,
+} from "@/lib/rules";
 import { fmt, makeDays } from "@/lib/trip";
 import { Manual } from "./Documents";
 
@@ -73,6 +83,7 @@ export function Changes({
 }
 export default function Schedule({ app }: { app: App }) {
   const { trip } = app;
+  const [bulk, setBulk] = useState(false);
   const [manual, setManual] = useState(false);
   const [days, setDays] = useState<Day[]>(trip.days);
   const [checked, check] = useState(trip.reviewed);
@@ -81,7 +92,9 @@ export default function Schedule({ app }: { app: App }) {
     JSON.stringify(days) !== JSON.stringify(trip.days) ||
     checked !== trip.reviewed;
   useDirty(dirty);
-  const issues = findings({ ...trip, days }).filter((f) => f.level === "issue");
+  const checks = findings({ ...trip, days });
+  const issues = checks.filter((f) => f.level === "issue");
+  const exitWarning = checks.find((f) => f.id === "row-departure");
   const ready =
     daysComplete(days) &&
     !issues.length &&
@@ -135,7 +148,22 @@ export default function Schedule({ app }: { app: App }) {
       setLoading("");
     }
   }
-  const template = makeDays(trip.facts, days, true);
+  const incomplete = days.flatMap((day, i) => {
+    const fields = validDate(day.date)
+      ? missing(day, i === days.length - 1)
+      : ["date"];
+    return fields.length ? [{ i, field: fields[0] }] : [];
+  });
+  const focusIncomplete = () => {
+    const first = incomplete[0];
+    if (!first) return;
+    const el = document.getElementById(
+      "schedule-" + first.field + "-" + first.i,
+    );
+    el?.focus({ preventScroll: true });
+    el?.scrollIntoView({ block: "center" });
+  };
+  const template = makeDays(trip.facts, days, true, trip.additionalStays);
   return (
     <div className="stack">
       <section className="card pad stack">
@@ -152,9 +180,15 @@ export default function Schedule({ app }: { app: App }) {
             </a>
           }
         >
-          Complete your plans in local time. Missing activities stay blank until
-          you enter them.
+          Use your real plans, such as a neighborhood visit or a train journey.
+          The overnight stay belongs on the day you check in. Leave the last
+          night blank if you leave Japan that day.
         </PanelTitle>
+        {exitWarning && (
+          <Notice>
+            {exitWarning.title}. {exitWarning.detail}
+          </Notice>
+        )}
         {!!issues.length && (
           <Notice>
             {issues[0].title}.{" "}
@@ -171,6 +205,12 @@ export default function Schedule({ app }: { app: App }) {
         )}
         <div className="row split wrap">
           <div className="row wrap">
+            {days.length > 1 && (
+              <button className="link" onClick={() => setBulk(true)}>
+                <ClipboardPaste />
+                Paste daily plans
+              </button>
+            )}
             {template.length > 0 && (
               <button
                 className="link"
@@ -210,6 +250,34 @@ export default function Schedule({ app }: { app: App }) {
         </div>
         {!!days.length && (
           <div className="daytable">
+            <div className="row split wrap schedule-progress">
+              <b>
+                {days.length - incomplete.length} of {days.length} days filled
+              </b>
+              {incomplete.length > 0 ? (
+                <button className="link" onClick={focusIncomplete}>
+                  Go to missing field
+                </button>
+              ) : (
+                <button
+                  className="link"
+                  onClick={() =>
+                    document
+                      .getElementById("export")
+                      ?.scrollIntoView({ block: "start" })
+                  }
+                >
+                  Jump to export
+                </button>
+              )}
+              <button
+                className="border-btn"
+                onClick={save}
+                disabled={app.busy || !!loading || !days.length}
+              >
+                Save schedule
+              </button>
+            </div>
             <div className="dayrow titles">
               <span>Date</span>
               <span>Activity plan</span>
@@ -233,20 +301,27 @@ export default function Schedule({ app }: { app: App }) {
                       : k === "contact"
                         ? "contact"
                         : undefined;
+                  const properties = staysAt(staysFor(trip), d.date);
+                  const stay = properties.length === 1 ? properties[0] : null;
                   const source =
                     trip.sources.find((s) =>
                       s.days.some(
                         (r) => r.date === d.date && d[k] && r[k] === d[k],
                       ),
                     ) ??
-                    (booking && d[k] && d[k] === trip.facts[booking]
-                      ? trip.sources.find((s) => s.id === trip.origins[booking])
+                    (booking && stay && d[k] && d[k] === stay[booking]
+                      ? trip.sources.find((s) => s.id === stay.origins[booking])
                       : undefined);
                   return (
                     <label key={k}>
-                      <span className="mobileOnly">{heading}</span>
+                      <span className="mobileOnly">
+                        {k === "date"
+                          ? "Day " + (i + 1) + " · " + fmt(d.date)
+                          : heading}
+                      </span>
                       {k === "date" ? (
                         <input
+                          id={"schedule-date-" + i}
                           aria-label={"Date " + (i + 1)}
                           value={d.date}
                           type="date"
@@ -254,6 +329,7 @@ export default function Schedule({ app }: { app: App }) {
                         />
                       ) : (
                         <textarea
+                          id={"schedule-" + k + "-" + i}
                           aria-label={heading + " " + (i + 1)}
                           rows={2}
                           maxLength={500}
@@ -275,7 +351,16 @@ export default function Schedule({ app }: { app: App }) {
                 <button
                   className="icon"
                   aria-label={"Delete row " + (i + 1)}
-                  onClick={() => update(days.filter((_, idx) => i !== idx))}
+                  onClick={() => {
+                    if (
+                      (d.activity || d.contact || d.accommodation) &&
+                      !confirm(
+                        "Remove the schedule entry for " + fmt(d.date) + "?",
+                      )
+                    )
+                      return;
+                    update(days.filter((_, idx) => i !== idx));
+                  }}
                 >
                   <Trash2 />
                 </button>
@@ -291,13 +376,6 @@ export default function Schedule({ app }: { app: App }) {
         )}
         <div className="row split wrap">
           <div className="row">
-            <button
-              className="border-btn"
-              disabled={app.busy || !!loading || !days.length}
-              onClick={save}
-            >
-              Save schedule
-            </button>
             {dirty && <span className="tag">Unsaved edits</span>}
           </div>
           <button
@@ -311,7 +389,7 @@ export default function Schedule({ app }: { app: App }) {
         </div>
       </section>
       {!!days.length && (
-        <section className="card pad stack">
+        <section className="card pad stack" id="export">
           <PanelTitle title="Review & export">
             Downloads include the schedule only. Recording a submission is a
             separate step in Filing.
@@ -361,6 +439,19 @@ export default function Schedule({ app }: { app: App }) {
             )}
           </div>
         </section>
+      )}
+      {bulk && days.length > 0 && (
+        <QuickPlans
+          days={days}
+          close={() => setBulk(false)}
+          apply={(next) => {
+            update(next);
+            setBulk(false);
+            app.notice(
+              "Activities added to this draft. Save to keep your edits.",
+            );
+          }}
+        />
       )}
       {manual && <Manual app={app} close={() => setManual(false)} />}
     </div>

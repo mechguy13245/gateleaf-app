@@ -1,0 +1,39 @@
+.stay {
+  background: #f8f9f5;
+  border-radius: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+}
+.stay > div:first-child {
+  margin-bottom: 5px;
+}
+.item {
+  border-top: 1px solid var(--border);
+  padding: 12px 0 0;
+}
+.item small {
+  display: block;
+  margin-top: 4px;
+}
+.source {
+  margin: 4px 0 8px;
+  font-size: 13px;
+}
+.source summary {
+  font-size: 13px;
+}
+.coverage {
+  padding: 12px 15px;
+  background: #ecf3ee;
+  border-radius: 10px;
+  font-size: 14px;
+}
+.coverage p {
+  color: #984728;
+  margin-top: 4px;
+}
+@media (max-width: 580px) {
+  .stay {
+    padding: 9px 11px;
+  }
+}

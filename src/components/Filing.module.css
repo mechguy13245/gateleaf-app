@@ -1,0 +1,51 @@
+.record {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+.record h3 {
+  font-size: 16px;
+}
+.record :global(.tag) {
+  flex-shrink: 0;
+}
+.difference {
+  max-height: 340px;
+  overflow: auto;
+  display: grid;
+  gap: 12px;
+  border-radius: 10px;
+  background: var(--soft);
+  padding: 14px;
+}
+.difference > div {
+  min-width: 0;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 16px;
+  line-height: 1.45;
+}
+.pair small {
+  display: block;
+  margin: 4px 0;
+  font-size: 12px;
+}
+.edit {
+  border-top: 1px solid var(--border);
+  padding: 10px 0;
+}
+.edits p {
+  margin-bottom: 10px;
+}
+.edit label {
+  margin-bottom: 10px;
+}
+@media (max-width: 460px) {
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .record h3 {
+    font-size: 15px;
+  }
+}

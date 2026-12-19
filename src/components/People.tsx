@@ -1,11 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ArrowRight,
-  Check,
   Copy,
   Download,
   ExternalLink,
-  FileText,
   Link2,
   LockKeyhole,
   Plus,
@@ -13,11 +11,74 @@ import {
   Trash2,
 } from "lucide-react";
 import { type App, Modal, Notice, PanelTitle, download } from "./shared";
-import { checklist, sources, validDate } from "@/lib/rules";
-import { fmt, isoToday, person, uid, responseText } from "@/lib/trip";
+import {
+  checklist,
+  sources,
+  confirmedFor,
+  groupBookingReminder,
+} from "@/lib/rules";
+import { fmt, person } from "@/lib/trip";
 import type { Person } from "@/lib/types";
-import { Changes, useDirty } from "./Schedule";
-import { Manual } from "./Documents";
+import styles from "./People.module.css";
+
+function aliasKey(name: string) {
+  return name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function ScopeHelp() {
+  return (
+    <div className="subtle stack small">
+      <strong>Unsure which list to use?</strong>
+      <p>
+        For another region, use the{" "}
+        <a href={sources.consulates} target="_blank" rel="noreferrer">
+          consulate directory
+        </a>
+        . Confirm your filing office based on where you live.
+      </p>
+      <p>
+        For a parent-funded trip, a guarantor or another application type, check
+        with{" "}
+        <a href={sources.embassy} target="_blank" rel="noreferrer">
+          VFS or the embassy
+        </a>{" "}
+        about consent, relationship documents and whose financial evidence to
+        provide.
+      </p>
+      <p>
+        Indian university students and graduates can also check the{" "}
+        <a href={sources.guidance} target="_blank" rel="noreferrer">
+          separate VFS category
+        </a>
+        . If using that category, follow its own{" "}
+        <a href={sources.students} target="_blank" rel="noreferrer">
+          official checklist
+        </a>
+        .
+      </p>
+      <p>You can still check dates and prepare your Schedule of Stay here.</p>
+    </div>
+  );
+}
+
+function ProgressCount({ person }: { person: Person }) {
+  const items = checklist(person);
+  return (
+    <span className={styles.count}>
+      {items.filter((i) => person.checked.includes(i.id)).length}/{items.length}
+    </span>
+  );
+}
+
+const details = [
+  ["student", "I’m a student using the standard tourism checklist"],
+  ["withDependent", "A dependent is traveling with me"],
+  [
+    "explanation",
+    "I need to explain a special circumstance in a covering letter",
+  ],
+] as const;
+
 function Sharing({ app }: { app: App }) {
   const { workspace, trip, busy, send } = app;
   const members = workspace.members[trip.id] || [];
@@ -138,26 +199,45 @@ export function People({ app }: { app: App }) {
   const current = trip.people.find((p) => p.id === id) || trip.people[0];
   const [dialog, setDialog] = useState<"add" | "rename" | null>(null);
   const [working, setWorking] = useState(false);
+  const [nameError, setNameError] = useState("");
+  const inScope = confirmedFor(trip, current);
+  const ordinal = trip.people.indexOf(current) + 1;
+  const nextPerson = trip.people[ordinal % trip.people.length];
+  const switcher = useRef<HTMLDivElement>(null);
+  const nextButton = useRef<HTMLButtonElement>(null);
   const items = checklist(current),
     done = items.filter((i) => current.checked.includes(i.id)).length;
   function patch(change: Partial<Person>) {
+    // Keep completed common items, but never reuse a tick for a replacement task.
+    const next = { ...current, ...change };
+    const applicable = new Set(checklist(next).map(({ id }) => id));
+    next.checked = next.checked.filter(
+      (id) => applicable.has(id) && id !== "history",
+    );
     return save({
       ...trip,
-      people: trip.people.map((p) =>
-        p.id === current.id ? { ...p, ...change } : p,
-      ),
+      people: trip.people.map((p) => (p.id === current.id ? next : p)),
     });
   }
   async function report() {
     setWorking(true);
     try {
       const { reportPDF } = await import("@/lib/export");
-      download("Gateleaf-private-checks.pdf", await reportPDF(trip, current));
+      download(
+        "Gateleaf-traveler-" +
+          String(ordinal).padStart(2, "0") +
+          "-checklist.pdf",
+        await reportPDF(trip, current),
+      );
     } catch (e) {
       app.error(e instanceof Error ? e.message : "Download failed.");
     } finally {
       setWorking(false);
     }
+  }
+  function openDialog(mode: "add" | "rename") {
+    setNameError("");
+    setDialog(mode);
   }
   return (
     <div className="columns">
@@ -167,28 +247,40 @@ export function People({ app }: { app: App }) {
             Use aliases for travelers you manage here. For separate private
             files, send an invitation.
           </PanelTitle>
-          <div className="row wrap">
+          <div
+            className="row wrap"
+            ref={switcher}
+            role="group"
+            aria-label="Choose traveler"
+          >
             {trip.people.map((p) => (
               <button
                 key={p.id}
+                ref={p.id === nextPerson.id ? nextButton : undefined}
                 aria-pressed={current.id === p.id}
-                className="pill"
+                className={"pill " + styles.person}
+                aria-label={p.name}
                 onClick={() => select(p.id)}
               >
-                {p.name}
+                <span>{p.name}</span>
+                {confirmedFor(trip, p) && <ProgressCount person={p} />}
               </button>
             ))}
             {trip.people.length < 5 && (
-              <button className="link" onClick={() => setDialog("add")}>
+              <button className="link" onClick={() => openDialog("add")}>
                 <Plus />
                 Add traveler
               </button>
             )}
           </div>
           <div className="row split">
-            <h3>{current.name}</h3>
+            <h3>
+              {current.name === `Traveler ${ordinal}`
+                ? current.name
+                : `Traveler ${ordinal} · ${current.name}`}
+            </h3>
             <div className="row">
-              <button className="link" onClick={() => setDialog("rename")}>
+              <button className="link" onClick={() => openDialog("rename")}>
                 Rename
               </button>
               {trip.people.length > 1 &&
@@ -220,21 +312,22 @@ export function People({ app }: { app: App }) {
             <input
               type="checkbox"
               disabled={busy}
-              checked={trip.scopeConfirmed}
-              onChange={(e) =>
-                save({ ...trip, scopeConfirmed: e.target.checked })
-              }
+              checked={inScope}
+              onChange={(e) => patch({ scopeConfirmed: e.target.checked })}
             />
-            Everyone on this checklist is a self-funded adult with an ordinary
-            Indian passport applying for Japan tourism under New Delhi
-            jurisdiction, without a guarantor.
+            {trip.people.length === 1
+              ? "Everyone on this checklist"
+              : current.name}{" "}
+            is a self-funded adult with an ordinary Indian passport applying for
+            Japan tourism under New Delhi jurisdiction, without a guarantor.
           </label>
-          {trip.scopeConfirmed ? (
+          {inScope ? (
             <>
               <label>
                 Has {current.name} had a previous passport?
                 <select
                   disabled={busy}
+                  id="passport-history"
                   value={current.previousPassport}
                   onChange={(e) =>
                     patch({
@@ -251,8 +344,68 @@ export function People({ app }: { app: App }) {
                   <option value="no">No</option>
                 </select>
               </label>
+              <fieldset className={styles.answers}>
+                <legend>Latest income tax return (ITR) available?</legend>
+                <div className="row wrap">
+                  {(
+                    [
+                      ["yes", "Yes"],
+                      ["no", "No ITR"],
+                      ["unknown", "Not sure"],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={value}
+                      className="pill"
+                      disabled={busy}
+                      aria-pressed={(current.taxReturn || "unknown") === value}
+                      onClick={() => patch({ taxReturn: value })}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <small>
+                  Keep financial records offline. No amounts or account details
+                  needed.
+                </small>
+              </fieldset>
+              <fieldset className={styles.answers}>
+                <legend>Anything else to account for?</legend>
+                {details.map(([key, label]) => (
+                  <label className="check" key={key}>
+                    <input
+                      disabled={busy}
+                      type="checkbox"
+                      checked={!!current[key]}
+                      onChange={(e) => patch({ [key]: e.target.checked })}
+                    />
+                    {label}
+                  </label>
+                ))}
+                <small>
+                  If a career break needs explanation, a brief factual note can
+                  give context. The standard list asks for a letter only when
+                  clarification is needed.
+                </small>
+                {current.student && (
+                  <Notice>
+                    Confirm which category applies. VFS publishes a{" "}
+                    <a href={sources.students} target="_blank" rel="noreferrer">
+                      separate checklist for the university route
+                    </a>
+                    . Use that list if applicable.
+                  </Notice>
+                )}
+              </fieldset>
+              {trip.people.length > 1 && (
+                <div className="subtle">
+                  <strong>Shared hotel booking</strong>
+                  <p>{groupBookingReminder}</p>
+                </div>
+              )}
               <div className="row split">
-                <strong>
+                <strong aria-live="polite">
                   {done} of {items.length} checked
                 </strong>
                 <a
@@ -286,6 +439,17 @@ export function People({ app }: { app: App }) {
                         <small>{item.detail}</small>
                       </span>
                     </label>
+                    {item.id === "history" && (
+                      <button
+                        type="button"
+                        className="link"
+                        onClick={() =>
+                          document.getElementById("passport-history")?.focus()
+                        }
+                      >
+                        Answer
+                      </button>
+                    )}
                     <a
                       href={item.url}
                       aria-label={"Source for " + item.title}
@@ -304,7 +468,7 @@ export function People({ app }: { app: App }) {
               </div>
               <button
                 className="border-btn"
-                disabled={working}
+                disabled={working || busy}
                 onClick={report}
               >
                 <Download />
@@ -312,13 +476,20 @@ export function People({ app }: { app: App }) {
               </button>
             </>
           ) : (
-            <Notice>
-              Confirm the scope above to view this list. Check the{" "}
-              <a href={sources.embassy} target="_blank" rel="noreferrer">
-                embassy’s guidance
-              </a>{" "}
-              for other circumstances.
-            </Notice>
+            <ScopeHelp />
+          )}
+          {trip.people.length > 1 && (
+            <button
+              className="link"
+              disabled={busy}
+              onClick={() => {
+                select(nextPerson.id);
+                nextButton.current?.focus();
+                switcher.current?.scrollIntoView({ block: "start" });
+              }}
+            >
+              Review {nextPerson.name}’s checklist <ArrowRight />
+            </button>
           )}
           <button className="primary" onClick={() => app.go("Filing")}>
             Review filing record <ArrowRight />
@@ -345,11 +516,26 @@ export function People({ app }: { app: App }) {
               const name = String(
                 new FormData(e.currentTarget).get("name"),
               ).trim();
-              if (!name) return;
+              if (!name) {
+                setNameError("Enter an alias for this traveler.");
+                return;
+              }
+              if (
+                trip.people.some(
+                  (p) =>
+                    (dialog === "add" || p.id !== current.id) &&
+                    aliasKey(name) === aliasKey(p.name),
+                )
+              ) {
+                setNameError(
+                  "This name is already in use. Add an initial so you can tell the checklists apart.",
+                );
+                return;
+              }
               if (dialog === "rename") {
                 if (await patch({ name })) setDialog(null);
               } else {
-                const p = person(name);
+                const p = { ...person(name), scopeConfirmed: false };
                 if (await save({ ...trip, people: [...trip.people, p] })) {
                   select(p.id);
                   setDialog(null);
@@ -363,9 +549,15 @@ export function People({ app }: { app: App }) {
                 name="name"
                 required
                 maxLength={60}
+                onChange={() => setNameError("")}
                 defaultValue={dialog === "rename" ? current.name : ""}
               />
             </label>
+            {nameError && (
+              <div role="alert" className="problem">
+                {nameError}
+              </div>
+            )}
             <button className="primary" disabled={busy}>
               Save traveler
             </button>
@@ -375,293 +567,4 @@ export function People({ app }: { app: App }) {
     </div>
   );
 }
-export function Filing({ app }: { app: App }) {
-  const { trip, save, busy } = app;
-  const [edit, setEdit] = useState(false);
-  const [manual, setManual] = useState(false);
-  const [text, setText] = useState(trip.response);
-  const [recordError, setRecordError] = useState("");
-  const [useLast, chooseLast] = useState(false);
-  const recording = useLast ? trip.lastPrint : trip.days;
-  useDirty(text !== trip.response);
-  return (
-    <div className="columns">
-      <div className="stack">
-        <section className="card pad stack">
-          <PanelTitle title="Filing record">
-            Keep a dated copy of what each person actually submitted. Nothing is
-            sent to an authority.
-          </PanelTitle>
-          {!trip.filings.length && (
-            <div className="empty">
-              <FileText />
-              <h3>No submissions recorded</h3>
-              <p>Printing a schedule doesn’t mark it submitted.</p>
-            </div>
-          )}
-          {trip.filings.map((f, i) => (
-            <div className="stack small" key={f.id}>
-              <div className="row split">
-                <h3>
-                  {f.name} · {fmt(f.submittedAt)}
-                </h3>
-                <span className="tag mutedtag">Copy {i + 1}</span>
-              </div>
-              <Changes filed before={f.days} after={trip.days} />
-              <details>
-                <summary>View submitted copy</summary>
-                <p>{f.note}</p>
-                {f.days.map((d, j) => (
-                  <p key={j}>
-                    <b>{fmt(d.date)}</b> ·{" "}
-                    {[d.activity, d.contact, d.accommodation]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                ))}
-                <button
-                  className="link"
-                  onClick={async () => {
-                    try {
-                      const { schedulePDF } = await import("@/lib/export");
-                      download(
-                        "Recorded-schedule.pdf",
-                        await schedulePDF(f.days),
-                      );
-                    } catch (e) {
-                      app.error((e as Error).message);
-                    }
-                  }}
-                >
-                  Download recorded schedule
-                </button>
-              </details>
-            </div>
-          ))}
-          {trip.days.length ? (
-            <button
-              className="border-btn"
-              onClick={() => {
-                chooseLast(false);
-                setEdit(true);
-              }}
-            >
-              <Plus />
-              Record a submission
-            </button>
-          ) : (
-            <button className="link" onClick={() => app.go("Schedule")}>
-              Prepare schedule
-            </button>
-          )}
-        </section>
-        <section className="card pad stack">
-          <PanelTitle title="Follow-up request">
-            Paste a redacted message in Documents for AI extraction, or add the
-            request and deadline yourself.
-          </PanelTitle>
-          {trip.facts.request && (
-            <div className="subtle">
-              <b>
-                Request{" "}
-                {trip.facts.deadline ? "· By " + fmt(trip.facts.deadline) : ""}
-              </b>
-              <p>{trip.facts.request}</p>
-            </div>
-          )}
-          <div className="row wrap">
-            <button className="link" onClick={() => setManual(true)}>
-              Edit request
-            </button>
-            <button
-              className="link"
-              onClick={() => {
-                if (
-                  text === trip.response ||
-                  confirm("Discard the unsaved response?")
-                )
-                  app.go("Documents");
-              }}
-            >
-              Import message <ArrowRight />
-            </button>
-          </div>
-          <button
-            className="border-btn"
-            onClick={() => {
-              if (!text || confirm("Replace your response draft?"))
-                setText(responseText(trip));
-            }}
-          >
-            Prepare response draft
-          </button>
-          <label>
-            Your response
-            <textarea
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              rows={text ? 9 : 3}
-              placeholder="Review the exact request and edit the draft before sending."
-              maxLength={6000}
-            />
-          </label>
-          <div className="row wrap">
-            <button
-              className="primary"
-              disabled={busy || trip.response === text}
-              onClick={() =>
-                save({ ...trip, response: text, requestDone: false })
-              }
-            >
-              Save response
-            </button>
-            <button
-              className="link"
-              disabled={!text.trim()}
-              onClick={() => download("Gateleaf-response.txt", text)}
-            >
-              <Download />
-              Download text
-            </button>
-          </div>
-          {(trip.facts.request || trip.response) && (
-            <label className="check">
-              <input
-                type="checkbox"
-                disabled={busy || trip.response !== text}
-                checked={trip.requestDone}
-                onChange={(e) =>
-                  save({ ...trip, requestDone: e.target.checked })
-                }
-              />
-              I completed this follow-up outside Gateleaf.
-            </label>
-          )}
-        </section>
-      </div>
-      <aside className="stack">
-        <section className="card pad stack">
-          <PanelTitle title="Print changes">
-            Compared with your last reviewed PDF.
-          </PanelTitle>
-          {trip.lastPrint.length ? (
-            <Changes before={trip.lastPrint} after={trip.days} />
-          ) : (
-            <p>No reviewed PDF saved yet.</p>
-          )}
-          <button
-            className="border-btn"
-            onClick={() => {
-              if (
-                text === trip.response ||
-                confirm("Discard the unsaved response?")
-              )
-                app.go("Schedule");
-            }}
-          >
-            Open schedule <ArrowRight />
-          </button>
-        </section>
-        <Notice>
-          Confirm any amendment instructions with the filing office. Keep your
-          original records offline.{" "}
-          <a href={sources.embassy} target="_blank" rel="noreferrer">
-            Official contacts
-          </a>
-        </Notice>
-      </aside>
-      {manual && <Manual app={app} close={() => setManual(false)} />}
-      {edit && (
-        <Modal title="Record a submission" close={() => setEdit(false)}>
-          <form
-            className="stack"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const data = new FormData(e.currentTarget);
-              const p = trip.people.find((p) => p.id === data.get("traveler"))!;
-              const submittedAt = String(data.get("date"));
-              if (!validDate(submittedAt) || submittedAt > isoToday()) {
-                setRecordError("Check the submission date.");
-                return;
-              }
-              const filing = {
-                id: uid(),
-                name: p.name,
-                personId: p.id,
-                submittedAt,
-                days: recording,
-                note: String(data.get("note")),
-              };
-              if (
-                await save(
-                  { ...trip, filings: [...trip.filings, filing] },
-                  undefined,
-                  "A separate copy was recorded.",
-                )
-              )
-                setEdit(false);
-              else
-                setRecordError(
-                  "Unable to save. Close this dialog to see the issue.",
-                );
-            }}
-          >
-            <label>
-              Traveler
-              <select name="traveler">
-                {trip.people.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Date submitted
-              <input
-                required
-                type="date"
-                name="date"
-                defaultValue={isoToday()}
-                max={isoToday()}
-              />
-            </label>
-            {!!trip.lastPrint.length && (
-              <label>
-                Schedule version
-                <select
-                  value={useLast ? "print" : "current"}
-                  onChange={(e) => chooseLast(e.target.value === "print")}
-                >
-                  <option value="current">Current schedule</option>
-                  <option value="print">Last reviewed PDF</option>
-                </select>
-              </label>
-            )}
-            <details>
-              <summary>Review {recording.length} submitted rows</summary>
-              {recording.map((d, i) => (
-                <p key={i}>
-                  {fmt(d.date)} · {d.activity} · {d.accommodation} · {d.contact}
-                </p>
-              ))}
-            </details>
-            <label>
-              Notes on any changes made by hand
-              <textarea name="note" maxLength={500} rows={2} />
-            </label>
-            <label className="check">
-              <input required type="checkbox" />I submitted this version. The
-              recorded copy cannot be edited.
-            </label>
-            {recordError && <Notice>{recordError}</Notice>}
-            <button className="primary" disabled={busy}>
-              <Check />
-              Save submitted copy
-            </button>
-          </form>
-        </Modal>
-      )}
-    </div>
-  );
-}
+export { Filing } from "./Filing";

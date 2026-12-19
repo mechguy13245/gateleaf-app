@@ -14,13 +14,19 @@ npm start
 
 Open [Gateleaf on port 3026](http://127.0.0.1:3026). For development use `npm run dev`. These commands bind to loopback. Use one Next process per checkout. Keep credentials, original documents and application data outside the repository.
 
+## Start without bookings
+
+Choose **Build my checklist** to see the individual requirements before entering dates. Use **Enter manually** for a guest itinerary. Guests should save their trip to an account before refreshing. Each traveler has separate answers, tasks and checklist downloads. For a trip with several stops, enter each stay separately or upload one voucher per stay. Gateleaf shows missing nights and overlaps. In Schedule, **Paste daily plans** previews one activity per date and keeps existing activities by default.
+
+See the [traveler scenarios and source discussions](docs/traveler-tests.md) for the cases behind these flows.
+
 ## Try the complete workflow
 
 1. Choose **Load sample files** on the intake page. The fictional files are [a two-page itinerary](public/samples/itinerary.pdf) and [a hotel voucher](public/samples/stay.png). The example also fills a draft itinerary with a one-day discrepancy. Loading the files does not call the model.
 2. Choose **Sign in to review**, create a test account with an alias and a password of at least ten characters, and select **Review with AI**. This sends three requests to your configured provider. Each file is read separately. The synthetic example is unsuitable for submission.
 3. Inspect the original excerpts, page numbers, local dates and activity rows. If two sources disagree about the same field, choose one or edit it. Confirm only after checking the originals.
 4. In **Checks**, review the departure discrepancy. The ticket leaves Japan on 14 January 2027. The draft says the 13th. For this fictional example enter “Visit the museum” on the 13th and “Depart Japan from Tokyo” on the 14th. Apply the correction.
-5. In **Schedule**, inspect every row, confirm the review and download an A4 PDF or editable DOCX. Unfinished schedules are marked as drafts. The app remembers the last reviewed PDF rows so it can identify changed pages later.
+5. In **Schedule**, inspect every row, confirm the review and download an A4 PDF or editable DOCX. The header date is left blank for you to confirm with your filing office. Unfinished schedules are marked as drafts. The app remembers the last reviewed PDF rows so it can identify changed pages later.
 6. In **Travelers**, set the checklist scope, indicate any previous passports, prepare offline items and download a private report. People you add here are managed in the same account. Use an invitation for another adult’s independent account.
 7. In **Filing**, record the version actually submitted and any handwritten changes. Edit the working schedule afterward to see the earlier copy preserved. For a synthetic follow-up, paste “Visa application centre. Please submit a revised Schedule of Stay by 5 January 2027.” into Documents. Review the request, check the deadline, edit the response and download the text. No external message is sent.
 8. To remove the example, open **My trips** and delete its record. Use the account menu to erase an entire account.
@@ -49,19 +55,20 @@ npm run check
 
 This runs ESLint, type checking, unit tests, a production build and Playwright on a separate local port and temporary data directory. The normal browser suite uses a deterministic response fixture for the success path. Its negative upload tests stop before model inference. The automated sessions use only synthetic data. Never supply real travel records to the tests.
 
-To exercise a **real provider** with the same settings as the server, explicitly run these after a successful build. Both incur small provider usage charges.
+To exercise a **real provider** with the same settings as the server, explicitly run these after a successful build. The live runs incur provider usage charges.
 
 ```sh
 npm run verify:ai
+npm run verify:ingestion
 npm run test:live
 ```
 
-The first tests the SDK directly. The second launches the built app, uses its sample files and real model through the browser, reads the resulting downloads, changes a draft after filing, reloads, completes the follow-up and deletes the test account. The mocked direct Anthropic SDK test in [tests/ai.test.ts](tests/ai.test.ts) is independent of live AWS execution.
+The first two test the SDK directly, including ambiguous dates, overnight travel, transfers and holds. The browser tests use the built app and the real model to check downloads, filing, reload, follow-up, multiple hotels, voucher removal and test account deletion. The mocked direct Anthropic SDK test in [tests/ai.test.ts](tests/ai.test.ts) is independent of live AWS execution.
 
 ## Boundaries and operations
 
-* **Scope.** One simple Japan stay for self-funded adults applying under New Delhi jurisdiction without a guarantor. The checklist uses the [VFS Delhi tourism checklist](https://www.vfsglobal.com/one-pager/japan/india/delhi/pdf/Tourism-Visa.pdf) and the [Japanese embassy’s Schedule of Stay](https://www.in.emb-japan.go.jp/PDF/schedule_of_stay.pdf). Recheck the [official instructions](https://www.in.emb-japan.go.jp/itpr_en/Visa.html) before use. Guidance is reviewed in code, with its date in [rules.ts](src/lib/rules.ts). It does not live-monitor policy updates. Insurance dates are an optional comparison. There is no visa decision, full application form, carrier monitoring, filing service, payment or booking integration.
-* **Evidence.** The AI only proposes fields and source excerpts. Manual corrections and confirmation precede persistence. For pasted text the reader verifies excerpts against input. For images and PDFs the model reads rendered pages, so the traveler must check against the originals. The server processes uploads in memory and persists selected facts, extracted entries, file names, excerpts, checklists and revisions. Removing a source leaves independent draft rows and filing records in place. Delete the trip to clear those too.
+* **Scope.** Up to 30 stays on one Japan itinerary. The personalized checklist covers self-funded adults with ordinary Indian passports applying for tourism under New Delhi jurisdiction without a guarantor. A trip has one current follow-up request and deadline, with a separate response for each submission. The checklist uses the [VFS Delhi tourism checklist](https://www.vfsglobal.com/one-pager/japan/india/delhi/pdf/Tourism-Visa.pdf) and the [Japanese embassy’s Schedule of Stay](https://www.in.emb-japan.go.jp/PDF/schedule_of_stay.pdf). Recheck the [official instructions](https://www.in.emb-japan.go.jp/itpr_en/Visa.html) before use. Guidance is reviewed in code, with its date in [rules.ts](src/lib/rules.ts). It does not live-monitor policy updates. Insurance dates are an optional comparison. There is no visa decision, full application form, carrier monitoring, filing service, payment or booking integration.
+* **Evidence.** The AI only proposes fields and source excerpts. Manual corrections and confirmation precede persistence. The reader checks excerpts against pasted text or the cited PDF page’s text layer when available. Images and scanned pages require visual review against the originals. The server processes uploads in memory and persists selected facts, extracted entries, file names, excerpts, checklists and revisions. Removing a source leaves independent draft rows and filing records in place. Delete the trip to clear those too.
 * **Formats.** English-language input, up to six files at once. A PDF may have 1–12 pages up to 4 MiB. JPG and PNG accept up to 3.5 MiB each. Notes accept 16,000 characters. Automatic schedule filling spans up to 90 days. A4 PDF uses Latin fonts. Use DOCX to preserve Japanese or other unsupported characters.
 * **Privacy.** Use fictional or carefully redacted records. Remove names, IDs, passport numbers, financial records and reservation codes before AI review. Automated detection is partial, especially on scanned images. The chosen provider processes the submitted content and has its own data policies. Gateleaf stores no raw uploads. Support does not require a copy of any original.
 * **Local data.** Encrypted trip and username data live in SQLite under `~/.gateleaf` or `GATELEAF_DATA_DIR`. By default a private local key file sits beside the database. For a managed deployment supply a separate stable 32-byte base64 `GATELEAF_ENCRYPTION_KEY` before first use. Preserve the key with any backup. An unavailable key makes existing records unreadable. Trip records expire 30 days after creation and are purged on workspace access. Sessions last seven days. The pilot has no email or password recovery.

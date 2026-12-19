@@ -1,3 +1,4 @@
+import { validDate, staySummary, staysFor, staysAt } from "./stays";
 import type { Day, FieldKey, Person, Trip } from "./types";
 import { clean, compareLayout, dayCells, unsafeText } from "./packet/layout";
 
@@ -22,8 +23,20 @@ export const sources = {
   schedule: "https://www.in.emb-japan.go.jp/PDF/schedule_of_stay.pdf",
   guidance: "https://www.vfsglobal.com/one-pager/japan/india/delhi/",
   embassy: "https://www.in.emb-japan.go.jp/itpr_en/Visa.html",
+  consulates:
+    "https://www.in.emb-japan.go.jp/itpr_en/Contact-US-ConsulatesInIndia.html",
+  students:
+    "https://www.vfsglobal.com/one-pager/japan/india/delhi/pdf/document-checklist-single-entry.pdf",
   checkedOn: "2026-12-19",
 };
+
+// Old saved trips have a single answer. New applicants must confirm individually.
+export function confirmedFor(trip: Trip, applicant: Person) {
+  return applicant.scopeConfirmed ?? trip.scopeConfirmed;
+}
+
+export const groupBookingReminder =
+  "Optional organizer check. If only the lead guest is named, check who the reservation covers. Ask the hotel to confirm the guest list if needed.";
 
 // This list is limited to the Delhi tourism checklist, without a guarantor.
 // The calling screen verifies this scope before displaying the list.
@@ -68,9 +81,16 @@ export function checklist(person: Person): ChecklistItem[] {
   put(
     "photo",
     "Recent photograph",
-    "Check VFS photo specifications and use a photo taken within the last six months.",
+    "Check the current VFS specifications. Use a color photo on a white background taken in the last six months.",
     sources.guidance,
   );
+  if (person.explanation) {
+    put(
+      "explanation",
+      "Covering letter",
+      "Explain only the special circumstance that needs context. Check dates and supporting facts against the application.",
+    );
+  }
   put(
     "travel",
     "Travel dates",
@@ -82,27 +102,55 @@ export function checklist(person: Person): ChecklistItem[] {
     "Review each day, including accommodation details and a contact in Japan.",
     sources.schedule,
   );
-  put(
-    "financial",
-    "Financial records",
-    "Keep your latest income tax return offline, or six months of bank statements if it is unavailable.",
-  );
-  put(
-    "circumstances",
-    "Check special circumstances",
-    "Check the official list for an explanatory letter, student or dependent documents, or proof of relationship if applicable.",
-  );
+  if (person.taxReturn === "yes") {
+    put(
+      "tax-return",
+      "Income tax return",
+      "Set aside your latest income tax return. Keep it offline.",
+    );
+  } else if (person.taxReturn === "no") {
+    put(
+      "bank-statement",
+      "Six months of bank statements",
+      "The Delhi list gives this alternative when the latest income tax return is unavailable. Keep statements offline.",
+    );
+  } else {
+    put(
+      "financial",
+      "Financial records",
+      "Keep your latest income tax return offline, or six months of bank statements if it is unavailable.",
+    );
+  }
+  if (person.student) {
+    put(
+      "student-consent",
+      "Student consent",
+      "The standard Delhi tourism list includes consent from parents or a spouse for a student. Confirm which route applies with VFS.",
+    );
+    put(
+      "student-finances",
+      "Parent or spouse financial records",
+      "For the standard student paperwork, check their latest tax return or, if unavailable, their last six months of bank statements. Keep these offline.",
+    );
+  }
+  if (person.withDependent) {
+    put(
+      "relationship",
+      "Proof of relationship",
+      "When accompanied by a dependent, check VFS examples such as a passport copy or marriage or birth certificate.",
+    );
+  }
+  if (!person.student && !person.explanation && !person.withDependent) {
+    put(
+      "circumstances",
+      "Check special circumstances",
+      "Confirm whether any special circumstance applies. Students and adults traveling with a dependent should check their specific list.",
+    );
+  }
   return items;
 }
 
-export function validDate(iso?: string): iso is string {
-  return (
-    !!iso &&
-    /^[1-9]\d{3}-\d{2}-\d{2}$/.test(iso) &&
-    Number.isFinite(Date.parse(iso)) &&
-    new Date(iso).toISOString().slice(0, 10) === iso
-  );
-}
+export { validDate };
 
 // Treat each input as an event-local calendar date, never a browser-local
 // instant. UTC midnight is used only to count date boundaries, including DST.
@@ -130,7 +178,13 @@ function calendarOK(days: Day[]) {
   );
 }
 
-function missing(day: Day, last: boolean) {
+// A change of cities in Japan is not an exit. Only flag explicit international departures.
+export function describesExit(activity: string) {
+  return /\b(?:(?:depart(?:ing|ure from)?|leav(?:e|ing)|fly(?:ing)? out of) Japan|(?:return(?:ing)?|fly(?:ing)?|flight)(?: back)? to (?:India|Delhi|Mumbai|Bengaluru)|depart (?:Tokyo|Osaka|Japan) for (?:India|Delhi|Mumbai|Bengaluru))\b/i.test(
+    clean(activity),
+  );
+}
+export function missing(day: Day, last: boolean) {
   const fields = [];
   const blank = (s: string) =>
     /^(?:tbd|to be confirmed|todo|n\/?a|[-–—?]+)?$/i.test(clean(s));
@@ -277,7 +331,89 @@ export function findings(trip: Trip): Finding[] {
 
   const hotelInvalid =
     validDate(checkIn) && validDate(checkOut) && checkIn >= checkOut;
-  if (hotelInvalid) {
+  const places = staysFor(trip);
+  if (places.length > 1) {
+    const { nights, gaps, conflicts } = staySummary(places, f);
+    const incomplete = places.filter(
+      (s) =>
+        !validDate(s.checkIn) ||
+        !validDate(s.checkOut) ||
+        s.checkOut <= s.checkIn,
+    );
+    const outside = places.filter(
+      (s) =>
+        validDate(arrival) &&
+        validDate(returnDate) &&
+        validDate(s.checkIn) &&
+        validDate(s.checkOut) &&
+        (s.checkIn < arrival || s.checkOut > returnDate),
+    );
+    if (incomplete.length)
+      add(
+        "stay-dates",
+        "issue",
+        "Check the dates for each stay",
+        incomplete.map((s) => s.hotel || "Unnamed stay").join(", ") +
+          ". Enter a check-in and later checkout for each place.",
+      );
+    if (outside.length)
+      add(
+        "stay-outside",
+        "question",
+        "Check nights outside your trip",
+        outside.map((s) => s.hotel || "Unnamed stay").join(", ") +
+          ". Confirm whether the extra nights are intentional.",
+        "arrival",
+        "returnDate",
+      );
+    if (gaps.length)
+      add(
+        "stay-gap",
+        "issue",
+        gaps.length === 1
+          ? "One night has no stay"
+          : gaps.length + " nights have no stay",
+        "Where will you spend the night of " +
+          gaps
+            .slice(0, 5)
+            .map((n) => show(n.date))
+            .join(", ") +
+          (gaps.length > 5 ? " and " + (gaps.length - 5) + " more" : "") +
+          "? Add the actual stay or overnight travel details.",
+      );
+    if (conflicts.length)
+      add(
+        "stay-overlap",
+        "issue",
+        "More than one stay on the same night",
+        conflicts
+          .slice(0, 3)
+          .map(
+            (n) =>
+              show(n.date) +
+              " — " +
+              n.stays.map((s) => s.hotel || "Unnamed stay").join(" and "),
+          )
+          .join(". ") +
+          ". Check for an old reservation or a date error. Gateleaf hasn’t picked a property for these nights.",
+      );
+    if (
+      nights.length &&
+      !gaps.length &&
+      !conflicts.length &&
+      !incomplete.length &&
+      !outside.length
+    )
+      add(
+        "stay",
+        "match",
+        "Every night has a stay",
+        nights.length +
+          " nights across " +
+          places.length +
+          " stays. Checkout is a departure day, so moving hotels that day leaves no gap.",
+      );
+  } else if (hotelInvalid) {
     add(
       "stay",
       "issue",
@@ -404,7 +540,7 @@ export function findings(trip: Trip): Finding[] {
   if (
     f.hotel?.trim() &&
     f.draftHotel?.trim() &&
-    property(f.hotel) !== property(f.draftHotel)
+    !places.some((s) => property(s.hotel) === property(f.draftHotel!))
   ) {
     add(
       "draftHotel",
@@ -526,6 +662,26 @@ export function findings(trip: Trip): Finding[] {
         "returnDate",
       );
     }
+    // The date correction already prompts for both activities. Recheck
+    // after alignment in case an earlier departure line was left in place.
+    const earlyExit =
+      validDate(returnDate) &&
+      rows.at(-1)?.date === returnDate &&
+      (!draftReturn || draftReturn === returnDate) &&
+      rows.find(
+        (d) =>
+          validDate(d.date) && d.date < returnDate && describesExit(d.activity),
+      );
+    if (earlyExit)
+      add(
+        "row-departure",
+        "question",
+        "Check the departure plan on " + show(earlyExit.date),
+        "This entry mentions leaving Japan before the recorded departure on " +
+          show(returnDate!) +
+          ". Check the activity on both days.",
+        "returnDate",
+      );
     const gaps = rows
       .map((day, index) => ({
         day,
@@ -561,14 +717,14 @@ export function findings(trip: Trip): Finding[] {
         "returnDate",
       );
     }
-    if (validDate(checkIn) && validDate(checkOut) && f.hotel?.trim()) {
-      const hotel = property(f.hotel);
+    if (places.length) {
       const changed = rows.find((day) => {
+        const booked = staysAt(places, day.date);
+        if (booked.length !== 1 || !booked[0].hotel.trim()) return false;
+        const hotel = property(booked[0].hotel);
         const name = property(day.accommodation);
         return (
           validDate(day.date) &&
-          day.date >= checkIn &&
-          day.date < checkOut &&
           name &&
           name !== "same as above" &&
           name !== hotel &&
@@ -584,9 +740,9 @@ export function findings(trip: Trip): Finding[] {
           "The working schedule says “" +
             changed.accommodation +
             "” and the hotel record says “" +
-            f.hotel +
+            staysAt(places, changed.date)[0].hotel +
             "”. Confirm which property to list.",
-          "hotel",
+          ...(places.length === 1 ? ["hotel" as const] : []),
         );
       }
     }

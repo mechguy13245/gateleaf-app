@@ -74,6 +74,25 @@ async function request(action?: Action, username?: string): Promise<Reply> {
     );
   return result;
 }
+function hasWork(t: Trip) {
+  return !!(
+    t.version ||
+    t.sources.length ||
+    t.days.length ||
+    t.filings.length ||
+    Object.keys(t.facts).length ||
+    t.people.length > 1 ||
+    t.title !== "Japan" ||
+    t.people.some(
+      (p) =>
+        p.scopeConfirmed !== undefined ||
+        p.checked.length ||
+        p.name !== "Traveler 1",
+    ) ||
+    t.response
+  );
+}
+
 export default function Gateleaf() {
   const [workspace, setWorkspace] = useState<Workspace>(clean);
   const [selected, select] = useState<Trip | null>(null);
@@ -88,6 +107,7 @@ export default function Gateleaf() {
   const [pending, setPending] = useState<Trip | null>(null);
   const lock = useRef(false);
   const pendingInput = useRef(false);
+  const [saveAfterLogin, setSaveAfterLogin] = useState(false);
   const active = workspace.user;
   const error = (s: string) => {
     setProblem(s);
@@ -101,7 +121,21 @@ export default function Gateleaf() {
     setProblem("");
     setDialog(key);
   };
-  function go(key: Section) {
+  function discardPending() {
+    return (
+      !pendingInput.current ||
+      confirm("Leave Documents and discard unconfirmed files and notes?")
+    );
+  }
+  function go(key: Section, confirmed = false) {
+    if (
+      !confirmed &&
+      section === "Documents" &&
+      key !== section &&
+      !discardPending()
+    )
+      return;
+    setInfo("");
     setSection(key);
     setProblem("");
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -110,7 +144,7 @@ export default function Gateleaf() {
     select(t);
     setDemo(fiction);
     open(null);
-    go(tab);
+    go(tab, true);
     setInfo("");
   }
   useEffect(() => {
@@ -147,13 +181,25 @@ export default function Gateleaf() {
     const timer = setTimeout(() => setInfo(""), 4600);
     return () => clearTimeout(timer);
   }, [info]);
-  async function send(action?: Action) {
+  const unsavedGuest =
+    !!selected && !demo && !selected.version && hasWork(selected);
+  useEffect(() => {
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (unsavedGuest || pendingInput.current) {
+        event.preventDefault();
+        event.returnValue = true;
+      }
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => window.removeEventListener("beforeunload", beforeUnload);
+  }, [unsavedGuest]);
+  async function send(action?: Action, username = active?.username) {
     if (lock.current) return null;
     lock.current = true;
     setBusy(true);
     setProblem("");
     try {
-      const r = await request(action, active?.username);
+      const r = await request(action, username);
       if (!action && active?.username !== r.user?.username) {
         location.reload();
         return null;
@@ -190,7 +236,7 @@ export default function Gateleaf() {
       next = record;
     }
     select(next);
-    if (tab) go(tab);
+    if (tab) go(tab, true);
     notice(
       message ??
         (demo
@@ -210,11 +256,23 @@ export default function Gateleaf() {
       password: String(data.get("password")),
     });
     if (!r) return;
+    const requestedSave = saveAfterLogin;
+    setSaveAfterLogin(false);
     open(null);
     if (invite) {
       select(r.trips[0] ?? newTrip());
       setDialog("invite");
-    } else if (selected && Object.keys(selected.facts).length && !demo) {
+    } else if (requestedSave && selected && !demo && r.user) {
+      const stored = await send(
+        { action: "save", trip: selected },
+        r.user.username,
+      );
+      const saved = stored?.trips.find((t) => t.id === selected.id);
+      if (saved) {
+        select(saved);
+        notice("Saved to your private trip");
+      }
+    } else if (selected && hasWork(selected) && !demo) {
       notice("Signed in. Save this guest trip to keep it in your account.");
     } else if (r.trips.length && !demo && !pendingInput.current)
       choose(r.trips[0]);
@@ -235,13 +293,7 @@ export default function Gateleaf() {
   if (!ready || !selected)
     return <main className="startup">{spin} Opening Gateleaf…</main>;
   const trip = selected;
-  const started = !!(
-    trip.version ||
-    demo ||
-    trip.sources.length ||
-    Object.keys(trip.facts).length ||
-    trip.days.length
-  );
+  const started = demo || section !== "Documents" || hasWork(trip);
   const count = started
     ? findings(trip).filter((f) => f.level !== "match").length
     : 0;
@@ -270,9 +322,10 @@ export default function Gateleaf() {
     </div>
   );
   function switchTrip(next: Trip, isSample = false) {
+    if (!discardPending()) return;
     if (
       !trip.version &&
-      started &&
+      hasWork(trip) &&
       !demo &&
       !confirm("Discard changes in this unsaved guest trip?")
     )
@@ -363,7 +416,14 @@ export default function Gateleaf() {
               ) : !trip.version ? (
                 <button
                   className="primary"
-                  onClick={() => (active ? save(trip) : open("login"))}
+                  disabled={busy}
+                  onClick={() => {
+                    if (active) void save(trip);
+                    else {
+                      setSaveAfterLogin(true);
+                      open("login");
+                    }
+                  }}
                 >
                   Save trip
                 </button>
@@ -405,7 +465,7 @@ export default function Gateleaf() {
         ) : (
           <section className="hero">
             <div className="eyebrow">
-              <span className="dash" /> Japan • Tourist visa
+              <span className="dash" /> Japan • Tourist visa • New Delhi
             </div>
             <h1>
               Your paperwork,
@@ -443,14 +503,19 @@ export default function Gateleaf() {
           title={
             dialog === "login" ? "Welcome back" : "Create a private workspace"
           }
-          close={() => open(null)}
+          close={() => {
+            setSaveAfterLogin(false);
+            open(null);
+          }}
         >
           <p>
             {invite
               ? "Sign in to accept your invitation."
-              : dialog === "login"
-                ? "Sign in to save trips and review documents with AI."
-                : "Use an alias. Keep your password safe. This local pilot has no email recovery."}
+              : saveAfterLogin
+                ? "We’ll save this guest trip to your account after you sign in. Unconfirmed files and notes stay in this tab."
+                : dialog === "login"
+                  ? "Sign in to save trips and review documents with AI."
+                  : "Use an alias. Keep your password safe. This local pilot has no email recovery."}
           </p>
           <form onSubmit={authenticate} className="stack">
             {warning}

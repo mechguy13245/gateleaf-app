@@ -98,3 +98,57 @@ test("conflicting newly supplied confirmations require a deliberate source choic
   const ws = await (await page.request.get("/api/workspace")).json();
   expect(ws.trips[0].facts.arrival).toBe("2027-03-12");
 });
+
+test("a failed voucher can be retried without resending a successful ticket and notes", async ({
+  page,
+}) => {
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.goto("/");
+  await btn("Load sample files").click();
+  await btn("Sign in to review").click();
+  await btn("New here? Create account").click();
+  await page.getByLabel("Username").fill("retry_" + randomUUID().slice(0, 9));
+  await page.getByLabel("Password").fill(randomUUID());
+  await btn("Create account").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const calls: string[] = [];
+  await page.route("**/api/analyze", (r) => {
+    if (r.request().method() !== "POST") return r.continue();
+    const form = r.request().postDataBuffer()!.toString("latin1");
+    const name = form.includes('filename="Example stay.png"')
+      ? "voucher"
+      : form.includes('filename="Example itinerary.pdf"')
+        ? "ticket"
+        : "notes";
+    calls.push(name);
+    if (name === "voucher" && calls.length === 2)
+      return r.fulfill({ status: 503, json: { error: "Try again." } });
+    const [key, value] =
+      name === "ticket"
+        ? ["arrival", "2027-01-12"]
+        : name === "notes"
+          ? ["draftReturn", "2027-01-14"]
+          : ["hotel", "Sample Lantern Hotel"];
+    return r.fulfill({
+      json: {
+        kind: "notes",
+        warnings: [],
+        days: [],
+        fields: [{ key, value, evidence: value, page: 1 }],
+      },
+    });
+  });
+  await btn("Review with AI").click();
+  await page.getByLabel("I checked the details").check();
+  await btn("Save and review remaining items").click();
+  await expect(page.getByText(/Confirmed items saved/)).toBeVisible();
+  await expect(page.locator("textarea")).toHaveValue("");
+  await expect(btn("Remove Example stay.png")).toBeVisible();
+  await btn("Review with AI").click();
+  await page.getByLabel("I checked the details").check();
+  await btn("Confirm & continue").click();
+  await expect(btn("Open schedule")).toBeVisible();
+  expect(calls).toEqual(["ticket", "voucher", "notes", "voucher"]);
+  const ws = await (await page.request.get("/api/workspace")).json();
+  expect(ws.trips[0].sources).toHaveLength(3);
+});

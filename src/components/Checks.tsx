@@ -1,3 +1,4 @@
+import { StayList } from "./Stays";
 import { useState } from "react";
 import {
   Check,
@@ -6,7 +7,7 @@ import {
   PenLine,
   MessageCircleQuestion,
 } from "lucide-react";
-import { type Finding, findings, validDate } from "@/lib/rules";
+import { type Finding, findings, validDate, describesExit } from "@/lib/rules";
 import { fmt, labels, makeDays } from "@/lib/trip";
 import type { FieldKey } from "@/lib/types";
 import { type App, Modal, Notice, PanelTitle } from "./shared";
@@ -31,11 +32,20 @@ function Correction({
     value = trip.facts[source]!;
   const facts = { ...trip.facts, [key]: value };
   const [days, setDays] = useState(() =>
-    makeDays(facts, trip.days, key === "draftHotel"),
+    makeDays(facts, trip.days, key === "draftHotel", trip.additionalStays),
   );
   const changed = days.filter(
     (d) => d.date === trip.facts[key] || d.date === value,
   );
+  const earlier =
+    key === "draftReturn"
+      ? days.find(
+          (d) =>
+            d.date === trip.facts.draftReturn &&
+            d.date < value &&
+            describesExit(d.activity),
+        )
+      : undefined;
   const removed = trip.days.filter((d) => !days.some((n) => n.date === d.date));
   return (
     <Modal title="Preview the correction" close={close}>
@@ -47,6 +57,30 @@ function Correction({
         <Notice>
           This removes rows outside the confirmed stay from the new draft. Check{" "}
           {removed.map((d) => fmt(d.date)).join(", ")}.
+        </Notice>
+      )}
+      {earlier && (
+        <Notice>
+          The activity on {fmt(earlier.date)} still mentions departure. Check
+          both days before applying this change.
+          {!days.find((d) => d.date === value)?.activity.trim() && (
+            <button
+              className="link"
+              onClick={() =>
+                setDays(
+                  days.map((d) =>
+                    d === earlier
+                      ? { ...d, activity: "" }
+                      : d.date === value
+                        ? { ...d, activity: earlier.activity }
+                        : d,
+                  ),
+                )
+              }
+            >
+              Move departure plan to {fmt(value)}
+            </button>
+          )}
         </Notice>
       )}
       {key === "draftHotel" ? (
@@ -120,12 +154,21 @@ export default function Checks({ app }: { app: App }) {
                 ? concerns === 1
                   ? "One item to review"
                   : concerns + " items to review"
-                : "Your details agree"
+                : trip.sources.some((s) => s.warnings.length)
+                  ? "Check the source notes"
+                  : "Your details agree"
             }
           >
             These checks compare the information you provided. They don’t
             determine visa eligibility.
           </PanelTitle>
+          {trip.sources.flatMap((s) =>
+            s.warnings.map((w, i) => (
+              <Notice key={s.id + i}>
+                <b>{s.name}</b> · {w}
+              </Notice>
+            )),
+          )}
           {list.map((f) => {
             const good = f.level === "match",
               Icon = good
@@ -144,6 +187,9 @@ export default function Checks({ app }: { app: App }) {
                   <details className="proof" open={f.level === "issue"}>
                     <summary>Source details</summary>
                     <FactsList trip={trip} keys={f.keys} />
+                    {f.id === "stay" && !!trip.additionalStays?.length && (
+                      <StayList trip={trip} />
+                    )}
                   </details>
                 )}
                 {!good && (
@@ -191,8 +237,12 @@ export default function Checks({ app }: { app: App }) {
           />
           <FactsList
             trip={trip}
-            keys={["departure", "arrival", "returnDate", "checkIn", "checkOut"]}
+            keys={["departure", "arrival", "returnDate"]}
           />
+          <StayList trip={trip} />
+          <button className="link" onClick={() => setManual(true)}>
+            Edit stays
+          </button>
           <button className="border-btn" onClick={() => app.go("Documents")}>
             Add documents
           </button>

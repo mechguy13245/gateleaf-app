@@ -13,6 +13,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "verify:ai": "tsx scripts/verify-ai.ts",
+    "verify:ingestion": "tsx scripts/verify-ingestion.ts",
     "test:e2e": "playwright test",
     "test:live": "GATELEAF_LIVE_AI=1 playwright test live.spec.ts",
     "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run test:e2e",

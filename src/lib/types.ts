@@ -61,9 +61,24 @@ export const factsSchema = z.partialRecord(
   z.string().max(2000),
 );
 export type Facts = z.infer<typeof factsSchema>;
+export const stayKeys = ["checkIn", "checkOut", "hotel", "contact"] as const;
+export type StayKey = (typeof stayKeys)[number];
+export const staySchema = z.object({
+  checkIn: line,
+  checkOut: line,
+  hotel: line,
+  contact: line,
+  origins: z.partialRecord(z.enum(stayKeys), line),
+});
+export type Stay = z.infer<typeof staySchema>;
 export const personSchema = z.object({
   id,
   name: line,
+  scopeConfirmed: z.boolean().optional(),
+  taxReturn: z.enum(["yes", "no", "unknown"]).optional(),
+  student: z.boolean().optional(),
+  explanation: z.boolean().optional(),
+  withDependent: z.boolean().optional(),
   previousPassport: z.enum(["yes", "no", "unknown"]),
   checked: z.array(line).max(100),
 });
@@ -83,12 +98,27 @@ export const tripSchema = z.object({
   version: z.number().int().nonnegative(),
   sources: z.array(sourceSchema).max(35),
   facts: factsSchema,
+  additionalStays: z.array(staySchema).max(29).optional(),
   origins: z.partialRecord(z.enum(fieldKeys), line),
   days: z.array(daySchema).max(100),
   people: z.array(personSchema).min(1).max(5),
   filings: z.array(filingSchema).max(30),
   lastPrint: z.array(daySchema).max(100),
   reviewed: z.boolean(),
+  otherReplies: z
+    .array(
+      z.object({
+        filingId: z.string().max(100),
+        signature: z.string().max(100),
+        text: z.string().max(6000),
+        done: z.boolean(),
+      }),
+    )
+    .max(30)
+    .optional(),
+  responseContext: z
+    .object({ filingId: z.string().max(100), signature: z.string().max(100) })
+    .optional(),
   response: z.string().max(6000),
   requestDone: z.boolean(),
   scopeConfirmed: z.boolean(),

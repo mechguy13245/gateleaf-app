@@ -8,7 +8,15 @@ import {
   unsafeText,
   wrap,
 } from "./packet/layout";
-import { checklist, daysComplete, findings, pageDiff, sources } from "./rules";
+import {
+  checklist,
+  confirmedFor,
+  daysComplete,
+  findings,
+  groupBookingReminder,
+  pageDiff,
+  sources,
+} from "./rules";
 
 const { width, height, margin, cols, titles } = sheet;
 const contentWidth = cols.reduce((a, b) => a + b);
@@ -323,20 +331,37 @@ export async function reportPDF(
   }
   startPage();
   item(
-    clean(applicant.name),
+    "Traveler " +
+      (trip.people.indexOf(applicant) + 1) +
+      "  /  " +
+      clean(applicant.name),
     "Personal review notes only. A checked box records your own confirmation. Review the originals and current instructions before filing.",
   );
-  if (trip.scopeConfirmed) {
+  if (confirmedFor(trip, applicant)) {
+    const tasks = checklist(applicant);
+    const done = tasks.filter((task) =>
+      applicant.checked.includes(task.id),
+    ).length;
     item(
       "Delhi  /  Japan tourism without a guarantor",
-      "Checklist source reviewed " +
+      done +
+        " of " +
+        tasks.length +
+        " checked. Checklist source reviewed " +
         sources.checkedOn +
         ". Follow the official instructions for your situation.",
     );
-    for (const task of checklist(applicant)) {
+    for (const task of tasks) {
       const checked = applicant.checked.includes(task.id);
       item((checked ? "[x]   " : "[  ]   ") + task.title, task.detail);
     }
+    if (applicant.student)
+      item(
+        "For students considering a different visa category",
+        "Check the separate university route with VFS. " + sources.students,
+      );
+    if (trip.people.length > 1)
+      item("Shared hotel booking", groupBookingReminder);
     item("Checklist reference", sources.checklist);
   } else {
     item(
@@ -381,7 +406,14 @@ export async function reportPDF(
   }
   const pages = doc.getPages();
   pages.forEach((current, i) =>
-    footer(current, i + 1, pages.length, "PRIVATE  /  For your records only"),
+    footer(
+      current,
+      i + 1,
+      pages.length,
+      "PRIVATE  /  Traveler " +
+        (trip.people.indexOf(applicant) + 1) +
+        "  /  For your records only",
+    ),
   );
   return doc.save();
 }

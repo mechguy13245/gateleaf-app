@@ -1,0 +1,32 @@
+.answers {
+  display: grid;
+  gap: 10px;
+}
+.answers legend {
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.45;
+  font-weight: 600;
+  max-width: 100%;
+}
+.answers small {
+  display: block;
+}
+.person {
+  max-width: 100%;
+}
+.person > span:first-child {
+  min-width: 0;
+}
+.count {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
+}
+
+.person[aria-pressed="true"]:hover:not(:disabled),
+.answers button[aria-pressed="true"]:hover:not(:disabled) {
+  color: white;
+  background: var(--green);
+  border-color: var(--green);
+}

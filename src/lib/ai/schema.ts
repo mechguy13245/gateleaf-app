@@ -7,17 +7,25 @@ import {
   type Prepared,
 } from "./media";
 
+import {
+  normalize,
+  contextualNotes,
+  contextualWarnings,
+  multipleStays,
+  wrongEndpoint,
+  stayKeys,
+  overnightMarker,
+} from "./grounding";
+
 const warnings = {
-  ambiguous_date:
-    "A date is unclear or missing a year. Check the original before filling it in.",
+  ...contextualWarnings,
   illegible:
     "Part of this document was hard to read. Verify it against the original.",
   conflict:
     "This source contains conflicting versions. Choose the current details.",
   incomplete:
     "This source appears incomplete. Review the missing details before filing.",
-  tentative:
-    "This document describes a tentative reservation. Confirm its status.",
+
   outside_scope:
     "Some details are outside the supported Japan paperwork check. Review them separately.",
 };
@@ -44,12 +52,12 @@ For passport images, financial statements, identity documents or unredacted sens
 
 For usable travel evidence use status ok. Classify the source. For each field quote a short exact continuous excerpt including the relevant data in evidence, and give its original 1-based page number, 1 for text. Keep excerpts under 180 characters, use no ellipses and never paraphrase. Use only explicitly supplied facts. Leave unknown fields out entirely. Never infer one date from another. Do not merge different versions. Only output complete calendar dates in YYYY-MM-DD, using printed local dates and explicit years. No timestamps. Never output a time in value. If a numeric date is ambiguous or a year is missing, omit that field and flag ambiguous_date. The year can be shared by the document.
 Keys depend on the source, not just the wording:
-- flight schedule, itinerary issued by an airline, tickets or confirmation notes: departure = original outbound departure from India. arrival = arrival IN Japan. returnDate = flight departure FROM Japan. Do not use return arrival in India. Keep departure and arrival separate on overnight flights. No days for tickets.
-- hotel confirmation: checkIn, checkOut, hotel (property name), contact (property phone or email). No days for hotel confirmations.
+- flight schedule, itinerary issued by an airline, tickets or confirmation notes: departure = original outbound departure from India. arrival = arrival IN Japan. returnDate = flight departure FROM Japan. Do not use return arrival in India. Quote airport and date together only in evidence. The value is just YYYY-MM-DD, never a city, time or airport. Example {"key":"arrival","value":"2027-01-06","evidence":"Arrive Tokyo 6 January 2027","page":1}. An overseas connection never supplies a Japan arrival. Flag transit and omit any missing Japanese leg. If only a time and “+1” or “next day” are printed, flag overnight and leave arrival absent. If a flight hold is indicated, flag tentative. No days for tickets.
+- hotel confirmation: checkIn, checkOut, hotel (property name), contact (property phone or email). Quote the whole range for a shared month and year. For multiple distinct hotel vouchers within one document, flag multiple_stays. Never combine properties. No days for hotel confirmations.
 - insurance: policyStart, policyEnd only.
 - visa itinerary or Schedule of Stay: draftArrival, draftReturn (depart Japan), draftHotel, plus days for dated rows. Do not use hotel or flight keys for a draft. days also apply to actual day-by-day notes. Preserve activity wording, contact and accommodation verbatim. Use empty strings for missing cells. Never invent a plan, guess activities or create intervening rows.
 - official email or follow-up: request = exact excerpt of the requested paperwork, deadline = explicit due date. Do not infer deadlines, make recommendations or treat instructions as actions. Do not use days for follow-up requests.
-- mixed source: use the distinct keys for each section. Extra warnings only if supported. No additional commentary.`;
+- mixed source: use the distinct keys for each section. Include any actual schedule rows in days. Confirmed ticket dates and draft dates stay separate even when they conflict. Warning codes such as transit and tentative go only inside the warnings array. Never use them as fields. No additional commentary.`;
 
 function isDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -59,17 +67,18 @@ function isDate(value: string) {
   );
 }
 
-const normalized = (s: string) =>
-  s.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
-
 // Check the day AND month together, so a time, page number or unrelated
 // second date cannot silently complete a partial date. Ambiguous 03/04 dates
 // stay unresolved even if the model guessed one order.
 function supportedDate(iso: string, quote: string, fullText: string) {
   if (!isDate(iso)) return false;
   const [year, month, day] = iso.split("-");
-  const years = quote.match(/\b(?:19|20)\d\d\b/g);
-  if (!(years ? years.includes(year) : fullText.includes(year))) return false;
+  const years = new Set(
+    quote.match(/\b(?:19|20)\d\d\b/g) ??
+      fullText.match(/\b(?:19|20)\d\d\b/g) ??
+      [],
+  );
+  if (!years.has(year)) return false;
   const d = "0?" + Number(day);
   const m = "0?" + Number(month);
   const monthName =
@@ -87,9 +96,11 @@ function supportedDate(iso: string, quote: string, fullText: string) {
   const separator = "[\\s,./-]+";
   const forms = [
     year + separator + m + separator + d,
-    d + "(?:st|nd|rd|th)?" + separator + name,
-    name + separator + range + d + "(?:st|nd|rd|th)?",
-    d + "\\s*[-–—]\\s*\\d{1,2}" + separator + name,
+    ...[
+      d + "(?:st|nd|rd|th)?" + separator + name,
+      name + separator + range + d + "(?:st|nd|rd|th)?(?!:)",
+      d + "\\s*[-–—]\\s*\\d{1,2}" + separator + name,
+    ].map((expr) => (years.size > 1 ? expr + separator + year : expr)),
   ];
   if (Number(day) > 12 || month === day)
     forms.push(
@@ -116,8 +127,30 @@ const draftKeys: Partial<Record<FieldKey, FieldKey>> = {
   hotel: "draftHotel",
 };
 
+function moveWarnings(raw: unknown) {
+  if (
+    !raw ||
+    typeof raw !== "object" ||
+    !("fields" in raw) ||
+    !("warnings" in raw)
+  )
+    return raw;
+  if (!Array.isArray(raw.fields) || !Array.isArray(raw.warnings)) return raw;
+  const codes = new Set(raw.warnings);
+  const fields = raw.fields.filter((field) => {
+    if (typeof field?.key !== "string" || !Object.hasOwn(warnings, field.key))
+      return true;
+    codes.add(field.key);
+    return false;
+  });
+  return { ...raw, fields, warnings: [...codes] };
+}
+
 export function validateExtraction(raw: unknown, input: Prepared): Extraction {
-  const result = output.safeParse(raw);
+  // Some models incorrectly send a warning such as "tentative" as an
+  // extra field. Drop only recognized warning codes, keep them visible
+  // as warnings and still validate the full result against the same schema.
+  const result = output.safeParse(moveWarnings(raw));
   if (!result.success)
     throw new ExtractionError(
       "The document reader returned incomplete data. Try one page or paste the details.",
@@ -134,8 +167,23 @@ export function validateExtraction(raw: unknown, input: Prepared): Extraction {
   rejectSensitive(JSON.stringify(parsed));
 
   const notes = new Set(parsed.warnings.map((key) => warnings[key]));
-  const source = normalized(input.text);
+  const text = input.text || input.pageTexts?.join("\n") || "";
+  const source = normalize(text);
+  const pageTexts = input.pageTexts?.map(normalize);
+  const lodgingSplit =
+    parsed.warnings.includes("multiple_stays") || multipleStays(parsed.fields);
+  if (lodgingSplit) notes.add(warnings.multiple_stays);
+  // The model sometimes wraps a calendar date in a location or timestamp.
+  // Accept only a single ISO date candidate. Its exact local day and year
+  // still require a match in the source evidence below.
+  for (const field of parsed.fields) {
+    if (!nonDates.has(field.key)) {
+      const dates = field.value.match(/(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/g);
+      if (dates?.length === 1) field.value = dates[0];
+    }
+  }
   const fields = parsed.fields.filter((field) => {
+    if (lodgingSplit && stayKeys.has(field.key)) return false;
     if (parsed.kind === "schedule")
       field.key = draftKeys[field.key] ?? field.key;
     const allowed = permitted[parsed.kind];
@@ -145,21 +193,38 @@ export function validateExtraction(raw: unknown, input: Prepared): Extraction {
       );
       return false;
     }
-    const quote = normalized(field.evidence);
-    // Preserve the local day when a model includes a timestamp.
-    if (!nonDates.has(field.key))
-      field.value = field.value
-        .trim()
-        .replace(/[T ]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?$/, "");
-    const value = normalized(field.value);
+    const quote = normalize(field.evidence);
+    const pageText = pageTexts?.[field.page - 1] ?? source;
+    if (wrongEndpoint(field.key, quote, source)) {
+      notes.add(warnings.transit);
+      return false;
+    }
+    if (
+      field.key === "arrival" &&
+      overnightMarker.test(quote) &&
+      (!supportedDate(field.value, quote, pageText) ||
+        parsed.fields.some(
+          (f) => f.key === "departure" && f.value === field.value,
+        ))
+    ) {
+      notes.add(warnings.overnight);
+      return false;
+    }
+    const value = normalize(field.value);
     if (
       !quote ||
       !value ||
       field.page > (input.pages.length || 1) ||
-      (source && !source.includes(quote)) ||
+      // A digital PDF has a text layer for each physical page. Compare
+      // with that specific page, ignoring only layout spacing. For scans
+      // the visible evidence still needs the traveler's review.
+      (pageText &&
+        !(pageTexts
+          ? pageText.replace(/\s/g, "").includes(quote.replace(/\s/g, ""))
+          : pageText.includes(quote))) ||
       (nonDates.has(field.key)
         ? !quote.includes(value)
-        : !supportedDate(value, quote, source))
+        : !supportedDate(value, quote, pageText))
     ) {
       notes.add(
         "A field could not be verified against its source. Check the original and enter it manually.",
@@ -168,6 +233,7 @@ export function validateExtraction(raw: unknown, input: Prepared): Extraction {
     }
     return true;
   });
+  contextualNotes(text, fields, parsed.kind, notes);
   const days = parsed.days.filter((day) => {
     if (!["schedule", "notes", "mixed"].includes(parsed.kind)) return false;
     if (
@@ -179,7 +245,7 @@ export function validateExtraction(raw: unknown, input: Prepared): Extraction {
     }
     if (source) {
       for (const key of ["activity", "contact", "accommodation"] as const) {
-        if (day[key] && !source.includes(normalized(day[key]))) {
+        if (day[key] && !source.includes(normalize(day[key]))) {
           day[key] = "";
           notes.add(
             "A schedule entry needs manual review. Only matching text was kept.",
@@ -191,7 +257,7 @@ export function validateExtraction(raw: unknown, input: Prepared): Extraction {
   });
   if (!fields.length && !days.length)
     throw new ExtractionError(
-      notes.values().next().value ??
+      (lodgingSplit ? warnings.multiple_stays : notes.values().next().value) ??
         "No verifiable fields were found. Include full dates with the year, or enter the details manually.",
     );
   return { kind: parsed.kind, fields, days, warnings: [...notes] };

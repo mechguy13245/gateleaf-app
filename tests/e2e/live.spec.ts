@@ -128,6 +128,21 @@ test(
     await expect(field("Contact in Japan")).toHaveValue("desk@example.org");
     await confirm();
     await btn("Review correction").click();
+    if (!live) {
+      await btn("Move departure plan to 14 Jan 2027").click();
+      await expect(
+        page.getByRole("textbox", {
+          name: "Activity on 13 Jan 2027",
+          exact: true,
+        }),
+      ).toHaveValue("");
+      await expect(
+        page.getByRole("textbox", {
+          name: "Activity on 14 Jan 2027",
+          exact: true,
+        }),
+      ).toHaveValue("Depart Japan from Tokyo");
+    }
     await page.getByLabel("Activity on 13 Jan 2027").fill("Visit the museum");
     await page
       .getByLabel("Activity on 14 Jan 2027")
