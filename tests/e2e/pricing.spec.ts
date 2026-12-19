@@ -21,18 +21,24 @@ for (const width of [1280, 390, 320]) {
     await pricing.click();
     const dialog = page.getByRole("dialog", { name: "Gateleaf pricing" });
     await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("Monthly plans · Prices in US dollars");
+    for (const [name, price] of [
+      ["Starter", "$99"],
+      ["Business", "$499"],
+      ["Enterprise", "$999"],
+    ]) {
+      const plan = dialog.getByRole("article", { name: `${name} plan` });
+      await expect(plan.getByText(price, { exact: true })).toBeVisible();
+      await expect(plan).toContainText("/ month");
+    }
+    await expect(dialog).not.toContainText("₹");
+    // Without Dodo settings the browser suite runs with checkout closed.
     await expect(
-      dialog.getByRole("heading", { name: "Free during the pilot" }),
+      dialog.getByText("Checkout isn't available yet. No payment was taken."),
     ).toBeVisible();
-    const planned = dialog.getByRole("article", { name: "Planned price" });
-    await expect(planned.getByText("₹799", { exact: true })).toBeVisible();
-    await expect(planned).toContainText("per trip · up to 4 travellers");
-    await expect(dialog).toContainText("Not charged today");
-    await expect(dialog).not.toContainText("$");
-    await expect(dialog).not.toContainText("/ month");
-    await expect(
-      dialog.getByText("Checkout is not available yet."),
-    ).toBeVisible();
+    await expect(dialog.getByRole("button", { name: /Subscribe/ })).toHaveCount(
+      0,
+    );
     expect(
       await dialog.evaluate(
         (element) => element.scrollWidth <= element.clientWidth,

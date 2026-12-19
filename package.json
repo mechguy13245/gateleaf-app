@@ -11,7 +11,7 @@
     "start": "next start -p 3026 -H 127.0.0.1",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts",
+    "test": "tsx --test tests/*.test.ts src/lib/payments/payments.test.ts && node src/lib/payments/cli/manifest.mjs",
     "verify:ai": "tsx scripts/verify-ai.ts",
     "verify:ingestion": "tsx scripts/verify-ingestion.ts",
     "test:e2e": "playwright test",
@@ -50,6 +50,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
     "@playwright/test": "^1.66.1",
     "@types/node": "^22",
     "@types/pg": "^8.23.1",

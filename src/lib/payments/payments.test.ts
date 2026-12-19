@@ -1,0 +1,727 @@
+// Shared payments contract tests. The same file runs in every app.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { dirname, join, relative, sep } from "node:path";
+import { after, before, describe, it } from "node:test";
+import { definePlans, formatUsd } from "./catalog";
+import { DodoGateway, dodoConfigFromEnv, type DodoConfig } from "./dodo";
+import { billingRoutes } from "./http";
+import { MemoryBillingStore } from "./memory-store";
+import { billingTablesSql, PostgresBillingStore, type SqlClient } from "./postgres-store";
+import { parseRouting, pickGateway } from "./router";
+import { BillingService } from "./service";
+import { pgliteClient } from "./sql-clients";
+import { signWebhook, verifyWebhook, WebhookSignatureError } from "./standard-webhooks";
+import { FakeDodo, FAKE_CARDS, startFakeDodo } from "./testing/fake-dodo";
+import type { BillingStore, PaymentGateway } from "./types";
+
+const plans = definePlans({ starter: "starter", business: "business", enterprise: "enterprise" });
+const SECRET = `whsec_${Buffer.from("0123456789abcdef0123456789abcdef").toString("base64")}`;
+
+describe("standard webhooks", () => {
+  const body = JSON.stringify({ type: "payment.succeeded" });
+  const now = new Date("2026-12-19T12:00:00Z");
+  const seconds = Math.floor(now.getTime() / 1000);
+  const headers = (signature: string, timestamp = seconds, id = "msg_1") =>
+    new Headers({
+      "webhook-id": id,
+      "webhook-timestamp": String(timestamp),
+      "webhook-signature": signature,
+    });
+
+  it("accepts a valid signature among several", () => {
+    const valid = signWebhook(SECRET, "msg_1", seconds, body);
+    assert.deepEqual(verifyWebhook(SECRET, headers(`v1,AAAA ${valid}`), body, now), {
+      id: "msg_1",
+      timestamp: seconds,
+    });
+  });
+
+  it("rejects tampering, other secrets, stale timestamps and missing headers", () => {
+    const valid = signWebhook(SECRET, "msg_1", seconds, body);
+    const other = `whsec_${Buffer.from("fedcba9876543210fedcba9876543210").toString("base64")}`;
+    assert.throws(
+      () => verifyWebhook(SECRET, headers(valid), body + " ", now),
+      WebhookSignatureError,
+    );
+    assert.throws(() => verifyWebhook(other, headers(valid), body, now), WebhookSignatureError);
+    assert.throws(
+      () =>
+        verifyWebhook(
+          SECRET,
+          headers(signWebhook(SECRET, "msg_1", seconds - 301, body), seconds - 301),
+          body,
+          now,
+        ),
+      /outside the allowed window/,
+    );
+    assert.throws(() => verifyWebhook(SECRET, new Headers(), body, now), /Missing webhook headers/);
+    assert.throws(
+      () => verifyWebhook(SECRET, headers(valid, seconds, "msg_2"), body, now),
+      WebhookSignatureError,
+    );
+  });
+});
+
+describe("routing and catalog", () => {
+  const gateway = (id: string) => ({ id }) as unknown as PaymentGateway;
+
+  it("defaults to Dodo and validates the routing setting", () => {
+    assert.deepEqual([...parseRouting(undefined)], [["dodo", 100]]);
+    assert.deepEqual([...parseRouting(" dodo : 3 ")], [["dodo", 3]]);
+    assert.throws(() => parseRouting("stripe:50"), /unknown gateway/);
+    assert.throws(() => parseRouting("dodo:-1"), /invalid weight/);
+    assert.throws(() => parseRouting("dodo:1,dodo:2"), /twice/);
+  });
+
+  it("picks by weight and skips gateways without weight", () => {
+    const dodo = gateway("dodo");
+    assert.equal(
+      pickGateway([dodo], parseRouting("dodo:5"), () => 4),
+      dodo,
+    );
+    assert.equal(pickGateway([dodo], parseRouting("dodo:0")), null);
+    assert.equal(pickGateway([], parseRouting("dodo:5")), null);
+  });
+
+  it("binds the shared USD catalog to app plan IDs", () => {
+    assert.deepEqual(
+      plans.map((plan) => [plan.key, plan.name, plan.priceCents]),
+      [
+        ["starter", "Starter", 9900],
+        ["business", "Business", 49900],
+        ["enterprise", "Enterprise", 99900],
+      ],
+    );
+    assert.throws(
+      () => definePlans({ starter: "a", business: "a", enterprise: "b" }),
+      /Invalid plan ID/,
+    );
+    assert.equal(formatUsd(9900), "$99");
+    assert.equal(formatUsd(9950), "$99.50");
+  });
+
+  it("reads Dodo settings and keeps live keys on Dodo's live API", () => {
+    assert.deepEqual(dodoConfigFromEnv({}).missing.length, 5);
+    const env = {
+      DODO_PAYMENTS_API_KEY: "key",
+      DODO_PAYMENTS_WEBHOOK_KEY: SECRET,
+      DODO_PAYMENTS_PRODUCT_STARTER: "pdt_s",
+      DODO_PAYMENTS_PRODUCT_BUSINESS: "pdt_b",
+      DODO_PAYMENTS_PRODUCT_ENTERPRISE: "pdt_e",
+    };
+    const ok = dodoConfigFromEnv(env);
+    assert.equal(ok.config?.environment, "test_mode");
+    assert.throws(
+      () =>
+        new DodoGateway({ ...ok.config!, environment: "live_mode", baseUrl: "http://127.0.0.1:1" }),
+      /only allowed for a local test-mode stand-in/,
+    );
+    assert.throws(
+      () => new DodoGateway({ ...ok.config!, baseUrl: "https://example.com" }),
+      /only allowed/,
+    );
+  });
+});
+
+// ---------- Full flows against the local Dodo stand-in ----------
+
+type Harness = {
+  fake: FakeDodo;
+  service: BillingService;
+  store: BillingStore;
+  gateway: DodoGateway;
+  config: DodoConfig;
+  receiver: Server;
+  close(): Promise<void>;
+};
+
+async function toRequest(message: IncomingMessage, origin: string) {
+  const chunks: Buffer[] = [];
+  for await (const chunk of message) chunks.push(chunk as Buffer);
+  const headers = new Headers();
+  for (const [key, value] of Object.entries(message.headers)) {
+    if (typeof value === "string") headers.set(key, value);
+  }
+  return new Request(new URL(message.url ?? "/", origin), {
+    method: message.method,
+    headers,
+    body: chunks.length ? Buffer.concat(chunks) : undefined,
+  });
+}
+
+async function harness(
+  makeStore: () => Promise<BillingStore>,
+  options: { live?: boolean; brand?: boolean; webhooks?: boolean } = {},
+): Promise<Harness> {
+  const fake = await startFakeDodo();
+  const brand = fake.addBrand("Test App");
+  const products = Object.fromEntries(
+    plans.map((plan) => [
+      plan.key,
+      fake.addProduct({
+        name: `Test ${plan.name}`,
+        priceCents: plan.priceCents,
+        brandId: brand.brand_id,
+      }).product_id,
+    ]),
+  ) as DodoConfig["products"];
+  const store = await makeStore();
+  let service: BillingService | null = null;
+  const receiver = createServer((message, response) => {
+    void (async () => {
+      const request = await toRequest(message, "http://127.0.0.1");
+      const result = await service!.handleWebhook("dodo", request.headers, await request.text());
+      response.writeHead(result.status, { "content-type": "application/json" });
+      response.end(JSON.stringify(result));
+    })();
+  });
+  await new Promise<void>((resolve) => receiver.listen(0, "127.0.0.1", resolve));
+  const hook = fake.addWebhook(`http://127.0.0.1:${(receiver.address() as AddressInfo).port}/`);
+  if (options.webhooks === false) fake.webhooks.clear();
+  const config: DodoConfig = {
+    apiKey: fake.apiKey,
+    webhookKey: hook.secret,
+    environment: "test_mode",
+    products,
+    brandId: options.brand === false ? null : brand.brand_id,
+    baseUrl: fake.url,
+  };
+  // A live-mode gateway cannot use the local host, so route its calls to the fake.
+  const gateway = options.live
+    ? new DodoGateway({
+        ...config,
+        environment: "live_mode",
+        baseUrl: undefined,
+        fetch: (input, init) =>
+          fetch(String(input).replace("https://live.dodopayments.com", fake.url), init),
+      })
+    : new DodoGateway(config);
+  service = new BillingService({ app: "testapp", plans, store, gateways: [gateway] });
+  return {
+    fake,
+    service,
+    store,
+    gateway,
+    config,
+    receiver,
+    async close() {
+      await fake.close();
+      await new Promise<void>((resolve) => receiver.close(() => resolve()));
+    },
+  };
+}
+
+const user = (id = "user-1") => ({ id, email: `${id}@example.com` });
+
+async function subscribe(
+  h: Harness,
+  userId = "user-1",
+  planId = "starter",
+  card: string = FAKE_CARDS.ok,
+) {
+  const started = await h.service.startCheckout({
+    user: user(userId),
+    planId,
+    returnUrl: (id) => `https://app.example/billing/return?checkout=${id}`,
+    cancelUrl: "https://app.example/",
+  });
+  const session = new URL(started.url).pathname.split("/").pop()!;
+  const redirect = await h.fake.pay(session, { card });
+  await h.fake.settle();
+  return { ...started, session, redirect };
+}
+
+function contract(name: string, makeStore: () => Promise<BillingStore>) {
+  describe(`billing flows (${name})`, () => {
+    it("creates a USD-only hosted checkout with app metadata", async () => {
+      const h = await harness(makeStore);
+      try {
+        const started = await h.service.startCheckout({
+          user: user(),
+          planId: "business",
+          returnUrl: (id) => `https://app.example/billing/return?checkout=${id}`,
+          cancelUrl: "https://app.example/",
+        });
+        const request = h.fake.requests.find((item) => item.path === "/checkouts")!;
+        const body = request.body as Record<string, unknown>;
+        assert.equal(request.idempotencyKey, `checkout:${started.checkoutId}`);
+        assert.equal(body.billing_currency, "USD");
+        assert.deepEqual(body.feature_flags, {
+          allow_currency_selection: false,
+          allow_discount_code: false,
+          allow_customer_editing_email: true,
+          redirect_immediately: true,
+        });
+        assert.deepEqual(body.product_cart, [
+          { product_id: h.config.products.business, quantity: 1 },
+        ]);
+        assert.deepEqual(body.customer, { email: "user-1@example.com" });
+        assert.deepEqual(body.metadata, {
+          app: "testapp",
+          checkout_id: started.checkoutId,
+          user_id: "user-1",
+          plan_id: "business",
+        });
+        assert.equal(
+          body.return_url,
+          `https://app.example/billing/return?checkout=${started.checkoutId}`,
+        );
+        assert.equal((await h.store.getCheckout(started.checkoutId))?.status, "open");
+        await assert.rejects(
+          h.service.startCheckout({
+            user: user(),
+            planId: "nope",
+            returnUrl: () => "https://x/",
+            cancelUrl: "https://x/",
+          }),
+          /available monthly plan/,
+        );
+      } finally {
+        await h.close();
+      }
+    });
+
+    it("activates the plan from the signed webhook, once", async () => {
+      const h = await harness(makeStore);
+      try {
+        const { checkoutId, redirect } = await subscribe(h);
+        assert.match(redirect!, /subscription_id=sub_.*status=active/);
+        const status = await h.service.status("user-1");
+        assert.equal(status.current?.planId, "starter");
+        assert.equal(status.subscription?.status, "active");
+        assert.equal(status.canManage, true);
+        assert.equal((await h.store.getCheckout(checkoutId))?.status, "paid");
+        const paid = h.fake.deliveries.findIndex((item) => item.type === "payment.succeeded");
+        h.fake.redeliver(paid);
+        await h.fake.settle();
+        const statuses = h.fake.deliveries.filter((item) => item.type === "payment.succeeded");
+        assert.equal(statuses.length, 2);
+        assert.ok(statuses.every((item) => item.delivered));
+        const confirm = await h.service.confirmCheckout("user-1", checkoutId);
+        assert.equal(confirm.status, "paid");
+        assert.ok(confirm.period);
+        await assert.rejects(h.service.confirmCheckout("user-2", checkoutId), /not found/);
+        await assert.rejects(
+          h.service.startCheckout({
+            user: user(),
+            planId: "business",
+            returnUrl: () => "https://x/",
+            cancelUrl: "https://x/",
+          }),
+          (error: Error & { status?: number }) => error.status === 409,
+        );
+      } finally {
+        await h.close();
+      }
+    });
+
+    it("activates from the return page when no webhook arrives", async () => {
+      const h = await harness(makeStore, { webhooks: false });
+      try {
+        const { checkoutId } = await subscribe(h, "user-2", "enterprise");
+        assert.equal((await h.service.status("user-2")).current, null);
+        const outcome = await h.service.confirmCheckout("user-2", checkoutId);
+        assert.equal(outcome.status, "paid");
+        assert.equal(outcome.planName, "Enterprise");
+        assert.equal((await h.service.status("user-2")).current?.planId, "enterprise");
+      } finally {
+        await h.close();
+      }
+    });
+
+    it("waits while the first payment is processing", async () => {
+      const h = await harness(makeStore);
+      try {
+        h.fake.firstPaymentDelayMs = 150;
+        const started = await h.service.startCheckout({
+          user: user("user-3"),
+          planId: "starter",
+          returnUrl: (id) => `https://app.example/billing/return?checkout=${id}`,
+          cancelUrl: "https://app.example/",
+        });
+        await h.fake.pay(new URL(started.url).pathname.split("/").pop()!);
+        assert.equal(
+          (await h.service.confirmCheckout("user-3", started.checkoutId)).status,
+          "processing",
+        );
+        await h.fake.settle();
+        assert.equal((await h.service.status("user-3")).current?.planId, "starter");
+      } finally {
+        await h.close();
+      }
+    });
+
+    it("renews, cancels at period end, refunds and loses disputes", async () => {
+      const h = await harness(makeStore);
+      try {
+        await subscribe(h, "user-4");
+        const subscription = [...h.fake.subscriptions.values()][0];
+        const renewal = h.fake.renew(subscription.subscription_id, { now: true });
+        await h.fake.settle();
+        const renewed = await h.store.findPeriod("dodo", renewal.payment_id);
+        assert.equal(renewed?.planId, "starter");
+        h.fake.cancel(subscription.subscription_id);
+        await h.fake.settle();
+        const status = await h.service.status("user-4");
+        assert.equal(status.subscription?.cancelAtPeriodEnd, true);
+        assert.ok(status.current, "cancelling keeps the paid month");
+        h.fake.refund(renewal.payment_id, 100);
+        await h.fake.settle();
+        assert.equal((await h.store.findPeriod("dodo", renewal.payment_id))?.revokedAt, null);
+        h.fake.refund(renewal.payment_id, renewal.total_amount - 100);
+        await h.fake.settle();
+        assert.equal(
+          (await h.store.findPeriod("dodo", renewal.payment_id))?.revokedReason,
+          "refunded",
+        );
+        const first = [...h.fake.payments.values()].find((item) => item.charge_type === "new")!;
+        h.fake.loseDispute(first.payment_id);
+        await h.fake.settle();
+        assert.equal(
+          (await h.store.findPeriod("dodo", first.payment_id))?.revokedReason,
+          "dispute lost",
+        );
+        assert.equal((await h.service.status("user-4")).current, null);
+      } finally {
+        await h.close();
+      }
+    });
+
+    it("rejects non-USD charges and accepts tax added on top", async () => {
+      const h = await harness(makeStore);
+      try {
+        h.fake.chargeCurrency = "INR";
+        await subscribe(h, "user-5");
+        assert.equal((await h.service.status("user-5")).current, null);
+        const outcome = [...h.fake.deliveries].find((item) => item.type === "payment.succeeded");
+        assert.ok(outcome?.delivered, "rejected payments are acknowledged, not retried forever");
+        h.fake.chargeCurrency = null;
+        h.fake.taxCents = 1_782;
+        await h.fake.settle();
+        await subscribe(h, "user-6", "starter");
+        const status = await h.service.status("user-6");
+        assert.equal(status.current?.planId, "starter");
+      } finally {
+        await h.close();
+      }
+    });
+
+    it("handles declines, failed renewals and stale subscriptions", async () => {
+      const h = await harness(makeStore);
+      try {
+        const declined = await subscribe(h, "user-7", "starter", FAKE_CARDS.declined);
+        assert.equal(declined.redirect, null);
+        assert.equal((await h.store.getCheckout(declined.checkoutId))?.status, "failed");
+        assert.equal(
+          (await h.service.confirmCheckout("user-7", declined.checkoutId)).status,
+          "failed",
+        );
+        await h.fake.pay(declined.session, { card: FAKE_CARDS.ok });
+        await h.fake.settle();
+        assert.equal(
+          (await h.service.confirmCheckout("user-7", declined.checkoutId)).status,
+          "paid",
+        );
+        const subscription = [...h.fake.subscriptions.values()][0];
+        h.fake.failRenewal(subscription.subscription_id);
+        await h.fake.settle();
+        assert.equal((await h.service.status("user-7")).subscription?.status, "on_hold");
+      } finally {
+        await h.close();
+      }
+    });
+
+    it("ignores other apps, other brands and bad signatures", async () => {
+      const h = await harness(makeStore);
+      try {
+        const other = h.fake.addBrand("Other App");
+        const product = h.fake.addProduct({
+          name: "Other Starter",
+          priceCents: 9900,
+          brandId: other.brand_id,
+        });
+        const session = await fetch(`${h.fake.url}/checkouts`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${h.fake.apiKey}`, "content-type": "application/json" },
+          body: JSON.stringify({
+            product_cart: [{ product_id: product.product_id, quantity: 1 }],
+            return_url: "https://other.example/",
+          }),
+        }).then((response) => response.json() as Promise<{ session_id: string }>);
+        await h.fake.pay(session.session_id, { email: "someone@example.com" });
+        await h.fake.settle();
+        assert.equal(
+          h.fake.deliveries.every((item) => item.delivered),
+          true,
+        );
+        assert.ok(
+          h.fake.deliveries.every((item) => item.responses.at(-1)?.includes("another brand")),
+        );
+        const unsigned = await h.service.handleWebhook("dodo", new Headers(), "{}");
+        assert.equal(unsigned.status, 401);
+        const noBrand = await harness(makeStore, { brand: false });
+        try {
+          const foreign = noBrand.fake.addProduct({ name: "Foreign", priceCents: 9900 });
+          const created = await fetch(`${noBrand.fake.url}/checkouts`, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${noBrand.fake.apiKey}`,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({
+              product_cart: [{ product_id: foreign.product_id, quantity: 1 }],
+            }),
+          }).then((response) => response.json() as Promise<{ session_id: string }>);
+          await noBrand.fake.pay(created.session_id);
+          await noBrand.fake.settle();
+          const outcomes = noBrand.fake.deliveries.map((item) => item.responses.at(-1) ?? "");
+          assert.ok(noBrand.fake.deliveries.every((item) => item.delivered));
+          assert.ok(
+            outcomes.length >= 2 && outcomes.every((text) => text.includes("ignored")),
+            outcomes.join(" | "),
+          );
+        } finally {
+          await noBrand.close();
+        }
+      } finally {
+        await h.close();
+      }
+    });
+
+    it("refuses a second overlapping subscription", async () => {
+      const h = await harness(makeStore);
+      try {
+        const first = await h.service.startCheckout({
+          user: user("user-8"),
+          planId: "starter",
+          returnUrl: (id) => `https://app.example/r?checkout=${id}`,
+          cancelUrl: "https://app.example/",
+        });
+        const second = await h.service.startCheckout({
+          user: user("user-8"),
+          planId: "business",
+          returnUrl: (id) => `https://app.example/r?checkout=${id}`,
+          cancelUrl: "https://app.example/",
+        });
+        await h.fake.pay(new URL(first.url).pathname.split("/").pop()!);
+        await h.fake.pay(new URL(second.url).pathname.split("/").pop()!);
+        await h.fake.settle();
+        const status = await h.service.status("user-8");
+        assert.equal(status.current?.planId, "starter");
+        assert.equal(status.subscription?.planId, "starter");
+        assert.equal((await h.store.getCheckout(second.checkoutId))?.status, "open");
+      } finally {
+        await h.close();
+      }
+    });
+
+    it("keeps test-mode payments out of live access", async () => {
+      const store = await makeStore();
+      const test = await harness(async () => store);
+      const live = await harness(async () => store, { live: true });
+      try {
+        await subscribe(test, "user-9");
+        assert.equal((await test.service.status("user-9")).current?.planId, "starter");
+        assert.equal(live.service.live, true);
+        assert.equal((await live.service.status("user-9")).current, null);
+        assert.equal((await live.service.status("user-9")).subscription, null);
+      } finally {
+        await test.close();
+        await live.close();
+      }
+    });
+  });
+}
+
+contract("memory store", async () => new MemoryBillingStore());
+
+// ---------- Postgres store on an in-process Postgres (PGlite) ----------
+
+type Pglite = {
+  exec(sql: string): Promise<unknown>;
+  query(text: string, params?: unknown[]): Promise<{ rows: unknown[] }>;
+  transaction<T>(
+    work: (tx: {
+      query(text: string, params?: unknown[]): Promise<{ rows: unknown[] }>;
+    }) => Promise<T>,
+  ): Promise<T>;
+  close(): Promise<void>;
+};
+
+async function pglite(): Promise<Pglite | null> {
+  try {
+    const engine = (await import("@electric-sql/pglite")) as { PGlite: new () => Pglite };
+    return new engine.PGlite();
+  } catch {
+    return null;
+  }
+}
+
+describe("billing tables on Postgres", async () => {
+  const db = await pglite();
+  let client: SqlClient;
+  before(async () => {
+    if (!db) return;
+    await db.exec("CREATE ROLE anon; CREATE ROLE authenticated;");
+    await db.exec(billingTablesSql("testapp", "testapp_billing"));
+    await db.exec(billingTablesSql("testapp", "testapp_billing"));
+    await db.exec("SET ROLE testapp_billing");
+    client = pgliteClient(db);
+  });
+  after(async () => {
+    await db?.close();
+  });
+
+  it("is available", { skip: db ? false : "@electric-sql/pglite is not installed" }, async () => {
+    const rows = await client.query("SELECT count(*)::int AS n FROM testapp.billing_periods");
+    assert.deepEqual(rows, [{ n: 0 }]);
+  });
+
+  it("keeps billing rows away from Supabase API roles", { skip: !db }, async () => {
+    await db!.exec("RESET ROLE; SET ROLE anon");
+    await assert.rejects(db!.query("SELECT * FROM testapp.billing_periods"), /permission denied/);
+    await db!.exec("RESET ROLE; SET ROLE testapp_billing");
+  });
+
+  if (db) {
+    let schemaIndex = 0;
+    contract("postgres store", async () => {
+      // Each flow gets a clean schema with the same SQL and role.
+      const schema = `flow_${++schemaIndex}`;
+      await db.exec(
+        `RESET ROLE; ${billingTablesSql(schema, "testapp_billing")} SET ROLE testapp_billing;`,
+      );
+      return new PostgresBillingStore(client, schema);
+    });
+  }
+});
+
+describe("route handlers", () => {
+  it("protect checkout, report status and accept signed webhooks", async () => {
+    const h = await harness(async () => new MemoryBillingStore());
+    try {
+      let signedIn: { id: string; email: string } | null = null;
+      const routes = billingRoutes({
+        service: async () => h.service,
+        user: async () => signedIn,
+        origin: () => "https://app.example",
+      });
+      const post = (body: unknown, headers: Record<string, string> = {}) =>
+        new Request("https://app.example/api/billing/checkout", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin: "https://app.example",
+            ...headers,
+          },
+          body: JSON.stringify(body),
+        });
+      assert.equal((await routes.checkout.POST(post({ planId: "starter" }))).status, 401);
+      signedIn = user("user-10");
+      assert.equal(
+        (
+          await routes.checkout.POST(
+            post({ planId: "starter" }, { origin: "https://evil.example" }),
+          )
+        ).status,
+        403,
+      );
+      assert.equal(
+        (
+          await routes.checkout.POST(
+            new Request("https://app.example/api/billing/checkout", {
+              method: "POST",
+              body: "planId=starter",
+            }),
+          )
+        ).status,
+        415,
+      );
+      assert.equal((await routes.checkout.POST(post({ planId: "starter", extra: 1 }))).status, 400);
+      const created = await routes.checkout.POST(post({ planId: "starter" }));
+      assert.equal(created.status, 201);
+      assert.equal(created.headers.get("cache-control"), "no-store");
+      const { checkoutId, url } = (await created.json()) as { checkoutId: string; url: string };
+      await h.fake.pay(new URL(url).pathname.split("/").pop()!);
+      await h.fake.settle();
+      const confirm = await routes.checkout.GET(
+        new Request(`https://app.example/api/billing/checkout?id=${checkoutId}`),
+      );
+      assert.equal(((await confirm.json()) as { status: string }).status, "paid");
+      assert.equal(
+        (await routes.checkout.GET(new Request("https://app.example/api/billing/checkout?id=x")))
+          .status,
+        400,
+      );
+      const status = (await (
+        await routes.status.GET(new Request("https://app.example/api/billing/status"))
+      ).json()) as {
+        current: { planId: string };
+        signedIn: boolean;
+        plans: unknown[];
+      };
+      assert.equal(status.current.planId, "starter");
+      assert.equal(status.signedIn, true);
+      assert.equal(status.plans.length, 3);
+      const portal = await routes.portal.POST(
+        new Request("https://app.example/api/billing/portal", {
+          method: "POST",
+          headers: { origin: "https://app.example" },
+        }),
+      );
+      assert.match(((await portal.json()) as { url: string }).url, /\/portal\/cus_/);
+      const webhook = routes.webhook("dodo");
+      const body = JSON.stringify({
+        type: "subscription.updated",
+        timestamp: new Date().toISOString(),
+        data: {},
+      });
+      assert.equal(
+        (await webhook(new Request("https://app.example/w", { method: "POST", body }))).status,
+        401,
+      );
+      const seconds = Math.floor(Date.now() / 1000);
+      const signed = await webhook(
+        new Request("https://app.example/w", {
+          method: "POST",
+          body,
+          headers: {
+            "webhook-id": "msg_route",
+            "webhook-timestamp": String(seconds),
+            "webhook-signature": signWebhook(h.config.webhookKey, "msg_route", seconds, body),
+          },
+        }),
+      );
+      assert.equal(signed.status, 200);
+    } finally {
+      await h.close();
+    }
+  });
+});
+
+describe("shared folder", () => {
+  it("matches MANIFEST.sha256 (identical in every app)", () => {
+    const root = dirname(new URL(import.meta.url).pathname);
+    const walk = (directory: string): string[] =>
+      readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+        const path = join(directory, entry.name);
+        if (entry.isDirectory()) return walk(path);
+        return entry.name === "MANIFEST.sha256" || entry.name === ".DS_Store" ? [] : [path];
+      });
+    const lines = walk(root)
+      .map((path) => {
+        const name = relative(root, path).split(sep).join("/");
+        return `${createHash("sha256").update(readFileSync(path)).digest("hex")}  ${name}`;
+      })
+      .sort((a, b) => a.slice(66).localeCompare(b.slice(66)));
+    assert.equal(
+      readFileSync(join(root, "MANIFEST.sha256"), "utf8"),
+      lines.join("\n") + "\n",
+      "Sync lib/payments across VidLash, Gateleaf and Siftwake, then run cli/manifest.mjs --write",
+    );
+  });
+});

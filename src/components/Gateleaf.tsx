@@ -1516,6 +1516,7 @@ export default function Gateleaf() {
             open(null);
             requestAnimationFrame(() => pricingButton.current?.focus());
           }}
+          signIn={() => open("login")}
         />
       )}
       {dialog === "account" && (

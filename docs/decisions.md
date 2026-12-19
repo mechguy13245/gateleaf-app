@@ -331,3 +331,22 @@ Reserved entry numbers for the parallel work streams: GL-031–GL-033 document u
     - deep-link behaviour with the workspace available and unavailable.
   - Result: 5 passed on the coordinator checkout. Desktop and iPhone screenshots were reviewed.
 - **Supersession:** supersedes GL-016's planned USD tiers. Keeps GL-016's rule that a planned price must not imply a working purchase. A real checkout, entitlements or a price change needs its own decision.
+
+## 20 December 2026 payments amendment
+
+Numbered GL-090 to stay clear of the GL-031–GL-057+ block reserved for the parallel ICP-fix work streams and coordinator acceptance.
+
+## GL-090 — USD monthly plans through the shared Dodo Payments checkout
+
+- **Date/source:** 20 December 2026; the user's instruction to integrate Dodo Payments web checkout identically in VidLash, Gateleaf and Siftwake, to receive money only in US dollars ("dollar to dollar ... no change to INR") and, when asked about GL-054's ₹799-per-trip screen, to sell the same USD monthly plans as the other two apps. Implementation: [shared payments core](../src/lib/payments/README.md), [Gateleaf wiring](../src/lib/server/billing.ts), [pricing dialog](../src/components/Pricing.tsx), [return page](../src/app/billing/return/page.tsx), [migration](../supabase/migrations/202612200001_gateleaf_billing.sql), [payments guide](payments.md).
+- **Status:** accepted. **Implementation:** implemented on branch `payments/dodo-checkout`; checkout opens only once the Dodo settings and the `gateleaf_billing` database login are configured. Not released.
+- **Decision and rationale:**
+  - Sell Starter $99, Business $499 and Enterprise $999 a month, in US dollars only, through Dodo Payments' hosted checkout. The plans, routes, webhook handling, tables and copy are the same in all three apps, from a shared folder kept identical by a manifest check.
+  - Access comes only from a paid month read back from Dodo: succeeded, charged in USD, the exact plan amount (tax may be added on top) and a one-month service period. Webhook bodies are not trusted for money. Test-mode payments never grant live access.
+  - Billing rows live in the `gateleaf` schema of the shared Supabase database under a separate `gateleaf_billing` role; `gateleaf_app` gains nothing.
+- **User consequence:**
+  - The pricing dialog shows the three monthly USD plans. Signed-in travellers can subscribe, see their active plan and renewal date, and open **Manage billing** to cancel or change card. Signed-out visitors are asked to sign in.
+  - Without Dodo settings the dialog says checkout isn't available and no payment can be taken.
+  - A paid plan does not yet unlock or limit any Gateleaf feature; the pilot features stay available to everyone.
+- **Acceptance/evidence:** shared contract tests (30) and `tests/billing.test.ts` (4) pass on PGlite; `tests/e2e/pricing.spec.ts` checks the USD plans and closed checkout. The local end-to-end run against the Dodo stand-in and a shared Postgres database is recorded in [payments](payments.md). A real Dodo sandbox run is still pending a test-mode API key.
+- **Supersession:** supersedes GL-054's free pilot and planned ₹799 per-trip price and its "not a subscription" copy. GL-055's landing-page figures are in the separate landing repository and still show the GL-054 price until updated.

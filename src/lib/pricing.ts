@@ -1,20 +1,9 @@
-// Planned pilot pricing (decision GL-054). Nothing is charged today and
-// checkout is not available. Change the planned price here once it is
-// confirmed; the landing page keeps its own copy of the same figures.
-export const plannedTripPrice = {
-  amountInr: 799,
-  travellers: 4,
-} as const;
+import { MONTHLY_PLANS } from "./payments/catalog";
 
-export function formatInr(amount: number) {
-  return "₹" + amount.toLocaleString("en-IN");
-}
-
-// Approximate government + VFS cost per applicant (₹500 visa fee and ₹800
-// VFS service charge, VFS Global Japan India, checked 19 December 2026).
-// Shown as context only; travellers pay it to VFS, never to Gateleaf.
-export const visaFeeContext =
-  "Visa fees are separate: about ₹1,300 per person, paid at VFS.";
+// Monthly plans in US dollars, identical in VidLash, Gateleaf and Siftwake
+// (decision GL-090). Checkout runs through the shared payments core in
+// src/lib/payments; the landing page keeps its own copy of these figures.
+export const plans = MONTHLY_PLANS;
 
 export const pilotFeatures = [
   "Plan your Japan trip with AI",

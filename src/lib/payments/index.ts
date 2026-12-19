@@ -1,0 +1,71 @@
+import { DodoGateway, dodoConfigFromEnv } from "./dodo";
+import { BillingService, type BillingLog } from "./service";
+import type { BillingStore, PaymentGateway, Plan } from "./types";
+
+export { definePlans, formatUsd, MONTHLY_PLANS } from "./catalog";
+export { DODO_ENV, DODO_WEBHOOK_EVENTS, DodoGateway, dodoConfigFromEnv } from "./dodo";
+export { BILLING_PATHS, billingRoutes, type BillingRouteOptions } from "./http";
+export { MemoryBillingStore, type PeriodHooks } from "./memory-store";
+export {
+  billingTablesSql,
+  PostgresBillingStore,
+  type SqlClient,
+  type SqlPeriodHooks,
+} from "./postgres-store";
+export { DEFAULT_ROUTING, parseRouting, pickGateway } from "./router";
+export {
+  BillingError,
+  BillingService,
+  type BillingLog,
+  type BillingStatus,
+  type CheckoutOutcome,
+} from "./service";
+export { nodePgClient, pgliteClient, postgresJsClient } from "./sql-clients";
+export * from "./types";
+
+type Env = Record<string, string | undefined>;
+
+/** Shared environment variable names that are not gateway-specific. */
+export const BILLING_ENV = {
+  routing: "PAYMENT_GATEWAYS",
+  database: "BILLING_DATABASE_URL",
+} as const;
+
+/**
+ * Where billing rows are kept. Hosted deployments must use the shared
+ * Supabase database; local runs without one keep billing in memory.
+ */
+export function billingStorage(env: Env = process.env): "postgres" | "memory" | "unavailable" {
+  if (env[BILLING_ENV.database]?.trim()) return "postgres";
+  return env.VERCEL ? "unavailable" : "memory";
+}
+
+/** Gateways with complete credentials, in routing order. */
+export function gatewaysFromEnv(env: Env = process.env, log?: BillingLog): PaymentGateway[] {
+  const gateways: PaymentGateway[] = [];
+  const dodo = dodoConfigFromEnv(env);
+  if (dodo.config) gateways.push(new DodoGateway(dodo.config));
+  else if (dodo.missing.length < 5) {
+    // Partly configured: say what is missing instead of silently staying closed.
+    log?.("warn", "Dodo Payments is not fully configured", { missing: dodo.missing });
+  }
+  return gateways;
+}
+
+export function createBilling(options: {
+  app: string;
+  plans: readonly Plan[];
+  store: BillingStore;
+  env?: Env;
+  log?: BillingLog;
+}) {
+  const env = options.env ?? process.env;
+  return new BillingService({
+    app: options.app,
+    plans: options.plans,
+    store: options.store,
+    gateways: gatewaysFromEnv(env, options.log),
+    routing: env[BILLING_ENV.routing],
+    log: options.log,
+  });
+}

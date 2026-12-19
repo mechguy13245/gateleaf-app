@@ -1,0 +1,178 @@
+import {
+  BillingConflict,
+  type BillingStore,
+  type CheckoutRecord,
+  type CheckoutStatus,
+  type GatewayId,
+  type PaidPeriod,
+  type SubscriptionRecord,
+} from "./types";
+
+/** App-specific effects that must happen together with a period change, such as granting credits. */
+export type PeriodHooks = {
+  periodRecorded?(period: PaidPeriod): Promise<void> | void;
+  periodRevoked?(period: PaidPeriod): Promise<void> | void;
+};
+
+const HOLDS_PLAN = new Set(["active", "on_hold", "past_due", "paused"]);
+
+/**
+ * In-process store for tests and local runs without a billing database. It
+ * keeps the same rules as the Postgres store. Data is lost on restart, so it
+ * is never used on a hosted deployment.
+ */
+export class MemoryBillingStore implements BillingStore {
+  readonly checkouts = new Map<string, CheckoutRecord>();
+  readonly periods = new Map<string, PaidPeriod>();
+  readonly subscriptions = new Map<string, SubscriptionRecord>();
+  readonly customers = new Map<string, string>();
+  readonly events = new Map<
+    string,
+    {
+      type: string;
+      receivedAt: string;
+      processedAt: string | null;
+      outcome: string | null;
+      attempts: number;
+    }
+  >();
+  private queue: Promise<unknown> = Promise.resolve();
+
+  constructor(private readonly hooks: PeriodHooks = {}) {}
+
+  /** Serializes writes that must check and change state together. */
+  private exclusive<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(work, work);
+    this.queue = run.catch(() => {});
+    return run;
+  }
+
+  async createCheckout(record: CheckoutRecord) {
+    if (this.checkouts.has(record.id)) throw new Error("Duplicate checkout ID");
+    this.checkouts.set(record.id, { ...record });
+  }
+
+  async setCheckoutSession(id: string, sessionId: string, at: string) {
+    const checkout = this.checkouts.get(id);
+    if (checkout) Object.assign(checkout, { sessionId, updatedAt: at });
+  }
+
+  async setCheckoutStatus(id: string, status: CheckoutStatus, at: string) {
+    const checkout = this.checkouts.get(id);
+    // A paid checkout never goes back to open or failed.
+    if (checkout && checkout.status !== "paid") {
+      Object.assign(checkout, { status, updatedAt: at });
+    }
+  }
+
+  async getCheckout(id: string) {
+    const checkout = this.checkouts.get(id);
+    return checkout ? { ...checkout } : null;
+  }
+
+  async findCheckoutBySession(gateway: GatewayId, sessionId: string) {
+    for (const checkout of this.checkouts.values()) {
+      if (checkout.gateway === gateway && checkout.sessionId === sessionId) {
+        return { ...checkout };
+      }
+    }
+    return null;
+  }
+
+  recordPeriod(period: PaidPeriod) {
+    return this.exclusive(async () => {
+      const key = `${period.gateway}:${period.paymentId}`;
+      if (this.periods.has(key)) return false;
+      for (const other of this.periods.values()) {
+        if (
+          other.userId === period.userId &&
+          other.live === period.live &&
+          !other.revokedAt &&
+          other.subscriptionId !== period.subscriptionId &&
+          other.startsAt < period.endsAt &&
+          other.endsAt > period.startsAt
+        ) {
+          throw new BillingConflict("This account already has an overlapping paid month");
+        }
+      }
+      await this.hooks.periodRecorded?.({ ...period });
+      this.periods.set(key, { ...period });
+      return true;
+    });
+  }
+
+  revokePeriod(gateway: GatewayId, paymentId: string, reason: string, at: string) {
+    return this.exclusive(async () => {
+      const period = this.periods.get(`${gateway}:${paymentId}`);
+      if (!period || period.revokedAt) return null;
+      const revoked = { ...period, revokedAt: at, revokedReason: reason };
+      await this.hooks.periodRevoked?.({ ...revoked });
+      this.periods.set(`${gateway}:${paymentId}`, revoked);
+      return { ...revoked };
+    });
+  }
+
+  async findPeriod(gateway: GatewayId, paymentId: string) {
+    const period = this.periods.get(`${gateway}:${paymentId}`);
+    return period ? { ...period } : null;
+  }
+
+  async activePeriod(userId: string, at: string, live: boolean) {
+    const time = Date.parse(at);
+    const matches = [...this.periods.values()]
+      .filter(
+        (period) =>
+          period.userId === userId &&
+          period.live === live &&
+          !period.revokedAt &&
+          Date.parse(period.startsAt) <= time &&
+          time < Date.parse(period.endsAt),
+      )
+      .sort((a, b) => Date.parse(b.endsAt) - Date.parse(a.endsAt));
+    return matches[0] ? { ...matches[0] } : null;
+  }
+
+  async saveSubscription(record: SubscriptionRecord) {
+    const key = `${record.gateway}:${record.subscriptionId}`;
+    const current = this.subscriptions.get(key);
+    if (current && Date.parse(current.syncedAt) > Date.parse(record.syncedAt)) return;
+    this.subscriptions.set(key, { ...record });
+  }
+
+  async getSubscription(gateway: GatewayId, subscriptionId: string) {
+    const record = this.subscriptions.get(`${gateway}:${subscriptionId}`);
+    return record ? { ...record } : null;
+  }
+
+  async latestSubscription(userId: string, live: boolean) {
+    const rank = (record: SubscriptionRecord) => (HOLDS_PLAN.has(record.status) ? 0 : 1);
+    const records = [...this.subscriptions.values()]
+      .filter((record) => record.userId === userId && record.live === live)
+      .sort((a, b) => rank(a) - rank(b) || Date.parse(b.syncedAt) - Date.parse(a.syncedAt));
+    return records[0] ? { ...records[0] } : null;
+  }
+
+  async getCustomer(userId: string, gateway: GatewayId, live: boolean) {
+    return this.customers.get(`${userId}:${gateway}:${live}`) ?? null;
+  }
+
+  async saveCustomer(userId: string, gateway: GatewayId, live: boolean, customerId: string) {
+    this.customers.set(`${userId}:${gateway}:${live}`, customerId);
+  }
+
+  async claimEvent(gateway: GatewayId, eventId: string, type: string, at: string) {
+    const key = `${gateway}:${eventId}`;
+    const event = this.events.get(key);
+    if (event) {
+      event.attempts += 1;
+      return event.processedAt === null;
+    }
+    this.events.set(key, { type, receivedAt: at, processedAt: null, outcome: null, attempts: 1 });
+    return true;
+  }
+
+  async finishEvent(gateway: GatewayId, eventId: string, outcome: string, at: string) {
+    const event = this.events.get(`${gateway}:${eventId}`);
+    if (event) Object.assign(event, { processedAt: at, outcome });
+  }
+}

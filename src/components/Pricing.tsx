@@ -1,41 +1,127 @@
+import { useState } from "react";
 import { Check } from "lucide-react";
+import { formatUsd } from "@/lib/payments/catalog";
 import {
-  formatInr,
-  pilotFeatures,
-  plannedTripPrice,
-  visaFeeContext,
-} from "@/lib/pricing";
+  BILLING_COPY,
+  formatPlanDate,
+  openBillingPortal,
+  startCheckout,
+  useBillingStatus,
+} from "@/lib/payments/client";
+import { pilotFeatures, plans } from "@/lib/pricing";
 import { Modal } from "./shared";
 import styles from "./Pricing.module.css";
 
-export default function Pricing({ close }: { close: () => void }) {
+const HOLDS_PLAN = ["active", "on_hold", "past_due", "paused"];
+
+export default function Pricing({
+  close,
+  signIn,
+}: {
+  close: () => void;
+  signIn: () => void;
+}) {
+  const { status } = useBillingStatus();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const available = !!status?.checkoutAvailable;
+  const current = status?.current ?? null;
+  const holdsPlan =
+    !!current || HOLDS_PLAN.includes(status?.subscription?.status ?? "");
+
+  async function go(action: () => Promise<{ message: string } | null>) {
+    if (busy) return;
+    setBusy(true);
+    setProblem("");
+    const failure = await action();
+    if (failure) {
+      setProblem(failure.message);
+      setBusy(false);
+    }
+  }
+
   return (
-    <Modal title="Gateleaf pricing" close={close}>
+    <Modal title="Gateleaf pricing" close={close} wide>
       <div className={styles.body}>
-        <div className={styles.hero}>
-          <span className={styles.kicker}>Pilot</span>
-          <h3>Free during the pilot</h3>
-          <p>
-            Plan your trip and prepare your visa papers at no cost while
-            Gateleaf is in its pilot.
+        <p className={styles.lede}>Monthly plans · Prices in US dollars</p>
+        {problem && (
+          <p className={styles.problem} role="alert">
+            {problem}
           </p>
+        )}
+        {current && (
+          <p className={styles.current} role="status">
+            Your {current.planName} plan is active until{" "}
+            {formatPlanDate(current.endsAt)}.{" "}
+            {status?.subscription?.cancelAtPeriodEnd
+              ? "It won’t renew."
+              : "It renews automatically."}
+          </p>
+        )}
+        {status?.subscription?.status === "on_hold" && (
+          <p className={styles.problem} role="alert">
+            Your last renewal payment failed. Update your card in Manage
+            billing.
+          </p>
+        )}
+        <div className={styles.grid}>
+          {plans.map((plan) => {
+            const id = plan.key;
+            return (
+              <article
+                className={styles.plan}
+                key={id}
+                aria-label={`${plan.name} plan`}
+              >
+                <h3>{plan.name}</h3>
+                <p className={styles.price}>
+                  <strong>{formatUsd(plan.priceCents)}</strong>
+                  <span>/ month</span>
+                </p>
+                {current?.planId === id ? (
+                  <p className={styles.planNote}>Your current plan</p>
+                ) : available && status?.signedIn && !holdsPlan ? (
+                  <button
+                    className="primary"
+                    disabled={busy}
+                    onClick={() => void go(() => startCheckout(id))}
+                  >
+                    Subscribe to {plan.name}
+                  </button>
+                ) : null}
+              </article>
+            );
+          })}
         </div>
-        <article className={styles.plan} aria-label="Planned price">
-          <span className={styles.planLabel}>After the pilot (planned)</span>
-          <p className={styles.price}>
-            <strong>{formatInr(plannedTripPrice.amountInr)}</strong>
-            <span>
-              per trip · up to {plannedTripPrice.travellers} travellers
-            </span>
-          </p>
+        {available && status && !status.signedIn && (
           <p className={styles.planNote}>
-            One payment per trip, not a subscription. Not charged today; we’ll
-            tell you before it starts.
+            Sign in to subscribe.{" "}
+            <button className="border-btn" onClick={signIn}>
+              Sign in
+            </button>
           </p>
-        </article>
-        <p className={styles.fees}>{visaFeeContext}</p>
+        )}
+        {available && status?.canManage && (
+          <button
+            className="border-btn"
+            disabled={busy}
+            onClick={() => void go(openBillingPortal)}
+          >
+            Manage billing
+          </button>
+        )}
+        <div className={styles.availability}>
+          {available ? (
+            <p>
+              {BILLING_COPY.usdOnly}
+              {status?.live ? "" : ` ${BILLING_COPY.testMode}`}
+            </p>
+          ) : (
+            <p>{BILLING_COPY.unavailable}</p>
+          )}
+        </div>
         <div className={styles.included}>
-          <h4>Included in the pilot</h4>
+          <h4>Every plan includes</h4>
           <ul>
             {pilotFeatures.map((feature) => (
               <li key={feature}>
@@ -43,10 +129,6 @@ export default function Pricing({ close }: { close: () => void }) {
               </li>
             ))}
           </ul>
-        </div>
-        <div className={styles.availability}>
-          <strong>Checkout is not available yet.</strong>
-          <p>You won’t be asked to pay during the pilot.</p>
         </div>
         <button className="primary" onClick={close}>
           Continue to workspace

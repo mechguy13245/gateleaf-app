@@ -1,0 +1,463 @@
+import {
+  BillingConflict,
+  GATEWAY_IDS,
+  type BillingStore,
+  type CheckoutRecord,
+  type CheckoutStatus,
+  type GatewayId,
+  type PaidPeriod,
+  type SubscriptionRecord,
+  type SubscriptionStatus,
+} from "./types";
+
+// Billing tables live in each app's own schema of the shared Supabase
+// database (vidlash, gateleaf, siftwake). Each app connects with its own
+// billing role, so no app can read or change another app's billing rows.
+
+export type SqlRow = Record<string, unknown>;
+
+/** The minimum a Postgres driver must provide. Adapters are in sql-clients.ts. */
+export interface SqlClient {
+  query(text: string, params?: readonly unknown[]): Promise<SqlRow[]>;
+  transaction<T>(work: (tx: SqlClient) => Promise<T>): Promise<T>;
+}
+
+export type SqlPeriodHooks = {
+  /** Runs in the same transaction that records the period. Throwing undoes both. */
+  periodRecorded?(tx: SqlClient, period: PaidPeriod): Promise<void>;
+  periodRevoked?(tx: SqlClient, period: PaidPeriod): Promise<void>;
+};
+
+const IDENTIFIER = /^[a-z_][a-z0-9_]{0,62}$/;
+
+function identifier(name: string) {
+  if (!IDENTIFIER.test(name)) throw new Error(`Invalid SQL identifier: ${name}`);
+  return name;
+}
+
+/** Tables, indexes and row security for one app's schema. Safe to run repeatedly. */
+export function billingTablesSql(schema: string, role: string) {
+  const s = identifier(schema);
+  const r = identifier(role);
+  const tables = [
+    "billing_checkouts",
+    "billing_customers",
+    "billing_subscriptions",
+    "billing_periods",
+    "billing_events",
+  ];
+  const list = tables.map((table) => `${s}.${table}`).join(", ");
+  return `-- The billing role starts without a login. The operator enables it with a
+-- private password after reviewing this file; no credential belongs here.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${r}') THEN
+    CREATE ROLE ${r} NOLOGIN NOINHERIT;
+  END IF;
+END $$;
+
+CREATE SCHEMA IF NOT EXISTS ${s};
+REVOKE ALL ON SCHEMA ${s} FROM PUBLIC;
+GRANT USAGE ON SCHEMA ${s} TO ${r};
+
+CREATE TABLE IF NOT EXISTS ${s}.billing_checkouts (
+  id uuid PRIMARY KEY,
+  user_id text NOT NULL,
+  plan_id text NOT NULL,
+  gateway text NOT NULL,
+  livemode boolean NOT NULL,
+  session_id text,
+  status text NOT NULL CHECK (status IN ('open', 'paid', 'failed')),
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  UNIQUE (gateway, session_id)
+);
+CREATE INDEX IF NOT EXISTS billing_checkouts_user
+  ON ${s}.billing_checkouts (user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS ${s}.billing_customers (
+  user_id text NOT NULL,
+  gateway text NOT NULL,
+  livemode boolean NOT NULL,
+  customer_id text NOT NULL,
+  updated_at timestamptz NOT NULL,
+  PRIMARY KEY (user_id, gateway, livemode)
+);
+
+CREATE TABLE IF NOT EXISTS ${s}.billing_subscriptions (
+  gateway text NOT NULL,
+  subscription_id text NOT NULL,
+  livemode boolean NOT NULL,
+  user_id text NOT NULL,
+  customer_id text NOT NULL,
+  plan_id text NOT NULL,
+  status text NOT NULL,
+  cancel_at_period_end boolean NOT NULL,
+  current_period_end timestamptz,
+  synced_at timestamptz NOT NULL,
+  PRIMARY KEY (gateway, subscription_id)
+);
+CREATE INDEX IF NOT EXISTS billing_subscriptions_user
+  ON ${s}.billing_subscriptions (user_id, livemode, synced_at DESC);
+
+CREATE TABLE IF NOT EXISTS ${s}.billing_periods (
+  gateway text NOT NULL,
+  payment_id text NOT NULL,
+  livemode boolean NOT NULL,
+  subscription_id text NOT NULL,
+  customer_id text NOT NULL,
+  user_id text NOT NULL,
+  plan_id text NOT NULL,
+  amount_cents integer NOT NULL CHECK (amount_cents > 0),
+  tax_cents integer NOT NULL CHECK (tax_cents >= 0),
+  currency text NOT NULL CHECK (currency = 'USD'),
+  starts_at timestamptz NOT NULL,
+  ends_at timestamptz NOT NULL,
+  paid_at timestamptz NOT NULL,
+  revoked_at timestamptz,
+  revoked_reason text,
+  PRIMARY KEY (gateway, payment_id),
+  CHECK (starts_at < ends_at AND ends_at <= starts_at + interval '32 days')
+);
+CREATE INDEX IF NOT EXISTS billing_periods_user
+  ON ${s}.billing_periods (user_id, livemode, ends_at DESC);
+
+CREATE TABLE IF NOT EXISTS ${s}.billing_events (
+  gateway text NOT NULL,
+  event_id text NOT NULL,
+  type text NOT NULL,
+  received_at timestamptz NOT NULL,
+  processed_at timestamptz,
+  outcome text,
+  attempts integer NOT NULL DEFAULT 1,
+  PRIMARY KEY (gateway, event_id)
+);
+
+${tables
+  .map(
+    (table) => `ALTER TABLE ${s}.${table} ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE ${s}.${table} FROM PUBLIC;
+GRANT SELECT, INSERT, UPDATE ON TABLE ${s}.${table} TO ${r};
+DROP POLICY IF EXISTS ${table}_billing_role ON ${s}.${table};
+CREATE POLICY ${table}_billing_role ON ${s}.${table}
+  FOR ALL TO ${r} USING (true) WITH CHECK (true);`,
+  )
+  .join("\n")}
+
+-- Supabase's API roles must never reach billing rows.
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    REVOKE ALL ON TABLE ${list} FROM anon;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    REVOKE ALL ON TABLE ${list} FROM authenticated;
+  END IF;
+END $$;
+`;
+}
+
+function iso(value: unknown): string {
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === "string") return new Date(value).toISOString();
+  throw new Error("Expected a timestamp from the billing database");
+}
+
+function isoOrNull(value: unknown) {
+  return value === null || value === undefined ? null : iso(value);
+}
+
+function str(value: unknown) {
+  if (typeof value !== "string") throw new Error("Expected text from the billing database");
+  return value;
+}
+
+function bool(value: unknown) {
+  return value === true || value === "t" || value === "true" || value === 1;
+}
+
+function gatewayId(value: unknown): GatewayId {
+  const id = str(value) as GatewayId;
+  if (!GATEWAY_IDS.includes(id)) throw new Error(`Unknown gateway in billing database: ${id}`);
+  return id;
+}
+
+function checkout(row: SqlRow): CheckoutRecord {
+  return {
+    id: str(row.id),
+    userId: str(row.user_id),
+    planId: str(row.plan_id),
+    gateway: gatewayId(row.gateway),
+    live: bool(row.livemode),
+    sessionId: row.session_id === null ? null : str(row.session_id),
+    status: str(row.status) as CheckoutStatus,
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at),
+  };
+}
+
+function period(row: SqlRow): PaidPeriod {
+  return {
+    gateway: gatewayId(row.gateway),
+    live: bool(row.livemode),
+    paymentId: str(row.payment_id),
+    subscriptionId: str(row.subscription_id),
+    customerId: str(row.customer_id),
+    userId: str(row.user_id),
+    planId: str(row.plan_id),
+    amountCents: Number(row.amount_cents),
+    taxCents: Number(row.tax_cents),
+    currency: "USD",
+    startsAt: iso(row.starts_at),
+    endsAt: iso(row.ends_at),
+    paidAt: iso(row.paid_at),
+    revokedAt: isoOrNull(row.revoked_at),
+    revokedReason: row.revoked_reason === null ? null : str(row.revoked_reason),
+  };
+}
+
+function subscription(row: SqlRow): SubscriptionRecord {
+  return {
+    gateway: gatewayId(row.gateway),
+    live: bool(row.livemode),
+    subscriptionId: str(row.subscription_id),
+    customerId: str(row.customer_id),
+    userId: str(row.user_id),
+    planId: str(row.plan_id),
+    status: str(row.status) as SubscriptionStatus,
+    cancelAtPeriodEnd: bool(row.cancel_at_period_end),
+    currentPeriodEnd: isoOrNull(row.current_period_end),
+    syncedAt: iso(row.synced_at),
+  };
+}
+
+export class PostgresBillingStore implements BillingStore {
+  private readonly t: (table: string) => string;
+
+  constructor(
+    private readonly sql: SqlClient,
+    schema: string,
+    private readonly hooks: SqlPeriodHooks = {},
+  ) {
+    const s = identifier(schema);
+    this.t = (table) => `${s}.${table}`;
+  }
+
+  async createCheckout(r: CheckoutRecord) {
+    await this.sql.query(
+      `INSERT INTO ${this.t("billing_checkouts")}
+        (id, user_id, plan_id, gateway, livemode, session_id, status, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [
+        r.id,
+        r.userId,
+        r.planId,
+        r.gateway,
+        r.live,
+        r.sessionId,
+        r.status,
+        r.createdAt,
+        r.updatedAt,
+      ],
+    );
+  }
+
+  async setCheckoutSession(id: string, sessionId: string, at: string) {
+    await this.sql.query(
+      `UPDATE ${this.t("billing_checkouts")} SET session_id = $2, updated_at = $3 WHERE id = $1`,
+      [id, sessionId, at],
+    );
+  }
+
+  async setCheckoutStatus(id: string, status: CheckoutStatus, at: string) {
+    await this.sql.query(
+      `UPDATE ${this.t("billing_checkouts")} SET status = $2, updated_at = $3
+       WHERE id = $1 AND status <> 'paid'`,
+      [id, status, at],
+    );
+  }
+
+  async getCheckout(id: string) {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+    const rows = await this.sql.query(
+      `SELECT * FROM ${this.t("billing_checkouts")} WHERE id = $1`,
+      [id],
+    );
+    return rows[0] ? checkout(rows[0]) : null;
+  }
+
+  async findCheckoutBySession(gateway: GatewayId, sessionId: string) {
+    const rows = await this.sql.query(
+      `SELECT * FROM ${this.t("billing_checkouts")} WHERE gateway = $1 AND session_id = $2`,
+      [gateway, sessionId],
+    );
+    return rows[0] ? checkout(rows[0]) : null;
+  }
+
+  recordPeriod(p: PaidPeriod) {
+    return this.sql.transaction(async (tx) => {
+      // One writer per account at a time, so overlap checks cannot race.
+      await tx.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
+        `${this.t("billing_periods")}:${p.userId}`,
+      ]);
+      const existing = await tx.query(
+        `SELECT 1 FROM ${this.t("billing_periods")} WHERE gateway = $1 AND payment_id = $2`,
+        [p.gateway, p.paymentId],
+      );
+      if (existing.length) return false;
+      const overlap = await tx.query(
+        `SELECT 1 FROM ${this.t("billing_periods")}
+         WHERE user_id = $1 AND livemode = $2 AND revoked_at IS NULL
+           AND subscription_id <> $3 AND starts_at < $5 AND ends_at > $4
+         LIMIT 1`,
+        [p.userId, p.live, p.subscriptionId, p.startsAt, p.endsAt],
+      );
+      if (overlap.length) {
+        throw new BillingConflict("This account already has an overlapping paid month");
+      }
+      await tx.query(
+        `INSERT INTO ${this.t("billing_periods")}
+          (gateway, payment_id, livemode, subscription_id, customer_id, user_id, plan_id,
+           amount_cents, tax_cents, currency, starts_at, ends_at, paid_at, revoked_at, revoked_reason)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NULL, NULL)`,
+        [
+          p.gateway,
+          p.paymentId,
+          p.live,
+          p.subscriptionId,
+          p.customerId,
+          p.userId,
+          p.planId,
+          p.amountCents,
+          p.taxCents,
+          p.currency,
+          p.startsAt,
+          p.endsAt,
+          p.paidAt,
+        ],
+      );
+      await this.hooks.periodRecorded?.(tx, p);
+      return true;
+    });
+  }
+
+  revokePeriod(gateway: GatewayId, paymentId: string, reason: string, at: string) {
+    return this.sql.transaction(async (tx) => {
+      const rows = await tx.query(
+        `UPDATE ${this.t("billing_periods")} SET revoked_at = $3, revoked_reason = $4
+         WHERE gateway = $1 AND payment_id = $2 AND revoked_at IS NULL
+         RETURNING *`,
+        [gateway, paymentId, at, reason],
+      );
+      if (!rows[0]) return null;
+      const revoked = period(rows[0]);
+      await this.hooks.periodRevoked?.(tx, revoked);
+      return revoked;
+    });
+  }
+
+  async findPeriod(gateway: GatewayId, paymentId: string) {
+    const rows = await this.sql.query(
+      `SELECT * FROM ${this.t("billing_periods")} WHERE gateway = $1 AND payment_id = $2`,
+      [gateway, paymentId],
+    );
+    return rows[0] ? period(rows[0]) : null;
+  }
+
+  async activePeriod(userId: string, at: string, live: boolean) {
+    const rows = await this.sql.query(
+      `SELECT * FROM ${this.t("billing_periods")}
+       WHERE user_id = $1 AND livemode = $2 AND revoked_at IS NULL
+         AND starts_at <= $3 AND ends_at > $3
+       ORDER BY ends_at DESC LIMIT 1`,
+      [userId, live, at],
+    );
+    return rows[0] ? period(rows[0]) : null;
+  }
+
+  async saveSubscription(r: SubscriptionRecord) {
+    await this.sql.query(
+      `INSERT INTO ${this.t("billing_subscriptions")}
+        (gateway, subscription_id, livemode, user_id, customer_id, plan_id, status,
+         cancel_at_period_end, current_period_end, synced_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       ON CONFLICT (gateway, subscription_id) DO UPDATE SET
+         customer_id = excluded.customer_id,
+         plan_id = excluded.plan_id,
+         status = excluded.status,
+         cancel_at_period_end = excluded.cancel_at_period_end,
+         current_period_end = excluded.current_period_end,
+         synced_at = excluded.synced_at
+       WHERE ${this.t("billing_subscriptions")}.synced_at <= excluded.synced_at`,
+      [
+        r.gateway,
+        r.subscriptionId,
+        r.live,
+        r.userId,
+        r.customerId,
+        r.planId,
+        r.status,
+        r.cancelAtPeriodEnd,
+        r.currentPeriodEnd,
+        r.syncedAt,
+      ],
+    );
+  }
+
+  async getSubscription(gateway: GatewayId, subscriptionId: string) {
+    const rows = await this.sql.query(
+      `SELECT * FROM ${this.t("billing_subscriptions")} WHERE gateway = $1 AND subscription_id = $2`,
+      [gateway, subscriptionId],
+    );
+    return rows[0] ? subscription(rows[0]) : null;
+  }
+
+  async latestSubscription(userId: string, live: boolean) {
+    const rows = await this.sql.query(
+      `SELECT * FROM ${this.t("billing_subscriptions")}
+       WHERE user_id = $1 AND livemode = $2
+       ORDER BY CASE WHEN status IN ('active', 'on_hold', 'past_due', 'paused') THEN 0 ELSE 1 END,
+         synced_at DESC
+       LIMIT 1`,
+      [userId, live],
+    );
+    return rows[0] ? subscription(rows[0]) : null;
+  }
+
+  async getCustomer(userId: string, gateway: GatewayId, live: boolean) {
+    const rows = await this.sql.query(
+      `SELECT customer_id FROM ${this.t("billing_customers")}
+       WHERE user_id = $1 AND gateway = $2 AND livemode = $3`,
+      [userId, gateway, live],
+    );
+    return rows[0] ? str(rows[0].customer_id) : null;
+  }
+
+  async saveCustomer(userId: string, gateway: GatewayId, live: boolean, customerId: string) {
+    await this.sql.query(
+      `INSERT INTO ${this.t("billing_customers")} (user_id, gateway, livemode, customer_id, updated_at)
+       VALUES ($1, $2, $3, $4, now())
+       ON CONFLICT (user_id, gateway, livemode) DO UPDATE
+         SET customer_id = excluded.customer_id, updated_at = excluded.updated_at`,
+      [userId, gateway, live, customerId],
+    );
+  }
+
+  async claimEvent(gateway: GatewayId, eventId: string, type: string, at: string) {
+    const rows = await this.sql.query(
+      `INSERT INTO ${this.t("billing_events")} (gateway, event_id, type, received_at)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (gateway, event_id) DO UPDATE
+         SET attempts = ${this.t("billing_events")}.attempts + 1
+       RETURNING processed_at`,
+      [gateway, eventId, type, at],
+    );
+    return !rows[0] || rows[0].processed_at === null;
+  }
+
+  async finishEvent(gateway: GatewayId, eventId: string, outcome: string, at: string) {
+    await this.sql.query(
+      `UPDATE ${this.t("billing_events")} SET processed_at = $3, outcome = $4
+       WHERE gateway = $1 AND event_id = $2`,
+      [gateway, eventId, at, outcome.slice(0, 500)],
+    );
+  }
+}
