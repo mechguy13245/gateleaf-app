@@ -9,10 +9,20 @@ Use Node 22.23.x, npm and a persistent disk. In the shell where you will start t
 ```sh
 npm ci
 npm run build
-npm start
+npm run start:managed
 ```
 
 Open [Gateleaf on port 3026](http://127.0.0.1:3026). For development use `npm run dev`. These commands bind to loopback. Use one Next process per checkout. Keep credentials, original documents and application data outside the repository.
+
+The managed command restarts a failed child and probes local storage. Use `npm start` for one unsupervised server. See [pilot operations](docs/operations.md) for backup, restore, deployment, isolation, account recovery and optional aggregate metrics.
+
+## Pick up where you left off
+
+The next action above the existing tabs takes you to a missing detail or conflicting row. Changes to a booking show the affected dates, printouts and filings before confirmation. Undo a correction before making another edit. In Travelers, open each person’s print list. Editing a schedule reopens any affected follow-up, leaving the submitted copy untouched.
+
+Signed-in schedule and reply drafts save automatically. Wait for **Draft saved** before you leave. Returning in the same tab restores your section. An unfinished saved field can also reopen in a fresh session. Confirmed trip data has a visible deletion date. In **My trips**, download a private copy or delete the record. Use **Account → Get recovery code** while you still know your password. Store that code privately.
+
+Use **Hide private details** to mask detected identifiers in notes, or **Redact** to cover regions of an image locally. Review the edited copy before sending it. PDF redaction needs a prepared copy, screenshot or pasted text. If the provider becomes unavailable, switch to manual entry and come back to Documents in the same tab. Unconfirmed notes and files never survive a page reload.
 
 ## Start without bookings
 
@@ -48,7 +58,7 @@ To use your own Claude key, set `AI_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` 
 
 ## Testing
 
-The [evaluation guide](docs/evaluation.md) covers the 88-case benchmark, two repair rounds and a separate eight-case audit. Run `npm run eval` locally for the 56 offline cases, or `npm run ralph -- --live` to start a paid repair loop with your configured model.
+The [extended suite](docs/extended-evaluation.md) adds 300 verifier cases and 100 simulated browser journeys. The [evaluation guide](docs/evaluation.md) covers the 88-case benchmark, two repair rounds and a separate eight-case audit. Run `npm run eval` locally for the 56 offline cases, or `npm run ralph -- --live` to start a paid repair loop with your configured model.
 
 ```sh
 npx playwright install chromium
@@ -73,9 +83,9 @@ The first two test the SDK directly, including ambiguous dates, overnight travel
 * **Evidence.** The AI only proposes fields and source excerpts. Manual corrections and confirmation precede persistence. The reader checks excerpts against pasted text or the cited PDF page’s text layer when available. Images and scanned pages require visual review against the originals. The server processes uploads in memory and persists selected facts, extracted entries, file names, excerpts, checklists and revisions. Removing a source leaves independent draft rows and filing records in place. Delete the trip to clear those too.
 * **Formats.** English-language input, up to six files at once. A PDF may have 1–12 pages up to 4 MiB. JPG and PNG accept up to 3.5 MiB each. Notes accept 16,000 characters. Automatic schedule filling spans up to 90 days. A4 PDF uses Latin fonts. Use DOCX to preserve Japanese or other unsupported characters.
 * **Privacy.** Use fictional or carefully redacted records. Remove names, IDs, passport numbers, financial records and reservation codes before AI review. Automated detection is partial, especially on scanned images. The chosen provider processes the submitted content and has its own data policies. Gateleaf stores no raw uploads. Support does not require a copy of any original.
-* **Local data.** Encrypted trip and username data live in SQLite under `~/.gateleaf` or `GATELEAF_DATA_DIR`. By default a private local key file sits beside the database. For a managed deployment supply a separate stable 32-byte base64 `GATELEAF_ENCRYPTION_KEY` before first use. Preserve the key with any backup. An unavailable key makes existing records unreadable. Trip records expire 30 days after creation and are purged on workspace access. Sessions last seven days. The pilot has no email or password recovery.
+* **Local data.** Encrypted trip and username data live in SQLite under `~/.gateleaf` or `GATELEAF_DATA_DIR`. By default a private local key file sits beside the database. For a managed deployment supply a separate stable 32-byte base64 `GATELEAF_ENCRYPTION_KEY` before first use. Preserve the key with any backup. An unavailable key makes existing records unreadable. Trip records expire 30 days after the last successful trip save. Workspace access and supervised readiness checks purge expired records. Sessions last seven days. Password recovery requires a previously saved one-use code. There is no recovery by email.
 * **Sharing.** One-use invitation links last 24 hours. Anyone with the unused link can accept it, so send it privately. A new link replaces the previous pending link. A companion receives a blank personal copy with the shared title. Only usernames, organizer role and explicitly shared completion status cross accounts. Deleting the organizer’s trip detaches independent copies.
-* **Deployment.** This is a single-node pilot using local SQLite and in-process PDF rendering. Keep it on loopback for testing. To serve other devices, first provide HTTPS, an explicit `GATELEAF_ORIGIN`, appropriate upload isolation, persistent secret management, operational monitoring, abuse limits, a review of current filing rules, and an independent security and privacy review. The local link is reachable only on the current machine.
+* **Deployment.** This is a single-node pilot using local SQLite and a disposable process for each incoming PDF or image. Keep it on loopback for testing. See the [operations guide](docs/operations.md) and [traveler pilot protocol](docs/pilot.md). To serve other devices, first provide HTTPS, an explicit `GATELEAF_ORIGIN`, appropriate upload isolation, persistent secret management, operational monitoring, abuse limits, a review of current filing rules, and an independent security and privacy review. The local link is reachable only on the current machine.
 
 ## Code map
 

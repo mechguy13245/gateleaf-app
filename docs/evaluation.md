@@ -1,5 +1,7 @@
 # Gateleaf evaluations
 
+The [extended evaluation](extended-evaluation.md) adds 300 separate document cases and 100 browser journeys. The original benchmark below remains frozen.
+
 Use the benchmark to catch bad travel dates, misplaced contacts, unsafe document acceptance, and workflow regressions before shipping. Every record is fictional. The numbers describe these fixed examples, with no prediction of visa outcomes or general population accuracy.
 
 ## How to run
@@ -13,7 +15,7 @@ Use Node 22 and run `npm ci` once from the repository root.
 | `npm run eval:live` | Adds 32 synthetic text, PDF and PNG cases through the production reader. Requires provider credentials and incurs charges. |
 | `npm run eval:reserve` | Runs eight additional synthetic cases against the live provider. Keep these separate from the main metric. |
 | `npm run eval:report -- before.json after.json` | Compares the same case IDs, evaluator fingerprint, model and provider. Lists fixed and regressed cases by ID. |
-| `npm run check` | Runs lint, TypeScript, unit tests, the offline evaluation, production build and browser tests. |
+| `npm run check` | Runs lint, TypeScript, unit tests, both offline evaluations, production build, core browser tests and the 100 traveler journeys. |
 | `npm run test:live` | Exercises real model requests from the browser using an isolated temporary workspace after building. |
 
 The [CI job](../.github/workflows/evals.yml) runs on pushes to main, pull requests and manual dispatch. It needs no provider secrets and uploads its case report for 14 days. Local reports live in the ignored `.eval-runs/` directory. The live CLI reads the shell environment. For Bedrock, load the AWS credentials into that shell. To exercise the direct provider, set `AI_PROVIDER=anthropic` and supply `ANTHROPIC_API_KEY`. Keep credentials out of logs and source files.

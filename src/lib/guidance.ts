@@ -163,7 +163,20 @@ export function stepForFinding(trip: Trip, finding: Finding): Step {
   const f = trip.facts;
   if (id.startsWith("row-")) {
     const [i, field] = firstRow(trip, id);
-    return schedule(detail, "Check " + field, "schedule-" + field + "-" + i);
+    const row = trip.days[i];
+    const message =
+      id === "row-gaps" && row && validDate(row.date)
+        ? "Add " +
+          (field === "activity"
+            ? "your plans"
+            : field === "contact"
+              ? "a contact"
+              : "where you’ll stay") +
+          " for " +
+          fmt(row.date) +
+          "."
+        : detail;
+    return schedule(message, "Check " + field, "schedule-" + field + "-" + i);
   }
   if (id === "no-rows") {
     if (!validDate(f.arrival) || !validDate(f.returnDate))
@@ -183,7 +196,20 @@ export function stepForFinding(trip: Trip, finding: Finding): Step {
     return {
       section: "Checks",
       editor: "correction",
-      message: detail,
+      message:
+        id === "draftHotel"
+          ? "Check which property belongs on your schedule before updating the stay."
+          : id === "draftReturn"
+            ? "Check whether your departure should move from " +
+              fmt(f.draftReturn) +
+              " to " +
+              fmt(f.returnDate) +
+              "."
+            : "Check whether your arrival should move from " +
+              fmt(f.draftArrival) +
+              " to " +
+              fmt(f.arrival) +
+              ".",
       action: "Preview fix",
       focus: "correction-start",
       finding,

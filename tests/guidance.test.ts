@@ -259,3 +259,13 @@ test("finishing one request still directs the traveler to another open reply", (
   trip.otherReplies[0].done = true;
   assert.equal(nextStep(trip).section, "Checks");
 });
+
+test("the next action names the affected dates and does not repeat the full check", () => {
+  const t = sample();
+  const step = nextStep(t);
+  assert.match(step.message, /departure.*14 Jan 2027.*15 Jan 2027/);
+  assert.notEqual(step.message, step.finding?.detail);
+  const incomplete = twoStays();
+  incomplete.days[1].activity = "";
+  assert.match(nextStep(incomplete).message, /plans for 29 Feb 2028/);
+});
