@@ -1,4 +1,9 @@
-import { extractDocument, modelInfo, ExtractionError } from "@/lib/ai";
+import {
+  readDocument,
+  modelInfo,
+  readerIssue,
+  ExtractionError,
+} from "@/lib/ai";
 import { sameOrigin, requireUser } from "@/lib/store";
 import { extractionSchema } from "@/lib/types";
 
@@ -14,7 +19,8 @@ function json(body: unknown, status = 200) {
   });
 }
 export async function GET() {
-  return json(modelInfo());
+  const info = modelInfo();
+  return json({ ...info, issue: readerIssue(info) });
 }
 
 export async function POST(req: Request) {
@@ -81,11 +87,11 @@ export async function POST(req: Request) {
             },
           }
         : { text: String(note).trim() };
-    const data = await extractDocument(input);
-    return json(extractionSchema.parse(data));
+    const { extraction, textPages } = await readDocument(input, req.signal);
+    return json({ ...extractionSchema.parse(extraction), textPages });
   } catch (error) {
     if (error instanceof ExtractionError)
-      return json({ error: error.message }, error.status);
+      return json({ error: error.message, code: error.code }, error.status);
     return json(
       { error: "This document couldn’t be read. Enter the details manually." },
       422,

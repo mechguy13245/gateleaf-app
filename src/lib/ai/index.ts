@@ -42,6 +42,34 @@ export function modelInfo() {
   return { provider: "unknown", model: "", configured: false };
 }
 
+// The SDK may obtain role credentials at request time, so don't treat a
+// missing access key in the environment as a failed Bedrock configuration.
+export function readerIssue(info = modelInfo()) {
+  if (
+    info.provider === "unknown" ||
+    (info.provider === "anthropic" && !info.configured)
+  )
+    return "reader_access";
+  if (
+    info.provider === "bedrock" &&
+    !process.env.AWS_PROFILE &&
+    process.env.AWS_ACCESS_KEY_ID &&
+    process.env.AWS_SECRET_ACCESS_KEY &&
+    Date.parse(process.env.AWS_CREDENTIAL_EXPIRATION ?? "") <= Date.now()
+  )
+    return "reader_expired";
+}
+
+function noAccess(code: "reader_expired" | "reader_access") {
+  return new ExtractionError(
+    code === "reader_expired"
+      ? "Access to the document reader has expired. Enter details manually or retry later."
+      : "Document reader access is unavailable. Enter details manually or retry later.",
+    503,
+    code,
+  );
+}
+
 const maxTokens = 6500;
 const timeout = 90_000;
 
@@ -62,7 +90,7 @@ function invalidResponse() {
 
 // The only tool is a response schema. No actions or model-generated function
 // calls are executed. Neither provider falls back to a different processor.
-async function bedrock(input: Prepared, model: string) {
+async function bedrock(input: Prepared, model: string, signal: AbortSignal) {
   const client = new BedrockRuntimeClient({
     region: process.env.AWS_REGION || "us-east-1",
     maxAttempts: 2,
@@ -93,7 +121,7 @@ async function bedrock(input: Prepared, model: string) {
           toolChoice: { tool: { name: tool.name } },
         },
       }),
-      { abortSignal: AbortSignal.timeout(timeout) },
+      { abortSignal: signal },
     );
     const calls = result.output?.message?.content?.filter(
       (part) => part.toolUse,
@@ -110,12 +138,13 @@ async function bedrock(input: Prepared, model: string) {
   }
 }
 
-async function anthropic(input: Prepared, model: string) {
+async function anthropic(input: Prepared, model: string, signal: AbortSignal) {
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
   if (!apiKey)
     throw new ExtractionError(
       "Claude API access is not configured. Enter the details manually.",
       503,
+      "reader_access",
     );
   const client = new Anthropic({ apiKey, maxRetries: 1, timeout });
   const content: Anthropic.ContentBlockParam[] = input.pages.map((page) => ({
@@ -146,7 +175,7 @@ async function anthropic(input: Prepared, model: string) {
         disable_parallel_tool_use: true,
       },
     },
-    { signal: AbortSignal.timeout(timeout) },
+    { signal },
   );
   const calls = result.content.filter((part) => part.type === "tool_use");
   if (
@@ -161,19 +190,38 @@ async function anthropic(input: Prepared, model: string) {
 export async function extractDocument(
   input: DocumentInput,
 ): Promise<Extraction> {
-  const { provider, model } = modelInfo();
+  return (await readDocument(input)).extraction;
+}
+
+export async function readDocument(input: DocumentInput, signal?: AbortSignal) {
+  const info = modelInfo();
+  const { provider, model } = info;
   if (provider === "unknown")
     throw new ExtractionError(
       "Select a supported document reader or enter the details manually.",
       503,
+      "reader_access",
     );
   try {
-    const prepared = await prepareDocument(input);
+    const prepared = await prepareDocument(input, signal);
+    if (readerIssue(info) === "reader_expired")
+      throw noAccess("reader_expired");
+    signal?.throwIfAborted();
+    const deadline = AbortSignal.timeout(timeout);
     const result = await (provider === "bedrock" ? bedrock : anthropic)(
       prepared,
       model,
+      signal ? AbortSignal.any([signal, deadline]) : deadline,
     );
-    return validateExtraction(result, prepared);
+    const extraction = validateExtraction(result, prepared);
+    // Attach only page numbers from the local preparation step. The model
+    // cannot assert that its excerpt was found in a source or text layer.
+    const textPages = prepared.text
+      ? [1]
+      : (prepared.pageTexts ?? []).flatMap((text, i) =>
+          text.trim() ? [i + 1] : [],
+        );
+    return { extraction, textPages };
   } catch (error) {
     if (error instanceof ExtractionError) throw error;
     const details = error as {
@@ -182,23 +230,26 @@ export async function extractDocument(
       $metadata?: { httpStatusCode?: number };
     };
     const status = details?.status ?? details?.$metadata?.httpStatusCode;
+    if (/ExpiredToken|TokenRefreshRequired/.test(details?.name ?? ""))
+      throw noAccess("reader_expired");
     if (
       status === 401 ||
       status === 403 ||
-      /Credential|ExpiredToken|UnrecognizedClient/.test(details?.name ?? "")
+      /Credential|InvalidClientTokenId|UnrecognizedClient|AccessDenied/.test(
+        details?.name ?? "",
+      )
     )
-      throw new ExtractionError(
-        "Reader access is unavailable. Refresh the provider credentials or enter the details manually.",
-        503,
-      );
+      throw noAccess("reader_access");
     if (status === 429)
       throw new ExtractionError(
         "The document reader is busy. Wait a minute and try again.",
         503,
+        "reader_busy",
       );
     throw new ExtractionError(
       "The document reader is unavailable. Try again or enter the details manually.",
       503,
+      "reader_busy",
     );
   }
 }
