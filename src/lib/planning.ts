@@ -1,9 +1,6 @@
 import { z } from "zod";
 
 export const planningPromptSchema = z.string().trim().min(3).max(6_000);
-export const planningRequestSchema = z.strictObject({
-  prompt: planningPromptSchema,
-});
 
 // Planning text is rendered as plain text. It never supplies evidence fields,
 // document references, booking identifiers or model-generated action URLs.
@@ -44,3 +41,8 @@ export const planningPlanSchema = z
   );
 
 export type PlanningPlan = z.infer<typeof planningPlanSchema>;
+
+export const planningRequestSchema = z.strictObject({
+  prompt: planningPromptSchema,
+  previousPlan: planningPlanSchema.optional(),
+});

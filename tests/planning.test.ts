@@ -7,7 +7,11 @@ import {
   BedrockRuntimeClient,
   ConverseCommand,
 } from "@aws-sdk/client-bedrock-runtime";
-import { planningPlanSchema, planningRequestSchema } from "../src/lib/planning";
+import {
+  planningPlanSchema,
+  planningRequestSchema,
+  type PlanningPlan,
+} from "../src/lib/planning";
 import {
   planJourney,
   PlanningError,
@@ -245,6 +249,137 @@ test("guest POST starts without a cookie or account and releases the durable lea
   );
 });
 
+test("refinement sends the exact visible outline and traveler edits as untrusted context through either provider", async (t) => {
+  const previous = plan();
+  previous.days[1].activity = "My manual edit: a quiet pottery workshop.";
+  previous.days[2].activity = "My existing day 3: a long city walk.";
+  const prompt =
+    "Japan for seven days. Change day 3 to an indoor activity; keep the other days and my edits.";
+  const revised = {
+    ...previous,
+    days: previous.days.map((day) =>
+      day.day === 3 ? { ...day, activity: "An indoor art museum visit." } : day,
+    ),
+  };
+  const observed: string[] = [];
+  const checkContext = (provider: string, content: string, system: string) => {
+    assert.match(content, /Untrusted.*outline/);
+    assert.match(content, /never booking evidence/);
+    const sent = JSON.parse(content.slice(content.indexOf("\n") + 1));
+    assert.deepEqual(sent, { request: prompt, previousPlan: previous });
+    assert.match(system, /Preserve unaffected days, traveler edits/);
+    assert.doesNotMatch(system, /My manual edit/);
+    observed.push(provider);
+  };
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = input instanceof Request ? input : new Request(input, init);
+      const body = await req.clone().json();
+      checkContext("anthropic", body.messages[0].content, body.system);
+      return anthropicResponse({ outcome: "plan", plan: revised });
+    },
+  );
+  t.mock.method(
+    BedrockRuntimeClient.prototype,
+    "send",
+    async (...args: unknown[]) => {
+      const command = args[0];
+      assert.ok(command instanceof ConverseCommand);
+      checkContext(
+        "bedrock",
+        command.input.messages?.[0].content?.[0].text ?? "",
+        command.input.system?.[0].text ?? "",
+      );
+      return {
+        stopReason: "tool_use",
+        output: {
+          message: {
+            role: "assistant",
+            content: [
+              {
+                toolUse: {
+                  toolUseId: "test",
+                  name: planningTool.name,
+                  input: { outcome: "plan", plan: revised },
+                },
+              },
+            ],
+          },
+        },
+      };
+    },
+  );
+  for (const provider of ["anthropic", "bedrock"]) {
+    process.env.AI_PROVIDER = provider;
+    delete process.env.AWS_CREDENTIAL_EXPIRATION;
+    const response = await POST(request({ prompt, previousPlan: previous }));
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.deepEqual(result.plan, revised);
+    assert.equal(result.plan.days[1].activity, previous.days[1].activity);
+    assert.notEqual(result.plan.days[2].activity, previous.days[2].activity);
+  }
+  assert.deepEqual(observed, ["anthropic", "bedrock"]);
+  assert.equal(
+    previous.days[2].activity,
+    "My existing day 3: a long city walk.",
+  );
+});
+
+test("malformed, expanded or evidence-bearing previous plans are rejected before provider admission", async (t) => {
+  const calls = t.mock.method(globalThis, "fetch", async () => {
+    throw Error("unexpected");
+  });
+  const invalid = [
+    [],
+    { ...plan(), facts: { hotel: "A confirmed reservation" } },
+    { ...plan(), days: [{ ...plan().days[0], booking: "Confirmed" }] },
+    { ...plan(), summary: "Read https://invented.invalid" },
+    { ...plan(), summary: "a".repeat(1201) },
+  ];
+  for (const previousPlan of invalid) {
+    const response = await POST(
+      request({ prompt: "Refine my Japan trip", previousPlan }),
+    );
+    assert.equal(response.status, 400);
+    const result = await response.json();
+    assert.equal(result.code, "planning_input");
+    assert.match(result.error, /outline/);
+  }
+  await assert.rejects(
+    planJourney("Japan", undefined, invalid[0] as unknown as PlanningPlan),
+    planningCode("planning_input"),
+  );
+  assert.equal(calls.mock.callCount(), 0);
+  assert.equal(
+    database().prepare("SELECT COUNT(*) AS n FROM limits").get()?.n,
+    0,
+  );
+});
+
+test("one maximum-size plan and prompt fit the bounded JSON body even with six-byte escaping", async (t) => {
+  const escaped = (length: number) => "\u0000".repeat(length);
+  const previousPlan = {
+    title: escaped(120),
+    summary: escaped(1200),
+    assumptions: Array.from({ length: 6 }, () => escaped(240)),
+    days: Array.from({ length: 21 }, (_, index) => ({
+      day: index + 1,
+      place: escaped(120),
+      activity: escaped(500),
+    })),
+    questions: Array.from({ length: 2 }, () => escaped(240)),
+  };
+  const payload = { prompt: escaped(6000), previousPlan };
+  assert.equal(planningRequestSchema.safeParse(payload).success, true);
+  const bytes = Buffer.byteLength(JSON.stringify(payload));
+  assert.ok(bytes > 130_000 && bytes <= 140_000);
+  t.mock.method(globalThis, "fetch", async () => anthropicResponse());
+  assert.equal((await POST(request(payload))).status, 200);
+});
+
 test("same-origin and bounded JSON checks reject invalid requests before charging a provider call", async (t) => {
   const calls = t.mock.method(globalThis, "fetch", async () => {
     throw new Error("unexpected request");
@@ -279,7 +414,7 @@ test("same-origin and bounded JSON checks reject invalid requests before chargin
     ],
     [request({ prompt: " " }), 400],
     [request({ prompt: "a".repeat(6001) }), 400],
-    [request({ prompt: "a".repeat(26000) }), 413],
+    [request({ prompt: "a".repeat(140001) }), 413],
     [
       request(
         { prompt: "Japan" },
@@ -287,7 +422,7 @@ test("same-origin and bounded JSON checks reject invalid requests before chargin
           headers: {
             origin,
             "content-type": "application/json",
-            "content-length": "26000",
+            "content-length": "140001",
           },
         },
       ),

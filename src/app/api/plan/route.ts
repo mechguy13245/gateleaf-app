@@ -11,7 +11,9 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 90;
-const bodyLimit = 25_000;
+// One schema-bounded plan plus a 6,000-character prompt, including worst-case
+// six-byte JSON escapes for every allowed string character and structural keys.
+const bodyLimit = 140_000;
 const headers = {
   "Cache-Control": "private, no-store, max-age=0",
   "X-Content-Type-Options": "nosniff",
@@ -23,7 +25,7 @@ export async function GET() {
   return Response.json(planningStatus(), { headers });
 }
 
-async function readPrompt(req: Request) {
+async function readPlanningRequest(req: Request) {
   if (!req.headers.get("content-type")?.startsWith("application/json"))
     throw new PlanningError(
       "Send your trip request as text.",
@@ -32,7 +34,7 @@ async function readPrompt(req: Request) {
     );
   if (Number(req.headers.get("content-length")) > bodyLimit)
     throw new PlanningError(
-      "Keep your trip request under 6,000 characters.",
+      "Keep this to one outline and up to 6,000 characters of requests and answers.",
       413,
       "planning_input",
     );
@@ -60,7 +62,7 @@ async function readPrompt(req: Request) {
       bytes += value.byteLength;
       if (bytes > bodyLimit)
         throw new PlanningError(
-          "Keep your trip request under 6,000 characters.",
+          "Keep this to one outline and up to 6,000 characters of requests and answers.",
           413,
           "planning_input",
         );
@@ -71,11 +73,13 @@ async function readPrompt(req: Request) {
     );
     if (!parsed.success)
       throw new PlanningError(
-        "Tell us a little about your Japan trip in 3–6,000 characters. Dates and bookings can wait.",
+        parsed.error.issues.some((issue) => issue.path[0] === "previousPlan")
+          ? "We could not use that outline. Your request is still here; try reworking the plan from your trip request."
+          : "Tell us a little about your Japan trip in 3–6,000 characters. Dates and bookings can wait.",
         400,
         "planning_input",
       );
-    return parsed.data.prompt;
+    return parsed.data;
   } catch (error) {
     if (req.signal.aborted)
       throw new PlanningError(
@@ -110,7 +114,7 @@ export async function POST(req: Request) {
         403,
         "planning_origin",
       );
-    const prompt = await readPrompt(req);
+    const input = await readPlanningRequest(req);
     if (planningStatus().issue)
       throw new PlanningError(
         "The trip planner is temporarily unavailable. Your request is still here; try again later or start a blank plan.",
@@ -118,7 +122,11 @@ export async function POST(req: Request) {
         "planning_access",
       );
     lease = await acquirePlanning(planningNetwork(req));
-    const plan = await planJourney(prompt, req.signal);
+    const plan = await planJourney(
+      input.prompt,
+      req.signal,
+      input.previousPlan,
+    );
     return Response.json({ plan }, { headers });
   } catch (error) {
     if (error instanceof PlanningAdmissionError)
