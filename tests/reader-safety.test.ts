@@ -211,3 +211,37 @@ test("guest counts on vouchers are allowed without exposing named guests or phon
     await assert.rejects(prepareDocument({ text: line }), /redacted/);
   }
 });
+
+test("concurrent Bedrock reads reuse the credential provider and keep each input separate", async (t) => {
+  const env = { ...process.env };
+  t.after(() => {
+    process.env = env;
+  });
+  process.env.AI_PROVIDER = "bedrock";
+  delete process.env.AWS_CREDENTIAL_EXPIRATION;
+  const clients = new Set<BedrockRuntimeClient>();
+  const commands = new Set<unknown>();
+  t.mock.method(
+    BedrockRuntimeClient.prototype,
+    "send",
+    async function (this: BedrockRuntimeClient, command: unknown) {
+      clients.add(this);
+      commands.add(command);
+      throw Object.assign(new Error("test unavailable"), {
+        name: "AccessDeniedException",
+      });
+    },
+  );
+  const results = await Promise.allSettled(
+    [text, "Stay at fictional hotel", "Visit the museum"].map((sentence) =>
+      readDocument({ text: sentence }),
+    ),
+  );
+  assert.equal(clients.size, 1);
+  assert.equal(commands.size, 3);
+  assert.ok(
+    results.every(
+      (r) => r.status === "rejected" && r.reason.code === "reader_access",
+    ),
+  );
+});

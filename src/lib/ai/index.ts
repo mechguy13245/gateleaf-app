@@ -88,54 +88,53 @@ function invalidResponse() {
   );
 }
 
+// Share the Node SDK's credential resolver across concurrent reads. Separate
+// clients can race to refresh the same temporary AWS login file. Document
+// content, commands and cancellation signals stay local to each invocation.
+let readerClient: BedrockRuntimeClient | undefined;
+
 // The only tool is a response schema. No actions or model-generated function
 // calls are executed. Neither provider falls back to a different processor.
 async function bedrock(input: Prepared, model: string, signal: AbortSignal) {
-  const client = new BedrockRuntimeClient({
+  const client = (readerClient ??= new BedrockRuntimeClient({
     region: process.env.AWS_REGION || "us-east-1",
     maxAttempts: 2,
-  });
+  }));
   const content: ContentBlock[] = input.pages.map((bytes) => ({
     image: { format: "jpeg", source: { bytes } },
   }));
   content.push({ text: prompt(input) });
-  try {
-    const result = await client.send(
-      new ConverseCommand({
-        modelId: model,
-        system: [{ text: instructions }],
-        messages: [{ role: "user", content }],
-        inferenceConfig: { maxTokens },
-        toolConfig: {
-          tools: [
-            {
-              toolSpec: {
-                name: tool.name,
-                description: tool.description,
-                inputSchema: {
-                  json: tool.schema as unknown as ToolInputSchema.JsonMember["json"],
-                },
+  const result = await client.send(
+    new ConverseCommand({
+      modelId: model,
+      system: [{ text: instructions }],
+      messages: [{ role: "user", content }],
+      inferenceConfig: { maxTokens },
+      toolConfig: {
+        tools: [
+          {
+            toolSpec: {
+              name: tool.name,
+              description: tool.description,
+              inputSchema: {
+                json: tool.schema as unknown as ToolInputSchema.JsonMember["json"],
               },
             },
-          ],
-          toolChoice: { tool: { name: tool.name } },
-        },
-      }),
-      { abortSignal: signal },
-    );
-    const calls = result.output?.message?.content?.filter(
-      (part) => part.toolUse,
-    );
-    if (
-      result.stopReason !== "tool_use" ||
-      calls?.length !== 1 ||
-      calls[0].toolUse?.name !== tool.name
-    )
-      throw invalidResponse();
-    return calls[0].toolUse.input;
-  } finally {
-    client.destroy();
-  }
+          },
+        ],
+        toolChoice: { tool: { name: tool.name } },
+      },
+    }),
+    { abortSignal: signal },
+  );
+  const calls = result.output?.message?.content?.filter((part) => part.toolUse);
+  if (
+    result.stopReason !== "tool_use" ||
+    calls?.length !== 1 ||
+    calls[0].toolUse?.name !== tool.name
+  )
+    throw invalidResponse();
+  return calls[0].toolUse.input;
 }
 
 async function anthropic(input: Prepared, model: string, signal: AbortSignal) {
