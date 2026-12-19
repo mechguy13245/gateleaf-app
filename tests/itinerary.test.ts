@@ -566,3 +566,80 @@ test("the shared planning quota also limits rewrites", async () => {
   assert.equal((await res.json()).code, "itinerary_limit");
   assert.ok(Number(res.headers.get("retry-after")) > 0);
 });
+
+test("live planner days: a vague overnight base is not printed and a shared noun survives", () => {
+  // Day texts as returned by the configured planner on 20 Dec 2026.
+  assert.equal(
+    conciseActivity(
+      "Tokyo (Haneda arrival)",
+      "Arrive, settle into accommodation in Shinjuku or Shibuya, rest or explore nearby streets. Evening: light dinner at a local ramen or tempura shop.",
+    ),
+    "Tokyo — Arrive, settle into accommodation in Shinjuku, rest. Light dinner at a local ramen shop.",
+  );
+  for (const base of [
+    "Tokyo/Kyoto transit",
+    "Overnight train",
+    "Kyoto or Osaka",
+  ])
+    assert.doesNotMatch(
+      conciseActivity(
+        "Tokyo transit day",
+        "Early afternoon train to Kyoto. Evening walk in Gion.",
+        { base },
+      ),
+      /Overnight in|Return to/,
+    );
+  assert.equal(
+    conciseActivity(
+      "Tokyo to Kanazawa",
+      "Take Shinkansen to Kanazawa. Check into ryokan or mid-range hotel.",
+    ),
+    "Tokyo to Kanazawa by Shinkansen — Check into ryokan.",
+  );
+});
+
+test("dates in a plan are never treated as places", () => {
+  assert.equal(
+    conciseActivity(
+      "Delhi to Tokyo (overnight travel)",
+      "Depart Delhi. Arrive Tokyo early morning, 4 April (local time). Settle in, rest or light exploration near accommodation.",
+    ),
+    "Delhi to Tokyo — Arrive Tokyo early morning, 4 April. Settle in, rest.",
+  );
+  assert.equal(
+    conciseActivity(
+      "Kyoto to Tokyo, then depart for Delhi (overnight travel)",
+      "Morning in Kyoto; depart by Shinkansen to Tokyo (~2 hours). Catch evening/night flight to Delhi (arrive 13 April). Return journey begins.",
+    ),
+    "Kyoto to Tokyo, then depart for Delhi — Morning in Kyoto. Depart by Shinkansen to Tokyo.",
+  );
+});
+
+test("a rewrite that only changes punctuation is not offered", () => {
+  const request = itineraryRequest(rows());
+  const result = checkItineraryReply(request, {
+    days: [
+      {
+        day: 2,
+        activity: "Tokyo. Tsukiji Outer Market, Asakusa, Senso-ji Temple.",
+      },
+      {
+        day: 6,
+        activity:
+          "Check out; travel to Kansai Airport — depart Japan on AI 315 at 13:10",
+      },
+    ],
+  });
+  assert.deepEqual(result.days, []);
+  assert.deepEqual(result.rejected, [1, 3, 4]);
+});
+
+test("a planner heading with a dash keeps a single dash in the line", () => {
+  assert.equal(
+    conciseActivity(
+      "Tokyo—Yanaka & Ueno",
+      "Walk the quiet lanes of Yanaka; picnic in Ueno Park or visit a museum if it rains.",
+    ),
+    "Tokyo, Yanaka & Ueno — Ueno Park",
+  );
+});

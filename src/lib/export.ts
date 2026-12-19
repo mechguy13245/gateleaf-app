@@ -312,6 +312,7 @@ export async function scheduleDocx(
   const markDraft = draft || !daysComplete(days);
   const period = stayPeriod(days);
   const quietColor = "4A5954";
+  const font = "Arial";
   const text = (
     value: string,
     options: { bold?: boolean; quiet?: boolean } = {},
@@ -320,6 +321,7 @@ export async function scheduleDocx(
       text: value,
       bold: options.bold,
       size: 18,
+      font,
       ...(options.quiet ? { color: quietColor } : {}),
     });
   function cell(
@@ -329,6 +331,8 @@ export async function scheduleDocx(
   ) {
     return new TableCell({
       width: { type: WidthType.DXA, size: cols[i] * 20 },
+      // Per cell as well as per table: some viewers ignore table defaults.
+      margins: { top: 80, bottom: 80, left: 100, right: 100 },
       shading: header ? { fill: "EDF3F0" } : undefined,
       children: lines.map(
         (entry) =>
@@ -405,6 +409,7 @@ export async function scheduleDocx(
                         bold: true,
                         size: 17,
                         color: "99331A",
+                        font,
                       }),
                     ],
                   }),
@@ -422,6 +427,7 @@ export async function scheduleDocx(
                     text: markDraft ? warning + "       " : "",
                     size: 17,
                     bold: true,
+                    font,
                   }),
                   new TextRun({
                     children: [
@@ -431,6 +437,7 @@ export async function scheduleDocx(
                       PageNumber.TOTAL_PAGES,
                     ],
                     size: 17,
+                    font,
                   }),
                 ],
               }),
@@ -439,14 +446,23 @@ export async function scheduleDocx(
         },
         children: [
           new Paragraph({
-            text: dateLine,
             alignment: AlignmentType.RIGHT,
             spacing: { after: 200 },
+            children: [
+              new TextRun({
+                text: dateLine,
+                size: 18,
+                font,
+                color: quietColor,
+              }),
+            ],
           }),
           new Paragraph({
             alignment: AlignmentType.CENTER,
             spacing: { after: 100 },
-            children: [new TextRun({ text: title, bold: true, size: 34 })],
+            children: [
+              new TextRun({ text: title, bold: true, size: 34, font }),
+            ],
           }),
           ...[summary, period].filter(Boolean).map(
             (value, i, all) =>
@@ -454,7 +470,12 @@ export async function scheduleDocx(
                 alignment: AlignmentType.CENTER,
                 spacing: { after: i === all.length - 1 ? 220 : 40 },
                 children: [
-                  new TextRun({ text: value, size: 19, color: quietColor }),
+                  new TextRun({
+                    text: value,
+                    size: 19,
+                    color: quietColor,
+                    font,
+                  }),
                 ],
               }),
           ),

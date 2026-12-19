@@ -73,6 +73,12 @@ const adjectives = new Set(
   ),
 );
 
+const heads = new Set(
+  "shop shops stall stalls restaurant café cafe bar counter spot area district street streets market temple shrine garden park museum house tour walk lunch dinner breakfast visit".split(
+    " ",
+  ),
+);
+
 // Keep the first concrete option of each alternative.
 function withoutAlternatives(text: string) {
   const named = text
@@ -86,7 +92,11 @@ function withoutAlternatives(text: string) {
     .replace(/\beither\s+/gi, "")
     .replace(namedAlternative, "")
     .trim();
-  const [first] = named.split(/,?\s+or\s+/i);
+  const [first, second] = named.split(/,?\s+or\s+/i);
+  // "a ramen or tempura shop" shares its noun: keep "a ramen shop".
+  const shared = /^\p{Ll}[\p{L}'’-]*\s+(\p{Ll}+)$/u.exec(second ?? "");
+  if (shared && heads.has(shared[1]) && !first.endsWith(shared[1]))
+    return (first + " " + shared[1]).trim();
   // "in a central or Shibuya-area hotel" leaves "in a central": drop that.
   const dangling =
     /\s+(?:in|at|on|near|to|for|with|of|into)\s+(?:a|an|the)\s+(\S+)$/i.exec(
@@ -134,7 +144,10 @@ const generic = new Set(
     "free optional option alternatively consider if or day days trip morning afternoon evening night " +
     "midday noon lunch dinner breakfast brunch coffee tea overnight stay sightseeing tour time leisure " +
     "traditional historic beautiful famous scenic peaceful relaxed it this that these " +
-    "those your you we our my i japan japanese please here there plus"
+    "those your you we our my i japan japanese please here there plus " +
+    "january february march april may june july august september october november december " +
+    "jan feb mar apr jun jul aug sep sept oct nov dec " +
+    "monday tuesday wednesday thursday friday saturday sunday"
   ).split(" "),
 );
 // Single words that only name a kind of place.
@@ -298,6 +311,8 @@ function heading(place: string) {
   return withoutAlternatives(
     tidy(withoutAsides(place))
       .replace(dayLabel, "")
+      // "Tokyo—Yanaka & Ueno" keeps one dash for the line: "Tokyo, Yanaka".
+      .replace(/\s*[—–]\s*/g, ", ")
       .replace(/[\s.,;:]+$/, ""),
   );
 }
@@ -305,9 +320,10 @@ function heading(place: string) {
 function overnight(base?: string) {
   const value = heading(base ?? "");
   if (!value || value.length > 40) return "";
-  // "Overnight train" or "Departure" is not a place to sleep.
+  // "Overnight train", "Departure" or "Tokyo/Kyoto transit" is not one
+  // place to sleep.
   if (
-    /\b(?:train|flight|plane|bus|ferry|overnight|airport|home|depart(?:ure)?|none|n\/a)\b/i.test(
+    /\b(?:train|flight|plane|bus|ferry|overnight|airport|home|depart(?:ure)?|transit|travel|en route|none|n\/a)\b|[/,&]|\bor\b/i.test(
       value,
     )
   )
@@ -388,10 +404,12 @@ export function conciseActivity(
           .exec(kept[0])?.[1]
           .toLowerCase() ?? "")
       : "");
+  // "Tokyo to Kanazawa by Shinkansen", but not "Kyoto to Tokyo, then
+  // depart for Delhi by Shinkansen".
+  const route =
+    /^[^,;]+\bto\b[^,;]+$/.test(head) && head.split(" ").length <= 6;
   const title =
-    head && travel && by && !containsWords(head, by)
-      ? head + " by " + by
-      : head;
+    head && route && by && !containsWords(head, by) ? head + " by " + by : head;
   const prefix = lead
     ? mentionsPlace(lead, head)
       ? lead
