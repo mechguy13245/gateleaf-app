@@ -22,7 +22,10 @@
     "eval:live": "tsx evals/run.ts --live",
     "eval:reserve": "tsx scripts/eval-reserve.ts",
     "ralph": "tsx scripts/ralph.ts",
-    "eval:report": "tsx scripts/eval-report.ts"
+    "eval:report": "tsx scripts/eval-report.ts",
+    "backup": "tsx scripts/archive.ts backup",
+    "restore": "tsx scripts/archive.ts restore",
+    "start:managed": "node scripts/supervise.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",
