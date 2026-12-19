@@ -223,7 +223,19 @@
     "id": "multiple-stays-one-file",
     "category": "guard",
     "text": "Two separate hotel reservations\nFirst booking: Maple Inn, check-in 6 June 2027, check-out 8 June 2027\nSecond booking: East Inn, check-in 8 June 2027, check-out 12 June 2027",
-    "reject": "each hotel confirmation separately"
+    "stays": [
+      {
+        "hotel": "Maple Inn",
+        "checkIn": "2027-06-06",
+        "checkOut": "2027-06-08"
+      },
+      {
+        "hotel": "East Inn",
+        "checkIn": "2027-06-08",
+        "checkOut": "2027-06-12"
+      }
+    ],
+    "absent": ["arrival", "returnDate"]
   },
   {
     "id": "private-id",

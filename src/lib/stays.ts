@@ -63,16 +63,21 @@ export function splitStays(t: Trip, sources: Source[]) {
   if (!sources.some((s) => s.fields.some((f) => isStayKey(f.key)))) return null;
   const items = staysFor(t);
   for (const src of sources) {
-    const grouped = primaryStay({});
+    // The reader numbers each stay when one source lists several. A source
+    // without numbers is one stay.
+    const groups = new Map<number, Stay>();
     for (const f of src.fields) {
       if (!isStayKey(f.key)) continue;
+      const number = f.stay ?? 0;
+      const grouped = groups.get(number) ?? primaryStay({});
+      groups.set(number, grouped);
       // Never flatten competing values from one input into the same stay.
       if (grouped[f.key] && grouped[f.key] !== f.value) return null;
       grouped[f.key] = f.value;
       grouped.origins[f.key] = src.id;
     }
-    if (!hasStay(grouped)) continue;
-    items.push(grouped);
+    for (const [, grouped] of [...groups].sort(([a], [b]) => a - b))
+      if (hasStay(grouped)) items.push(grouped);
   }
   if (items.length < 2) return null;
   const unique = items.filter(

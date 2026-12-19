@@ -44,6 +44,8 @@ export const extractionSchema = z.object({
         value: z.string().max(2000),
         evidence: line,
         page: z.number().int().min(1).max(12),
+        // Which stay a hotel field belongs to when one source lists several.
+        stay: z.number().int().min(1).max(30).optional(),
       }),
     )
     .max(80),

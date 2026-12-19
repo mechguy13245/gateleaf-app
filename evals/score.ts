@@ -21,6 +21,20 @@ export const fixture = z
           .refine((d) => !!d.date),
       )
       .optional(),
+    // One entry per stay, in printed order, for a source listing several.
+    stays: z
+      .array(
+        z
+          .strictObject({
+            hotel: z.string().min(1),
+            checkIn: z.string().min(1),
+            checkOut: z.string().min(1),
+            contact: z.string().min(1),
+          })
+          .partial(),
+      )
+      .min(2)
+      .optional(),
     reject: z.string().min(1).optional(),
   })
   .refine((f) => {
@@ -32,7 +46,8 @@ export const fixture = z
       positive.length +
       (f.absent?.length ?? 0) +
       (f.warnings?.length ?? 0) +
-      Number(!!f.days);
+      Number(!!f.days) +
+      (f.stays?.length ?? 0);
     return (
       (f.reject ? checks === 0 : checks > 0) &&
       !f.absent?.some((k) => positive.includes(k))
@@ -130,6 +145,35 @@ export function grade(
       false,
       "Warning missing",
     );
+  if (f.stays) {
+    // Group the reader's stay fields by stay number. A value attached to the
+    // wrong stay is unsafe: it would put one property's dates on another.
+    const got = new Map<number, Partial<Record<string, string>>>();
+    for (const field of output.fields)
+      if (field.stay)
+        got.set(field.stay, {
+          ...got.get(field.stay),
+          [field.key]: field.value,
+        });
+    const list = [...got].sort(([a], [b]) => a - b).map(([, stay]) => stay);
+    check(
+      "stays.length",
+      list.length === f.stays.length,
+      list.length > f.stays.length,
+      "Got " + list.length,
+    );
+    f.stays.forEach((stay, i) => {
+      for (const [k, want] of Object.entries(stay)) {
+        const value = list[i]?.[k];
+        check(
+          "stays." + i + "." + k,
+          value === want,
+          !!value,
+          JSON.stringify({ want, got: value }),
+        );
+      }
+    });
+  }
   if (f.days) {
     check(
       "days.length",
