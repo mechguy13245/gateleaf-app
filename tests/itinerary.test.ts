@@ -697,3 +697,21 @@ test("a rewrite that reverses a journey is not offered", () => {
   ])
     assert.equal(rewriteProblem(original, proposed), undefined, proposed);
 });
+
+test("a plan's numbered options keep option 1, and a first option with its own noun stays whole", () => {
+  // Day texts as returned by the configured planner on 20 Dec 2026.
+  assert.equal(
+    conciseActivity(
+      "Travel day: Kyoto to Osaka (day trip) or Kyoto to Tokyo return",
+      "Option 1 (Osaka): Quick rail trip to Osaka, explore Shinsekai street-food alley (okonomiyaki, kushikatsu), return to Kyoto evening. Option 2 (Tokyo return): If preferring final night in Tokyo, take Shinkansen back; evening exploration of a remaining neighbourhood or café.",
+    ),
+    "Travel day: Kyoto to Osaka — Shinsekai",
+  );
+  assert.equal(
+    conciseActivity(
+      "Travel day: Tokyo to Kyoto (Shinkansen)",
+      "Morning at Tokyo's favourite coffee spot or local market (last glimpse). Take Shinkansen to Kyoto (2.5 hours). Afternoon arrival and neighbourhood walk around ryokan or hotel base.",
+    ),
+    "Travel day: Tokyo to Kyoto by Shinkansen — Morning at Tokyo's favourite coffee spot.",
+  );
+});

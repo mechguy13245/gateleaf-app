@@ -99,7 +99,8 @@ function withoutAlternatives(text: string) {
   const [first, second] = named.split(/,?\s+or\s+/i);
   // "a ramen or tempura shop" shares its noun: keep "a ramen shop".
   const shared = /^\p{Ll}[\p{L}'’-]*\s+(\p{Ll}+)$/u.exec(second ?? "");
-  if (shared && sharedNoun(shared[1]) && !first.endsWith(shared[1]))
+  const ownNoun = sharedNoun(first.split(" ").at(-1)?.toLowerCase() ?? "");
+  if (shared && sharedNoun(shared[1]) && !ownNoun && !first.endsWith(shared[1]))
     return (first + " " + shared[1]).trim();
   // "in a central or Shibuya-area hotel" leaves "in a central": drop that.
   const dangling =
@@ -116,22 +117,27 @@ function withoutAlternatives(text: string) {
 }
 
 function clauses(text: string) {
-  return tidy(withoutAsides(text))
-    .replace(/\s*[—–]\s*/g, ", ")
-    .split(/(?<=[.!?;])\s+|\s*;\s*/)
-    .flatMap((sentence) =>
-      sentence.split(
-        /\s+(?=(?:(?:early|late)\s+)?(?:morning|afternoon|evening|night)\b[^.:]{0,24}:)/i,
-      ),
-    )
-    .map((clause) =>
-      clause
-        .replace(dayLabel, "")
-        .replace(timeLabel, "")
-        .replace(/^[\s,.:;]+|[\s,.:;]+$/g, "")
-        .trim(),
-    )
-    .filter(Boolean);
+  return (
+    tidy(withoutAsides(text))
+      // "Option 1: ... Option 2: ..." is a choice: keep the first option.
+      .split(/\b(?:option|alternative)\s*(?:[2-9]|two|three|b)\b/i)[0]
+      .replace(/\b(?:option|alternative)\s*(?:1|one|a)\s*[:.)-]?\s*/gi, "")
+      .replace(/\s*[—–]\s*/g, ", ")
+      .split(/(?<=[.!?;])\s+|\s*;\s*/)
+      .flatMap((sentence) =>
+        sentence.split(
+          /\s+(?=(?:(?:early|late)\s+)?(?:morning|afternoon|evening|night)\b[^.:]{0,24}:)/i,
+        ),
+      )
+      .map((clause) =>
+        clause
+          .replace(dayLabel, "")
+          .replace(timeLabel, "")
+          .replace(/^[\s,.:;]+|[\s,.:;]+$/g, "")
+          .trim(),
+      )
+      .filter(Boolean)
+  );
 }
 
 // Capitalized words that start sentences or describe a trip generically.
@@ -162,6 +168,11 @@ const kinds = new Set(
 );
 const transport =
   /\b(?:Shinkansen|Limited Express|Express|Nozomi|Hikari|Kodama|Thunderbird|Haruka|Skyliner|Romancecar|Kagayaki|Hakutaka|Tsubasa|Hayabusa)\b/;
+const journeyWords = new Set(
+  "take the a to from via by depart departure leave arrive arrival travel transfer head return back catch ride board train bullet ferry bus flight plane shinkansen express limited local then and direct directly journey rail line".split(
+    " ",
+  ),
+);
 // "Limited Express Thunderbird to Kyoto" opens with the journey itself.
 const transportLead =
   /^(?:(?:the|a)\s+)?(?:\p{Lu}[\p{L}'’-]*\s+){0,3}(?:[Ss]hinkansen|[Ee]xpress|[Tt]rain|[Ff]erry|[Bb]us|[Ff]light|[Pp]lane)\b/u;
@@ -240,7 +251,7 @@ function namesIn(clause: string, proper: Set<string>) {
     // dinner") is not evidence of a name.
     const lone =
       run.length === 1 &&
-      first === 0 &&
+      (first === 0 || /[.:;!?]/.test(tokens[first]?.gap ?? "")) &&
       !placeSuffix.test(run[0]) &&
       !proper.has(key(run[0]));
     if (run.length && !lone) runs.push(run.join(" "));
@@ -312,12 +323,14 @@ function fit(items: string[], separator: string, budget: number) {
 }
 
 function heading(place: string) {
-  return withoutAlternatives(
+  // "Kyoto to Osaka or Kyoto to Tokyo return" keeps its first option whole.
+  return (
     tidy(withoutAsides(place))
       .replace(dayLabel, "")
+      .split(/,?\s+or\s+/i)[0]
       // "Tokyo—Yanaka & Ueno" keeps one dash for the line: "Tokyo, Yanaka".
       .replace(/\s*[—–]\s*/g, ", ")
-      .replace(/[\s.,;:]+$/, ""),
+      .replace(/[\s.,;:]+$/, "")
   );
 }
 
@@ -388,25 +401,47 @@ export function conciseActivity(
   let lead = "";
   if (!travel && kept[0] && movement.test(kept[0]))
     lead = capitalize(kept.shift()!);
-  // On a travel day ("Tokyo to Kanazawa") an opening "Take the train to
-  // Kanazawa" only restates the heading; its mode of transport is kept.
-  const restates =
-    travel &&
-    !!kept[0] &&
-    (movement.test(kept[0]) || transportLead.test(kept[0]));
-  // Later journeys on a single-city day are not sights.
-  const moves = travel ? [] : kept.filter((clause) => movement.test(clause));
-  const sights = travel
-    ? kept.slice(restates ? 1 : 0)
-    : kept.filter((clause) => !movement.test(clause));
-  const journey = restates ? kept[0] : "";
-  const point = (word: string) =>
+  // On a travel day ("Tokyo to Kanazawa") a "Take the Shinkansen to
+  // Kanazawa (via Nagoya)" clause only restates the route: it supplies the
+  // transport, origin and stop, and is never mined for sights.
+  // "Tokyo to Kanazawa by Shinkansen", but not "Kyoto to Tokyo, then
+  // depart for Delhi by Shinkansen".
+  const route =
+    travel && /^[^,;]+\bto\b[^,;]+$/.test(head) && head.split(" ").length <= 6;
+  const point = (clause: string, word: string) =>
     new RegExp(
       "\\b" + word + "\\s+(" + name + "(?:\\s+" + name + ")*)",
       "u",
-    ).exec(journey)?.[1] ?? "";
-  const via = point("via");
-  const origin = point("from");
+    ).exec(clause)?.[1] ?? "";
+  const isJourney = (clause: string) => {
+    if (!movement.test(clause) && !transportLead.test(clause)) return false;
+    const points = [point(clause, "via"), point(clause, "from")];
+    const found = namesIn(clause, new Set(proper));
+    if (
+      !found.every(
+        (n) =>
+          transport.test(n) ||
+          containsWords(head, n) ||
+          points.some((p) => p && containsWords(p, n)),
+      )
+    )
+      return false;
+    // "Arrive Tokyo early morning, 4 April" says more than the route.
+    let rest = " " + clause.toLowerCase() + " ";
+    for (const n of found) rest = rest.replace(n.toLowerCase(), " ");
+    return !rest
+      .split(/[^\p{L}\p{N}]+/u)
+      .some((w) => w && !journeyWords.has(w) && !containsWords(head, w));
+  };
+  // Only a plain "A to B" title can carry the journey's transport and stop.
+  const journey = route ? (kept.find(isJourney) ?? "") : "";
+  // Later journeys on a single-city day are not sights.
+  const moves = travel ? [] : kept.filter((clause) => movement.test(clause));
+  const sights = travel
+    ? kept.filter((clause) => !route || !isJourney(clause))
+    : kept.filter((clause) => !movement.test(clause));
+  const via = point(journey, "via");
+  const origin = point(journey, "from");
   const found = extract(sights, [head, lead, journey].join(" "), proper);
   const names = found.names;
   const by =
@@ -417,10 +452,6 @@ export function conciseActivity(
           .toLowerCase())) ||
     found.by ||
     "";
-  // "Tokyo to Kanazawa by Shinkansen", but not "Kyoto to Tokyo, then
-  // depart for Delhi by Shinkansen".
-  const route =
-    /^[^,;]+\bto\b[^,;]+$/.test(head) && head.split(" ").length <= 6;
   // "Travel to Kyoto" + "from Takayama" reads "Travel from Takayama to Kyoto".
   const from =
     origin && route && !containsWords(head, origin)
