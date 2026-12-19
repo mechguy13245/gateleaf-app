@@ -5,7 +5,7 @@ import {
   unfinishedWork,
   updateChecklist,
 } from "@/lib/traveler-progress";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
   ArrowRight,
   Copy,
@@ -25,89 +25,49 @@ import {
   groupBookingReminder,
 } from "@/lib/rules";
 import { fmt, person } from "@/lib/trip";
-import type { Action, Person, Reply } from "@/lib/types";
+import type { Person } from "@/lib/types";
+import { shareTrip } from "@/lib/shared-trip";
+import { JoinSummary, type JoinPreview } from "./AuthDialog";
+import { displayName, possessive } from "./SharedTrip";
 import styles from "./People.module.css";
 
 function aliasKey(name: string) {
   return name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
 }
 
+// GL-041/GL-043: a signed-in traveler confirms joining. The summary says what
+// they will see and what the organizer sees about them.
 export function InvitationPreview({
-  token,
-  username,
-  request,
+  preview,
   busy,
   accept,
+  retry,
 }: {
-  token: string;
-  username: string;
-  request: (action: Action, username: string) => Promise<Reply>;
+  preview?: JoinPreview;
   busy: boolean;
   accept: () => Promise<void>;
+  retry: () => void;
 }) {
-  const [attempt, retry] = useState(0);
-  const [result, setResult] = useState<{
-    token: string;
-    username: string;
-    attempt: number;
-    preview?: Reply["invitation"];
-    error?: string;
-  }>();
-  useEffect(() => {
-    let current = true;
-    request({ action: "previewInvite", token }, username)
-      .then(({ invitation }) => {
-        if (!invitation) throw Error("Invitation unavailable.");
-        if (current)
-          setResult({ token, username, attempt, preview: invitation });
-      })
-      .catch((error) => {
-        if (current)
-          setResult({
-            token,
-            username,
-            attempt,
-            error:
-              error instanceof Error
-                ? error.message
-                : "Couldn’t check the invitation.",
-          });
-      });
-    return () => {
-      current = false;
-    };
-  }, [token, username, attempt, request]);
-  if (
-    result?.token !== token ||
-    result.username !== username ||
-    result.attempt !== attempt
-  )
+  if (!preview?.invitation && !preview?.error)
     return <p role="status">Checking the invitation…</p>;
-  if (!result.preview)
+  if (!preview.invitation)
     return (
       <>
-        <p role="alert">{result.error}</p>
-        <button className="border-btn" onClick={() => retry(attempt + 1)}>
-          Try again
-        </button>
+        <p role="alert">{preview.error}</p>
+        {/expired|already been used/i.test(preview.error ?? "") ? (
+          <p>Ask the person who invited you for a new link.</p>
+        ) : (
+          <button className="border-btn" onClick={retry}>
+            Try again
+          </button>
+        )}
       </>
     );
   return (
     <>
-      <p>
-        <strong>{result.preview.organizer}</strong> invited you to{" "}
-        <strong>{result.preview.title}</strong>.
-      </p>
-      <p>
-        The organizer will see your username and the progress you choose to
-        share. Your bookings, documents, checklist and filing record stay
-        private.
-      </p>
-      <p>
-        You’ll start with an empty workspace and enter your own travel dates.
-      </p>
+      <JoinSummary invitation={preview.invitation} />
       <button className="primary" disabled={busy} onClick={accept}>
-        Accept invitation
+        Join trip
       </button>
     </>
   );
@@ -156,12 +116,39 @@ const details = [
   ],
 ] as const;
 
+const sharedParts = (trip: App["trip"]) => {
+  const view = shareTrip(trip, "");
+  return [
+    view.plan &&
+      "Plan · " +
+        view.plan.days.length +
+        (view.plan.days.length === 1 ? " day" : " days"),
+    Object.keys(view.flights).length && "Flight dates",
+    view.stays.length &&
+      view.stays.length + (view.stays.length === 1 ? " stay" : " stays"),
+    view.days.length &&
+      "Itinerary · " +
+        view.days.length +
+        (view.days.length === 1 ? " day" : " days"),
+  ].filter((part): part is string => !!part);
+};
+function names(list: string[]) {
+  const shown = list.map((name) => (name.includes("+") ? "A traveler" : name));
+  return shown.length < 2
+    ? shown.join("")
+    : shown.slice(0, -1).join(", ") + " and " + shown.at(-1);
+}
+
 function Sharing({ app }: { app: App }) {
   const { workspace, trip, busy, send } = app;
   const members = workspace.members[trip.id] || [];
   const self = members.find((m) => m.username === workspace.user?.username);
+  const companions = members.filter((m) => !m.owner);
+  const organizer = displayName(members.find((m) => m.owner)?.username);
+  const sharing = workspace.sharing?.[trip.id] ?? true;
   const [link, show] = useState("");
   const [pending, setPending] = useState<string[]>([]);
+  const [leaving, setLeaving] = useState(false);
   async function share(done: boolean) {
     setPending([]);
     await send({ action: "status", tripId: trip.id, done });
@@ -171,12 +158,37 @@ function Sharing({ app }: { app: App }) {
     if (r?.token)
       show(location.origin + "/#join=" + encodeURIComponent(r.token));
   }
+  async function toggle(shared: boolean) {
+    if (await send({ action: "sharing", tripId: trip.id, shared }))
+      app.notice(
+        shared
+          ? "Trip details are shared with your group"
+          : "Trip details are no longer shared",
+      );
+  }
+  const owner = !!self?.owner;
+  const parts = owner && sharing ? sharedParts(trip) : [];
   return (
     <section className="card pad stack">
-      <PanelTitle title="Private invitations">
-        {self && !self.owner
-          ? "Your organizer can see your username and the status you share."
-          : "Invite another adult to a separate workspace. Only your trip name, usernames and shared progress are visible."}
+      <PanelTitle
+        title={self && !owner ? "Travelling together" : "Share this trip"}
+      >
+        {self && !owner
+          ? sharing
+            ? organizer +
+              " shares the plan, flights, hotels and itinerary with you. " +
+              organizer +
+              " sees your username and the progress you share — never your documents or checklist."
+            : organizer +
+              " isn’t sharing trip details right now. " +
+              organizer +
+              " sees your username and the progress you share — never your documents or checklist."
+          : !sharing
+            ? "Trip details aren’t shared. People in this trip see only its name, usernames and progress. Your documents and checklist stay private."
+            : companions.length
+              ? names(companions.map((m) => m.username)) +
+                " will see your plan, flights, hotels and itinerary. Your documents and checklist stay private."
+              : "People you invite get their own private account and will see your plan, flights, hotels and itinerary. Your documents and checklist stay private."}
       </PanelTitle>
       {app.demo ? (
         <Notice>Invitations are disabled for this example.</Notice>
@@ -189,6 +201,35 @@ function Sharing({ app }: { app: App }) {
         </button>
       ) : (
         <>
+          {owner && (
+            <div className={styles.shared}>
+              {sharing ? (
+                <>
+                  <strong>What they see</strong>
+                  <p>
+                    {parts.length
+                      ? parts.join(" · ")
+                      : "Nothing yet. Your plan, flights, hotels and itinerary appear for them as you add them."}
+                  </p>
+                  <button
+                    className="link"
+                    disabled={busy}
+                    onClick={() => void toggle(false)}
+                  >
+                    Stop sharing trip details
+                  </button>
+                </>
+              ) : (
+                <button
+                  className="border-btn"
+                  disabled={busy}
+                  onClick={() => void toggle(true)}
+                >
+                  Share plan, flights, hotels and itinerary
+                </button>
+              )}
+            </div>
+          )}
           {members.map((m) => (
             <div className="row split wrap" key={m.username}>
               <strong>
@@ -237,7 +278,7 @@ function Sharing({ app }: { app: App }) {
               </button>
             </Modal>
           )}
-          {self.owner && members.length < 5 && (
+          {owner && members.length < 5 && (
             <>
               {!link ? (
                 <button className="primary" disabled={busy} onClick={invite}>
@@ -271,7 +312,8 @@ function Sharing({ app }: { app: App }) {
                 </>
               )}
               <p className="fine">
-                Anyone with the unused link can join once within 24 hours. A new
+                Anyone with the unused link can join once within 24 hours
+                {sharing ? " and will see the trip details above" : ""}. A new
                 link replaces your previous invitation.
               </p>
               <button
@@ -301,6 +343,42 @@ function Sharing({ app }: { app: App }) {
             <RefreshCw />
             Refresh progress
           </button>
+          {!owner && (
+            <button className="link red" onClick={() => setLeaving(true)}>
+              Leave this trip
+            </button>
+          )}
+          {leaving && (
+            <Modal
+              title={"Leave " + possessive(organizer) + " trip?"}
+              close={() => setLeaving(false)}
+            >
+              <p>
+                You’ll keep your own trip, documents and checklist, including
+                anything you copied. You’ll stop seeing {possessive(organizer)}{" "}
+                updates, and{" "}
+                {organizer === "Your organizer" ? "they" : organizer} will no
+                longer see your progress.
+              </p>
+              <button
+                className="danger"
+                disabled={busy}
+                onClick={async () => {
+                  if (await send({ action: "leave", tripId: trip.id })) {
+                    setLeaving(false);
+                    app.notice(
+                      "You left the trip. Your own copy is still here.",
+                    );
+                  }
+                }}
+              >
+                Leave trip
+              </button>
+              <button className="border-btn" onClick={() => setLeaving(false)}>
+                Stay in the trip
+              </button>
+            </Modal>
+          )}
         </>
       )}
     </section>
