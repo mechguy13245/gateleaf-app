@@ -74,15 +74,18 @@ export function decoderLaunch(root = process.cwd()) {
   const cwd = real(root);
   const reads = new Set([named, worker]);
   // The worker resolves packages beside its own real location; the app
-  // resolves them beside its working directory.
+  // resolves them beside its working directory. These paths only become
+  // the child's permission flags; outputFileTracingIncludes ships the files,
+  // so keep the bundler from tracing the whole project for them.
   for (const base of new Set([
     root,
     cwd,
     path.resolve(path.dirname(worker), "../../.."),
   ]))
     for (const name of ["node_modules", "package.json"]) {
-      reads.add(path.join(base, name));
-      reads.add(real(path.join(base, name)));
+      const target = path.join(/*turbopackIgnore: true*/ base, name);
+      reads.add(target);
+      reads.add(real(target));
     }
   return { worker, cwd, reads: [...reads] };
 }
