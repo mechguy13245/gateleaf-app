@@ -15,6 +15,8 @@ import { DatabaseSync } from "node:sqlite";
 import { GET as health } from "../src/app/api/health/route";
 import { database } from "../src/lib/server/db";
 import { handleWorkspace } from "../src/lib/store";
+import { currentUser } from "../src/lib/server/auth";
+import { shareTrip } from "../src/lib/server/shares";
 import { newTrip } from "../src/lib/trip";
 const dir = mkdtempSync(join(tmpdir(), "gateleaf-ops-"));
 process.env.GATELEAF_DATA_DIR = dir;
@@ -60,6 +62,11 @@ test("restore to a fresh directory validates every trip and drops stale credenti
   const trip = newTrip("Private Nara trip");
   await send({ action: "save", trip });
   await send({ action: "invite", tripId: trip.id });
+  const owner = await currentUser(new Request(origin, { headers: { cookie } }));
+  await shareTrip(owner!, trip.id, {
+    title: "Synthetic Nara plan",
+    days: [{ day: 1, place: "Nara", activity: "Deer park walk." }],
+  });
   const empty = mkdtempSync(join(dir, "other-"));
   new DatabaseSync(join(empty, "gateleaf.sqlite")).close();
   assert.equal(archive(["restore", empty, out]).status, 1);
@@ -80,7 +87,7 @@ test("restore to a fresh directory validates every trip and drops stale credenti
   assert.equal(statSync(file).mode & 0o777, 0o600);
   assert.ok(!readFileSync(file).includes(trip.title));
   const restored = new DatabaseSync(file, { readOnly: true });
-  for (const name of ["sessions", "recovery", "invitations"]) {
+  for (const name of ["sessions", "recovery", "invitations", "plan_shares"]) {
     assert.ok(
       database()
         .prepare("SELECT 1 FROM " + name)

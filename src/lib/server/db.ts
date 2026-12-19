@@ -108,6 +108,21 @@ function initialize() {
       expires INTEGER NOT NULL
     ) STRICT;
   `);
+  // Read-only plan links (shares.ts). Deleting or expiring the trip removes them.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS plan_shares (
+      digest TEXT PRIMARY KEY,
+      account TEXT NOT NULL,
+      trip TEXT NOT NULL,
+      token TEXT NOT NULL,
+      data TEXT NOT NULL,
+      updated INTEGER NOT NULL,
+      expires INTEGER NOT NULL,
+      UNIQUE(account, trip),
+      FOREIGN KEY(account, trip) REFERENCES trips(account, id) ON DELETE CASCADE
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS plan_shares_expiry ON plan_shares(expires);
+  `);
   // A key mismatch must not create duplicate accounts or overwrite existing ciphertext.
   const keyCheck = createHmac("sha256", key)
     .update("gateleaf key check v1")
@@ -214,7 +229,7 @@ function postgresSql(sql: string) {
   let result = sql
     .replace(/\?/g, () => "$" + ++index)
     .replace(
-      /\b(FROM|JOIN|UPDATE|INTO|TABLE)\s+(users|google_identities|recovery|sessions|trips|invitations|limits|metrics|key_check)\b/gi,
+      /\b(FROM|JOIN|UPDATE|INTO|TABLE)\s+(users|google_identities|recovery|sessions|trips|invitations|limits|metrics|key_check|plan_shares)\b/gi,
       (_, keyword: string, table: string) => keyword + " gateleaf." + table,
     )
     .replace(/\browid\b/g, "created_order")

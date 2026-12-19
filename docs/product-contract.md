@@ -55,6 +55,7 @@ The document-first default is superseded as the required product entry experienc
 - **Separate travelers:** managed people within one account and invited adults in separate accounts are different relationships. Invitations share declared progress, not another person's private paperwork.
 - **Predictable persistence:** identify guest-only and unsaved states, preserve saved drafts, and explain destructive actions and expiry.
 - **Local account boundaries:** signing out of or deleting Gateleaf must not sign out other applications or delete the shared identity.
+- **Provisional, outline-only sharing:** a plan PDF, share-sheet message or link carries only the provisional outline with its "no bookings are confirmed" note. It never includes the request, brief answers, documents, people or account data. A link needs a signed-in owner of a saved trip, shows its end date, can be stopped and ends with its trip (GL-051–GL-053).
 - **Honest availability:** pricing plans, unimplemented capabilities and release status must be labeled accurately. A queued or quota-blocked deployment is not live.
 
 Implementation details and limits are recorded in GL-003 through GL-013, their GL-017–GL-030 amendments, and the linked operations guide. Save feedback must distinguish the fictional example, guest tab and saved private trip. Schedule guidance must support the selected task while labeling live filing requests as trip-wide reminders. Export feedback shows readable dates/day counts; identifying revisions may remain in filenames.

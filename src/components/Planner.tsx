@@ -1,17 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowRight, Download, MapPinned } from "lucide-react";
+import { ArrowRight, MapPinned } from "lucide-react";
 import {
   planningBriefSchema,
   planningPlanSchema,
   missingPlanningContext,
 } from "@/lib/planning";
-import {
-  planText,
-  refinePrompt,
-  applyPlanningDays,
-} from "@/lib/planning-draft";
+import { refinePrompt, applyPlanningDays } from "@/lib/planning-draft";
 import { privateDraft } from "@/lib/draft-privacy";
-import { download, type App } from "./shared";
+import type { App } from "./shared";
+import PlanShare from "./PlanShare";
 import PlanningQuestions from "./PlanningQuestions";
 import { completeDateDuration } from "@/lib/planning-dates";
 import PlanningProgress from "./PlanningProgress";
@@ -393,13 +390,14 @@ export default function Planner({
                 {outline.title}
               </h2>
             </div>
-            <button
-              type="button"
-              className="border-btn"
-              onClick={() => download("Japan-trip-plan.txt", planText(outline))}
-            >
-              <Download /> Download plan
-            </button>
+            <PlanShare
+              plan={outline}
+              tripId={app.trip.id}
+              tripSaved={!!app.workspace.user && app.trip.version > 0}
+              username={app.workspace.user?.username ?? null}
+              demo={app.demo}
+              onSignIn={app.auth}
+            />
           </div>
           <p>{outline.summary}</p>
           <p className={styles.disclaimer}>
