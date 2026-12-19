@@ -65,12 +65,14 @@ import { nextStep } from "@/lib/guidance";
 import Checks from "./Checks";
 import Schedule from "./Schedule";
 import { People, Filing, InvitationPreview } from "./People";
+import Pricing from "./Pricing";
 
 type Dialog =
   | "login"
   | "recovery"
   | "register"
   | "account"
+  | "pricing"
   | "trips"
   | "privacy"
   | "erase"
@@ -173,6 +175,7 @@ export default function Gateleaf() {
   const [entered, setEntered] = useState(false);
   const [demo, setDemo] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
+  const pricingButton = useRef<HTMLButtonElement>(null);
   const [invite, setInvite] = useState("");
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -397,6 +400,7 @@ export default function Gateleaf() {
         const resume = position(w.trips);
         const start = location.hash === "#start";
         const signin = location.hash === "#signin";
+        const pricing = location.hash === "#pricing";
         const initial = start
           ? newTrip()
           : (resume?.trip ?? w.trips[0] ?? newTrip());
@@ -410,8 +414,9 @@ export default function Gateleaf() {
         );
         if (!location.hash) focusEditor(resume?.field ?? initial.editing);
         const code = new URLSearchParams(location.hash.slice(1)).get("join");
-        if (start || signin) {
+        if (start || signin || pricing) {
           if (signin && !w.user) setDialog("login");
+          if (pricing) setDialog("pricing");
           history.replaceState(null, "", location.pathname + location.search);
         } else if (code) {
           setInvite(code);
@@ -458,6 +463,10 @@ export default function Gateleaf() {
       .catch(() => {
         if (current) {
           select(newTrip());
+          if (location.hash === "#pricing") {
+            setDialog("pricing");
+            history.replaceState(null, "", location.pathname + location.search);
+          }
           setProblem(
             "Couldn’t connect to your workspace. Guest mode is still available.",
           );
@@ -890,6 +899,13 @@ export default function Gateleaf() {
               My trips
             </button>
             <button
+              ref={pricingButton}
+              onClick={() => open("pricing")}
+              aria-haspopup="dialog"
+            >
+              Pricing
+            </button>
+            <button
               className="help"
               aria-label="Help and privacy"
               onClick={() => open("privacy")}
@@ -1305,10 +1321,21 @@ export default function Gateleaf() {
           </form>
         </Modal>
       )}
+      {dialog === "pricing" && (
+        <Pricing
+          close={() => {
+            open(null);
+            requestAnimationFrame(() => pricingButton.current?.focus());
+          }}
+        />
+      )}
       {dialog === "account" && (
         <Modal title={active?.username || "Account"} close={() => open(null)}>
           {warning}
           <p>Documents and filing records are private to this account.</p>
+          <button className="border-btn" onClick={() => open("pricing")}>
+            View plans and pricing
+          </button>
           {active?.provider === "google" ? (
             <p>You sign in with Google. Use Google to recover access.</p>
           ) : (

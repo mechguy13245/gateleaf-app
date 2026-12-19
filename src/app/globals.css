@@ -740,6 +740,59 @@ dialog::backdrop {
 .modalhead .icon {
   margin-right: -9px;
 }
+.pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.pricing-card {
+  padding: 20px 16px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--bg);
+}
+.pricing-card .pricing-price {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px;
+  margin: 14px 0 7px;
+}
+.pricing-price strong {
+  font: 550 37px/1.1 var(--display);
+  letter-spacing: -1px;
+}
+.pricing-price span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.pricing-card p.muted {
+  font-size: 12px;
+}
+.pricing-availability {
+  padding: 15px 17px;
+  border-radius: 10px;
+  background: #eef3e9;
+}
+.pricing-availability p {
+  margin-top: 5px;
+}
+.pricing-pilot ul {
+  display: grid;
+  gap: 9px;
+  list-style: none;
+  padding: 0;
+  margin: 14px 0;
+}
+.pricing-pilot li {
+  display: flex;
+  align-items: start;
+  gap: 9px;
+  font-size: 14px;
+}
+.pricing-pilot li svg {
+  margin-top: 2px;
+}
 .entry,
 .task,
 .fact {
@@ -958,7 +1011,11 @@ details p {
     margin-bottom: 16px;
   }
   .bar > .shell {
-    height: 66px;
+    height: auto;
+    min-height: 66px;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding-block: 14px;
   }
   .brand {
     font-size: 25px;
@@ -975,6 +1032,11 @@ details p {
   .bar .nav {
     gap: 14px;
     font-size: 13px;
+    width: 100%;
+    justify-content: space-between;
+  }
+  .pricing-grid {
+    grid-template-columns: 1fr;
   }
   .nav .help,
   .nav .user,
