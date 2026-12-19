@@ -11,7 +11,13 @@ import {
   reconcileDates,
 } from "../src/lib/schedule-review";
 import { staysFor } from "../src/lib/stays";
-import { newTrip, makeDays } from "../src/lib/trip";
+import {
+  daysComplete,
+  findings,
+  readyForReview,
+  reviewField,
+} from "../src/lib/rules";
+import { applyEvidence, newTrip, makeDays } from "../src/lib/trip";
 
 const facts = {
   arrival: "2027-04-12",
@@ -135,4 +141,60 @@ test("shortening a stay previews every removed row and keeps matching custom pla
   assert.equal(next?.days[2].contact, "My own contact");
   assert.equal(t.days.length, 5);
   assert.equal(reconcileDates(t), undefined);
+});
+
+test("a conflicting hotel needs an explicit decision separate from the general review", () => {
+  const t = make();
+  t.days[1].accommodation = "Hotel Dawn, Osaka";
+  t.reviewed = true;
+  assert.equal(readyForReview(t), false);
+  assert.deepEqual(reviewField(t, "row-hotel"), [1, "accommodation"]);
+  const approved = acceptHotel(t, t.days[1], staysFor(t)[0]);
+  assert.equal(approved.reviewed, false);
+  assert.ok(readyForReview(approved));
+  approved.days[1].accommodation = "Hotel Dawn, Nagoya";
+  assert.equal(readyForReview(approved), false);
+});
+
+test("truncated stays and manually edited dates never produce a complete reviewed schedule", () => {
+  const t = make();
+  t.days[1].activity = "14 Apr: visit Kyoto";
+  assert.equal(daysComplete(t.days), false);
+  assert.equal(readyForReview(t), false);
+  assert.deepEqual(reviewField(t, "row-activity-date"), [1, "activity"]);
+  t.days[1].activity = "13 Apr: visit Kyoto";
+  assert.ok(readyForReview(t));
+  t.days[0].contact = "desk@maple.";
+  assert.deepEqual(reviewField(t, "row-contact-format"), [0, "contact"]);
+  assert.equal(daysComplete(t.days), false);
+  assert.ok(findings(t).some((f) => f.id === "row-contact-format"));
+  t.facts = { ...facts, contact: "+81" };
+  t.days[0].contact = "+81";
+  assert.ok(findings(t).some((f) => f.id === "contact-format"));
+  assert.equal(readyForReview(t), false);
+});
+
+test("shortening departure never asks for another hotel on the new departure day", () => {
+  const t = make();
+  const shorten = applyEvidence(
+    t,
+    { ...facts, returnDate: "2027-04-15", checkOut: "2027-04-15" },
+    {},
+    [],
+  );
+  assert.ok(findings(shorten).some((f) => f.id === "row-dates"));
+  assert.ok(!findings(shorten).some((f) => f.id === "row-gaps"));
+  const fixed = { ...shorten, days: reconcileDates(shorten)!.days };
+  assert.equal(fixed.days.at(-1)?.accommodation, "");
+  assert.ok(readyForReview(fixed));
+});
+
+test("editing a stay alerts the traveler to the old hotel mentioned in a plan", () => {
+  const t = make();
+  t.days[1].activity = "Leave bags at Hotel Dawn";
+  const edited = applyEvidence(t, { ...facts, hotel: "Moon Hotel" }, {}, []);
+  assert.deepEqual(reviewField(edited, "row-activity-hotel"), [1, "activity"]);
+  assert.equal(readyForReview(edited), false);
+  edited.days[1].activity = "Leave bags at Moon Hotel";
+  assert.ok(readyForReview(edited));
 });

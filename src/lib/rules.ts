@@ -1,6 +1,12 @@
 import { validDate, staySummary, staysFor, staysAt } from "./stays";
 import type { Day, FieldKey, Person, Stay, Trip } from "./types";
 import { clean, compareLayout, dayCells, unsafeText } from "./packet/layout";
+import {
+  conflictingPlan,
+  hotelConfirmed,
+  incompleteContact,
+  oldHotel,
+} from "./schedule-review";
 
 export type Finding = {
   id: string;
@@ -105,19 +111,19 @@ export function checklist(person: Person): ChecklistItem[] {
   if (person.taxReturn === "yes") {
     put(
       "tax-return",
-      "Income tax return",
+      "Income tax return" + (person.student ? " (applicant)" : ""),
       "Set aside your latest income tax return. Keep it offline.",
     );
   } else if (person.taxReturn === "no") {
     put(
       "bank-statement",
-      "Six months of bank statements",
-      "The Delhi list gives this alternative when the latest income tax return is unavailable. Keep statements offline.",
+      "Six months of bank statements" + (person.student ? " (applicant)" : ""),
+      "Use the applicant’s own statements if their latest income tax return is unavailable. Keep them offline.",
     );
   } else {
     put(
       "financial",
-      "Financial records",
+      "Financial records" + (person.student ? " (applicant)" : ""),
       "Keep your latest income tax return offline, or six months of bank statements if it is unavailable.",
     );
   }
@@ -130,7 +136,7 @@ export function checklist(person: Person): ChecklistItem[] {
     put(
       "student-finances",
       "Parent or spouse financial records",
-      "For the standard student paperwork, check their latest tax return or, if unavailable, their last six months of bank statements. Keep these offline.",
+      "These are the parent’s or spouse’s records. Check their latest tax return or, if unavailable, six months of their bank statements. Confirm with VFS which records apply to your situation.",
     );
   }
   if (person.withDependent) {
@@ -225,7 +231,11 @@ export function bookingContactForReview(
   const booked = staysAt(places, day.date);
   if (booked.length !== 1) return;
   const contact = booked[0].contact;
-  if (!blank(contact) && contactKey(day.contact) !== contactKey(contact))
+  if (
+    !blank(contact) &&
+    !incompleteContact(contact) &&
+    contactKey(day.contact) !== contactKey(contact)
+  )
     return contact;
 }
 
@@ -243,6 +253,8 @@ export function daysComplete(days: Day[]) {
     days.every(
       (day, i) =>
         !missing(day, i === days.length - 1).length &&
+        !incompleteContact(day.contact) &&
+        !conflictingPlan(day) &&
         !dayCells(day).some(unsafeText),
     )
   );
@@ -276,6 +288,42 @@ export function bookingHotelDiffers(day: Day, places: Stay[]) {
     name !== hotel &&
     !name.startsWith(hotel + " ") &&
     !hotel.startsWith(name + " ")
+  );
+}
+
+export function conflictedHotel(trip: Trip, day: Day, places = staysFor(trip)) {
+  if (!bookingHotelDiffers(day, places)) return;
+  const booking = staysAt(places, day.date)[0];
+  if (!hotelConfirmed(trip, day, booking.hotel)) return booking;
+}
+
+export function reviewField(
+  trip: Trip,
+  id: string,
+): [number, keyof Day] | undefined {
+  const places = staysFor(trip);
+  for (const [i, row] of trip.days.entries()) {
+    if (id === "row-hotel" && conflictedHotel(trip, row, places))
+      return [i, "accommodation"];
+    if (id === "row-activity-date" && conflictingPlan(row))
+      return [i, "activity"];
+    if (id === "row-activity-hotel" && oldHotel(trip, row))
+      return [i, "activity"];
+    if (id === "row-contact-format" && incompleteContact(row.contact))
+      return [i, "contact"];
+  }
+}
+
+export function blocksReview(f: Finding) {
+  return f.level === "issue" || f.id === "row-hotel";
+}
+
+export function readyForReview(trip: Trip, checks = findings(trip)) {
+  return (
+    validDate(trip.facts.arrival) &&
+    validDate(trip.facts.returnDate) &&
+    daysComplete(trip.days) &&
+    !checks.some(blocksReview)
   );
 }
 
@@ -390,6 +438,17 @@ export function findings(trip: Trip): Finding[] {
   const hotelInvalid =
     validDate(checkIn) && validDate(checkOut) && checkIn >= checkOut;
   const places = staysFor(trip);
+  const invalidContact = places.find((s) => incompleteContact(s.contact));
+  if (invalidContact)
+    add(
+      "contact-format",
+      "issue",
+      "Check the contact for " + (invalidContact.hotel || "your stay"),
+      "“" +
+        invalidContact.contact +
+        "” looks incomplete. Enter the full contact once in the stay to update matching nights.",
+      ...(places.length === 1 ? ["contact" as const] : []),
+    );
   if (places.length > 1) {
     const { nights, gaps, conflicts } = staySummary(places, f);
     const incomplete = places.filter(
@@ -740,10 +799,49 @@ export function findings(trip: Trip): Finding[] {
           ". Check the activity on both days.",
         "returnDate",
       );
+    const datedPlan = rows.find(conflictingPlan);
+    if (datedPlan && validDate(datedPlan.date)) {
+      const label = conflictingPlan(datedPlan)!;
+      add(
+        "row-activity-date",
+        "issue",
+        "Check the activity date on " + show(datedPlan.date),
+        "This plan starts with “" +
+          label.label +
+          "”. " +
+          (label.ambiguous
+            ? "Spell out the month to make the date clear."
+            : "Move the plan to its date or correct the date in the activity."),
+      );
+    }
+    const previous = rows.find((row) => oldHotel(trip, row));
+    if (previous && validDate(previous.date))
+      add(
+        "row-activity-hotel",
+        "issue",
+        "Check the previous hotel on " + show(previous.date),
+        "The activity still mentions “" +
+          oldHotel(trip, previous) +
+          "”. Edit it or confirm you still plan to visit.",
+      );
+    const fragment = rows.find((row) => incompleteContact(row.contact));
+    if (fragment && validDate(fragment.date) && !invalidContact)
+      add(
+        "row-contact-format",
+        "issue",
+        "Check the contact on " + show(fragment.date),
+        "“" +
+          fragment.contact +
+          "” looks incomplete. Check the full number or email on your booking.",
+      );
     const gaps = rows
       .map((day, index) => ({
         day,
-        fields: missing(day, index === rows.length - 1),
+        fields: missing(
+          day,
+          index === rows.length - 1 ||
+            (validDate(returnDate) && day.date >= returnDate),
+        ),
       }))
       .filter((g) => g.fields.length);
     if (gaps.length) {
@@ -763,6 +861,7 @@ export function findings(trip: Trip): Finding[] {
       );
     } else if (
       daysComplete(rows) &&
+      !previous &&
       rows[0].date === arrival &&
       rows[rows.length - 1].date === returnDate
     ) {
@@ -799,7 +898,7 @@ export function findings(trip: Trip): Finding[] {
           ...(places.length === 1 ? ["contact" as const] : []),
         );
       }
-      const changed = rows.find((day) => bookingHotelDiffers(day, places));
+      const changed = rows.find((day) => conflictedHotel(trip, day, places));
       if (changed) {
         add(
           "row-hotel",
