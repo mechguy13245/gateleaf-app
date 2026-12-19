@@ -29,7 +29,11 @@ const headers = {
 const tripId = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
 const token = z.string().regex(shareTokenPattern);
 const actionSchema = z.discriminatedUnion("action", [
-  z.strictObject({ action: z.literal("share"), trip: tripId, plan: z.unknown() }),
+  z.strictObject({
+    action: z.literal("share"),
+    trip: tripId,
+    plan: z.unknown(),
+  }),
   z.strictObject({ action: z.literal("stop"), token }),
   z.strictObject({ action: z.literal("owner"), token }),
 ]);
@@ -77,7 +81,8 @@ async function owner(req: Request) {
 
 function origin(req: Request) {
   const value = expectedOrigin(req);
-  if (!value) throw new StoreError(503, "Sharing isn’t available on this address.");
+  if (!value)
+    throw new StoreError(503, "Sharing isn’t available on this address.");
   return value;
 }
 
@@ -134,7 +139,7 @@ export async function POST(req: Request) {
     const user = await owner(req);
     if (input.action === "stop") {
       await rateLimit("plan-share-read/" + user.id, 120, 60_000);
-      return json({ stopped: await stopSharing(user, { token: input.token }) });
+      return json({ stopped: await stopSharing(user, input.token) });
     }
     const base = origin(req);
     await rateLimit("plan-share/" + user.id, 30, 10 * 60_000);

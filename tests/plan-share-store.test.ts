@@ -160,7 +160,11 @@ test("a signed-in owner creates, reuses, updates and stops a read-only link", as
   assert.deepEqual(await list(owner, trip.id), { link: null });
 
   const before = Date.now();
-  const created = await api(owner, { action: "share", trip: trip.id, plan: shared() });
+  const created = await api(owner, {
+    action: "share",
+    trip: trip.id,
+    plan: shared(),
+  });
   assert.equal(created.created, true);
   assert.match(created.token, /^[A-Za-z0-9_-]{22}$/);
   assert.equal(created.url, `${origin}/p/${created.token}`);
@@ -177,27 +181,43 @@ test("a signed-in owner creates, reuses, updates and stops a read-only link", as
   assert.deepEqual(Object.keys(visible!), ["plan", "updated", "expires"]);
 
   // A changed plan replaces the snapshot behind the same URL.
-  const changed: SharedPlan = { ...shared(), title: "Synthetic Kyoto Gardens, revised" };
-  const updated = await api(owner, { action: "share", trip: trip.id, plan: changed });
+  const changed: SharedPlan = {
+    ...shared(),
+    title: "Synthetic Kyoto Gardens, revised",
+  };
+  const updated = await api(owner, {
+    action: "share",
+    trip: trip.id,
+    plan: changed,
+  });
   assert.equal(updated.created, false);
   assert.equal(updated.token, created.token);
   assert.equal((await readShare(created.token))?.plan.title, changed.title);
 
   // Only the signed-in owner is recognised on the public page.
-  assert.deepEqual(await api(owner, { action: "owner", token: created.token }), {
-    owner: true,
-    expires: updated.expires,
-  });
+  assert.deepEqual(
+    await api(owner, { action: "owner", token: created.token }),
+    {
+      owner: true,
+      expires: updated.expires,
+    },
+  );
   assert.deepEqual(await api(null, { action: "owner", token: created.token }), {
     owner: false,
   });
   const stranger = await register("ShareStranger");
-  assert.deepEqual(await api(stranger, { action: "owner", token: created.token }), {
-    owner: false,
-  });
-  assert.deepEqual(await api(stranger, { action: "stop", token: created.token }), {
-    stopped: false,
-  });
+  assert.deepEqual(
+    await api(stranger, { action: "owner", token: created.token }),
+    {
+      owner: false,
+    },
+  );
+  assert.deepEqual(
+    await api(stranger, { action: "stop", token: created.token }),
+    {
+      stopped: false,
+    },
+  );
   assert.ok(await readShare(created.token));
 
   assert.deepEqual(await api(owner, { action: "stop", token: created.token }), {
@@ -207,7 +227,11 @@ test("a signed-in owner creates, reuses, updates and stops a read-only link", as
   assert.deepEqual(await list(owner, trip.id), { link: null });
 
   // Stopping and sharing again issues a new, different link.
-  const again = await api(owner, { action: "share", trip: trip.id, plan: shared() });
+  const again = await api(owner, {
+    action: "share",
+    trip: trip.id,
+    plan: shared(),
+  });
   assert.equal(again.created, true);
   assert.notEqual(again.token, created.token);
   assert.equal(await readShare(created.token), null);
@@ -216,15 +240,25 @@ test("a signed-in owner creates, reuses, updates and stops a read-only link", as
 test("no prompt, brief, summary or token is readable in the stored database", async () => {
   const owner = await register("ShareLeakCheck");
   const trip = await savedTrip(owner);
-  const created = await api(owner, { action: "share", trip: trip.id, plan: shared() });
+  const created = await api(owner, {
+    action: "share",
+    trip: trip.id,
+    plan: shared(),
+  });
   // The client sends only the outline; a hostile client sending more is refused.
   await api(
     owner,
-    { action: "share", trip: trip.id, plan: { ...shared(), summary: markers.summary } },
+    {
+      action: "share",
+      trip: trip.id,
+      plan: { ...shared(), summary: markers.summary },
+    },
     { status: 400 },
   );
   const row = database()
-    .prepare("SELECT * FROM plan_shares WHERE digest IS NOT NULL ORDER BY updated DESC LIMIT 1")
+    .prepare(
+      "SELECT * FROM plan_shares WHERE digest IS NOT NULL ORDER BY updated DESC LIMIT 1",
+    )
     .get() as Record<string, string>;
   assert.deepEqual(Object.keys(row), [
     "digest",
@@ -237,7 +271,9 @@ test("no prompt, brief, summary or token is readable in the stored database", as
   ]);
   const stored = JSON.stringify(row);
   database().exec("PRAGMA wal_checkpoint(TRUNCATE)");
-  const disk = readFileSync(join(directory, "gateleaf.sqlite")).toString("latin1");
+  const disk = readFileSync(join(directory, "gateleaf.sqlite")).toString(
+    "latin1",
+  );
   for (const secret of [
     created.token,
     outline.title,
@@ -249,7 +285,8 @@ test("no prompt, brief, summary or token is readable in the stored database", as
     assert.ok(!disk.includes(secret), secret);
   }
   const page = JSON.stringify(await readShare(created.token));
-  for (const secret of Object.values(markers)) assert.ok(!page.includes(secret), secret);
+  for (const secret of Object.values(markers))
+    assert.ok(!page.includes(secret), secret);
 });
 
 test("requests are same-origin, signed in, bounded and privacy-checked", async () => {
@@ -264,9 +301,16 @@ test("requests are same-origin, signed in, bounded and privacy-checked", async (
   ];
   for (const headers of foreign)
     await api(owner, body, { status: 403, headers });
-  await api(owner, body, { status: 415, headers: { "content-type": "text/plain" } });
+  await api(owner, body, {
+    status: 415,
+    headers: { "content-type": "text/plain" },
+  });
   await api(owner, "{", { status: 400 });
-  await api(owner, { action: "share", trip: "../x", plan: shared() }, { status: 400 });
+  await api(
+    owner,
+    { action: "share", trip: "../x", plan: shared() },
+    { status: 400 },
+  );
   await api(owner, { ...body, extra: true }, { status: 400 });
   await api(
     owner,
@@ -279,7 +323,9 @@ test("requests are same-origin, signed in, bounded and privacy-checked", async (
       ...body,
       plan: {
         ...shared(),
-        days: [{ day: 1, place: "Kyoto", activity: "Book via https://example.com" }],
+        days: [
+          { day: 1, place: "Kyoto", activity: "Book via https://example.com" },
+        ],
       },
     },
     { status: 400 },
@@ -291,7 +337,10 @@ test("requests are same-origin, signed in, bounded and privacy-checked", async (
   ]) {
     const result = await api(
       owner,
-      { ...body, plan: { ...shared(), days: [{ day: 1, place: "Kyoto", activity }] } },
+      {
+        ...body,
+        plan: { ...shared(), days: [{ day: 1, place: "Kyoto", activity }] },
+      },
       { status: 422 },
     );
     assert.match(result.error, /Remove passport numbers/);
@@ -301,17 +350,25 @@ test("requests are same-origin, signed in, bounded and privacy-checked", async (
     headers: { "X-Gateleaf-User": encodeURIComponent("SomeoneElse") },
   });
   // An unsaved (or someone else's) trip cannot be shared.
-  const missing = await api(owner, { ...body, trip: newTrip("Unsaved").id }, { status: 409 });
+  const missing = await api(
+    owner,
+    { ...body, trip: newTrip("Unsaved").id },
+    { status: 409 },
+  );
   assert.match(missing.error, /Save this trip first/);
   const stranger = await register("ShareGuardStranger");
   await api(stranger, body, { status: 409 });
   // None of the refused requests stored anything.
   assert.equal(
-    database().prepare("SELECT COUNT(*) AS n FROM plan_shares WHERE trip=?").get(trip.id)?.n,
+    database()
+      .prepare("SELECT COUNT(*) AS n FROM plan_shares WHERE trip=?")
+      .get(trip.id)?.n,
     0,
   );
   // Guests and malformed tokens never reach a link.
-  const guestList = await shareGet(new Request(origin + "/api/share?trip=" + trip.id));
+  const guestList = await shareGet(
+    new Request(origin + "/api/share?trip=" + trip.id),
+  );
   assert.equal(guestList.status, 401);
   assert.equal(await readShare("not-a-token"), null);
   assert.equal(await readShare("A".repeat(22)), null);
@@ -322,7 +379,11 @@ test("creating links is rate limited per account", async () => {
   const trip = await savedTrip(owner);
   for (let attempt = 0; attempt < 30; attempt++)
     await api(owner, { action: "share", trip: trip.id, plan: shared() });
-  await api(owner, { action: "share", trip: trip.id, plan: shared() }, { status: 429 });
+  await api(
+    owner,
+    { action: "share", trip: trip.id, plan: shared() },
+    { status: 429 },
+  );
 });
 
 test("links expire, never outlive their trip and vanish with the trip or account", async () => {
@@ -339,7 +400,10 @@ test("links expire, never outlive their trip and vanish with the trip or account
   assert.ok(
     database().prepare("SELECT 1 FROM plan_shares WHERE trip=?").get(trip.id),
   );
-  assert.equal(await readShare(share.token, now + shareLifetime + 6 * 60_000), null);
+  assert.equal(
+    await readShare(share.token, now + shareLifetime + 6 * 60_000),
+    null,
+  );
   assert.equal(
     database().prepare("SELECT 1 FROM plan_shares WHERE trip=?").get(trip.id),
     undefined,
@@ -347,11 +411,15 @@ test("links expire, never outlive their trip and vanish with the trip or account
 
   // A trip expiring sooner caps the link, and the date shown is that date.
   const soon = now + 3 * 86_400_000;
-  database().prepare("UPDATE trips SET expires=? WHERE id=?").run(soon, trip.id);
+  database()
+    .prepare("UPDATE trips SET expires=? WHERE id=?")
+    .run(soon, trip.id);
   const capped = await shareTrip(user, trip.id, shared(), now);
   assert.equal(capped.expires, soon);
   // An expired trip that is not purged yet already hides its link.
-  database().prepare("UPDATE trips SET expires=? WHERE id=?").run(now - 1, trip.id);
+  database()
+    .prepare("UPDATE trips SET expires=? WHERE id=?")
+    .run(now - 1, trip.id);
   assert.equal(await readShare(capped.token, now), null);
   database()
     .prepare("UPDATE trips SET expires=? WHERE id=?")
@@ -359,8 +427,13 @@ test("links expire, never outlive their trip and vanish with the trip or account
   assert.ok(await readShare(capped.token, now));
 
   // Deleting the trip removes the link through the foreign key.
-  const latest = (await workspace(owner, { action: "delete", tripId: trip.id, version: trip.version }))
-    .trips;
+  const latest = (
+    await workspace(owner, {
+      action: "delete",
+      tripId: trip.id,
+      version: trip.version,
+    })
+  ).trips;
   assert.equal(latest.length, 0);
   assert.equal(await readShare(capped.token), null);
 
@@ -370,7 +443,9 @@ test("links expire, never outlive their trip and vanish with the trip or account
   await workspace(owner, { action: "erase", password });
   assert.equal(await readShare(kept.token), null);
   assert.equal(
-    database().prepare("SELECT 1 FROM plan_shares WHERE account=?").get(user.id),
+    database()
+      .prepare("SELECT 1 FROM plan_shares WHERE account=?")
+      .get(user.id),
     undefined,
   );
 });
@@ -382,7 +457,10 @@ test("the public origin is the configured one, or a local address", () => {
   assert.equal(shareOrigin(null), null);
   process.env.GATELEAF_ORIGIN = "https://gateleaf-app.vercel.app";
   try {
-    assert.equal(shareOrigin("evil.example"), "https://gateleaf-app.vercel.app");
+    assert.equal(
+      shareOrigin("evil.example"),
+      "https://gateleaf-app.vercel.app",
+    );
   } finally {
     delete process.env.GATELEAF_ORIGIN;
   }

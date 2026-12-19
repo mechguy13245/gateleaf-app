@@ -157,9 +157,11 @@ export default function PlanShare({
     setDownloading(true);
     setNote("");
     try {
-      const result =
-        pdf?.source === shared ? pdf : await makePdf(shared);
-      download(result.file.name, new Uint8Array(await result.file.arrayBuffer()));
+      const result = pdf?.source === shared ? pdf : await makePdf(shared);
+      download(
+        result.file.name,
+        new Uint8Array(await result.file.arrayBuffer()),
+      );
       if (result.missingCharacters) setNote(missingNote);
     } catch {
       setNote("Couldn’t prepare the PDF. Check your connection and try again.");
@@ -205,7 +207,11 @@ export default function PlanShare({
     setProblem("");
     setStatus("");
     try {
-      const result = await request({ action: "share", trip: tripId, plan: shared });
+      const result = await request({
+        action: "share",
+        trip: tripId,
+        plan: shared,
+      });
       if (owner.current !== username) return;
       setFound({ key, link: result });
       requestAnimationFrame(() => input.current?.focus());
@@ -267,7 +273,9 @@ export default function PlanShare({
       });
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
-      setProblem("Your browser couldn’t open the share sheet. Copy the link instead.");
+      setProblem(
+        "Your browser couldn’t open the share sheet. Copy the link instead.",
+      );
     }
   }
 
@@ -355,13 +363,19 @@ export default function PlanShare({
           <div className={styles.buttons}>
             <a
               className={styles.whatsapp}
-              href={whatsappShareUrl(shareText(shared, link.url, { whatsapp: true }))}
+              href={whatsappShareUrl(
+                shareText(shared, link.url, { whatsapp: true }),
+              )}
               target="_blank"
               rel="noopener noreferrer"
             >
               <MessageCircle /> Share on WhatsApp
             </a>
-            <button type="button" className="border-btn" onClick={() => void copy()}>
+            <button
+              type="button"
+              className="border-btn"
+              onClick={() => void copy()}
+            >
               <Copy /> Copy link
             </button>
             {sheet && (

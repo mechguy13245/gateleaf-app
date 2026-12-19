@@ -36,15 +36,22 @@ export type OwnedShare = {
   updated: number;
   expires: number;
 };
-export type PublicShare = { plan: SharedPlan; updated: number; expires: number };
+export type PublicShare = {
+  plan: SharedPlan;
+  updated: number;
+  expires: number;
+};
 
 const tokenDigest = (token: string) => digest("plan-share", token);
-const planContext = (row: Pick<ShareRow, "digest">) => "plan-share/" + row.digest;
+const planContext = (row: Pick<ShareRow, "digest">) =>
+  "plan-share/" + row.digest;
 const tokenContext = (row: Pick<ShareRow, "digest">) =>
   "plan-share-token/" + row.digest;
 
 function readPlan(row: ShareRow) {
-  return sharedPlanSchema.parse(JSON.parse(decrypt(planContext(row), row.data)));
+  return sharedPlanSchema.parse(
+    JSON.parse(decrypt(planContext(row), row.data)),
+  );
 }
 function owned(row: ShareRow): OwnedShare {
   return {
@@ -93,7 +100,9 @@ export async function shareTrip(
   return transaction(async (db) => {
     await purgeExpiredShares(now);
     const saved = await db
-      .prepare("SELECT expires FROM trips WHERE account=? AND id=? AND expires>?")
+      .prepare(
+        "SELECT expires FROM trips WHERE account=? AND id=? AND expires>?",
+      )
       .get(user.id, trip, now);
     if (!saved)
       throw new StoreError(
@@ -111,7 +120,12 @@ export async function shareTrip(
         .prepare(
           "UPDATE plan_shares SET data=?, updated=?, expires=? WHERE digest=?",
         )
-        .run(encrypt(planContext(existing), json), now, expires, existing.digest);
+        .run(
+          encrypt(planContext(existing), json),
+          now,
+          expires,
+          existing.digest,
+        );
       return {
         token: decrypt(tokenContext(existing), existing.token),
         plan,
@@ -163,20 +177,11 @@ export async function ownsShare(user: User, token: string, now = Date.now()) {
 }
 
 // Stopping a link deletes its snapshot. Returns whether a link was removed.
-export async function stopSharing(
-  user: User,
-  target: { trip: string } | { token: string },
-) {
-  if ("token" in target) {
-    if (!shareTokenPattern.test(target.token)) return false;
-    const result = await store()
-      .prepare("DELETE FROM plan_shares WHERE digest=? AND account=?")
-      .run(tokenDigest(target.token), user.id);
-    return result.changes > 0;
-  }
+export async function stopSharing(user: User, token: string) {
+  if (!shareTokenPattern.test(token)) return false;
   const result = await store()
-    .prepare("DELETE FROM plan_shares WHERE account=? AND trip=?")
-    .run(user.id, target.trip);
+    .prepare("DELETE FROM plan_shares WHERE digest=? AND account=?")
+    .run(tokenDigest(token), user.id);
   return result.changes > 0;
 }
 
@@ -210,7 +215,10 @@ export function shareOrigin(host: string | null) {
   if (configured) {
     try {
       const url = new URL(configured);
-      if (url.protocol === "https:" || ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))
+      if (
+        url.protocol === "https:" ||
+        ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+      )
         return url.origin;
     } catch {
       return null;

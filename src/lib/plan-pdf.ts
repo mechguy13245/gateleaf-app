@@ -166,9 +166,7 @@ export async function planPdf(input: SharedPlan): Promise<PlanPdf> {
     Array.from(allText).some(
       (character) =>
         japanese.test(character) &&
-        !type.fallbacks.some((face) =>
-          face.has.has(character.codePointAt(0)!),
-        ),
+        !type.fallbacks.some((face) => face.has.has(character.codePointAt(0)!)),
     )
   ) {
     const { japaneseFont } = await import("./packet/japanese");
@@ -196,7 +194,10 @@ export async function planPdf(input: SharedPlan): Promise<PlanPdf> {
     face: Face,
     size: number,
     fill: RGB,
-    { tracking = 0, align = "left" }: { tracking?: number; align?: "left" | "right" } = {},
+    {
+      tracking = 0,
+      align = "left",
+    }: { tracking?: number; align?: "left" | "right" } = {},
   ) {
     let left =
       align === "right" ? x - type.width(value, face, size, tracking) : x;
@@ -236,7 +237,12 @@ export async function planPdf(input: SharedPlan): Promise<PlanPdf> {
       color: rgb(0.792, 0.29, 0.141),
     });
   }
-  function rule(page: PDFPage, top: number, from = margin, to = width - margin) {
+  function rule(
+    page: PDFPage,
+    top: number,
+    from = margin,
+    to = width - margin,
+  ) {
     page.drawLine({
       start: { x: from, y: height - top },
       end: { x: to, y: height - top },
@@ -393,14 +399,23 @@ export async function planPdf(input: SharedPlan): Promise<PlanPdf> {
     const amountWidth = type.width(amount, display, 17);
     const rest = `for these ${dayCount(plan.days.length)}, before international flights and hotels`;
     const beside = type.wrap(rest, body, 8.8, content - amountWidth - 10);
-    const lines = beside.length === 1 ? beside : type.wrap(rest, body, 8.8, content);
+    const lines =
+      beside.length === 1 ? beside : type.wrap(rest, body, 8.8, content);
     room(46 + (beside.length === 1 ? 0 : lines.length * 13));
     y += 26;
     eyebrow(page, "Rough spend, per person", margin, y);
     y += 22;
     text(page, amount, margin, y, display, 17, color.ink);
     if (beside.length === 1)
-      text(page, lines[0], margin + amountWidth + 10, y - 1, body, 8.8, color.muted);
+      text(
+        page,
+        lines[0],
+        margin + amountWidth + 10,
+        y - 1,
+        body,
+        8.8,
+        color.muted,
+      );
     else
       lines.forEach((line) => {
         y += 13;
@@ -469,7 +484,10 @@ export async function planPdf(input: SharedPlan): Promise<PlanPdf> {
       type.wrap(value, body, 9.3, content - 2 * inset - indent),
     );
     const panel =
-      inset + 8 + blocks.reduce((sum, lines) => sum + 7 + lines.length * 13.4, 0) + 16;
+      inset +
+      8 +
+      blocks.reduce((sum, lines) => sum + 7 + lines.length * 13.4, 0) +
+      16;
     room(22 + panel);
     y += 22;
     page.drawRectangle({

@@ -175,11 +175,15 @@ test("the privacy detector blocks identifiers anywhere in a share", () => {
       ...shared,
       days: [{ ...shared.days[0], activity: "Flight PNR: QX7Z2K at 9am." }],
     },
-    { ...shared, days: [{ ...shared.days[0], base: "Card 4111 1111 1111 1111" }] },
+    {
+      ...shared,
+      days: [{ ...shared.days[0], base: "Card 4111 1111 1111 1111" }],
+    },
     { ...shared, transport: "Aadhaar 1234 5678 9012 for the ticket." },
     { ...shared, tips: ["Passenger name: Synthetic Traveller"] },
   ];
-  for (const variant of variants) assert.equal(sharedPlanIsPrivate(variant), true);
+  for (const variant of variants)
+    assert.equal(sharedPlanIsPrivate(variant), true);
 });
 
 test("route, nights and rough rupee estimates", () => {
@@ -220,7 +224,10 @@ test("file names are short and safe", () => {
     planFileName(outline.title),
     "Japan-trip-plan-April-in-Japan-Street-Food.pdf",
   );
-  assert.equal(planFileName("Tōkyō & Kyōto"), "Japan-trip-plan-Tokyo-Kyoto.pdf");
+  assert.equal(
+    planFileName("Tōkyō & Kyōto"),
+    "Japan-trip-plan-Tokyo-Kyoto.pdf",
+  );
   assert.equal(planFileName("東京"), "Japan-trip-plan.pdf");
   assert.equal(
     planFileName("Supercalifragilisticexpialidocious-and-more-words"),
@@ -295,16 +302,29 @@ test("an older outline renders without route, estimates or advice", async () => 
   const pdf = await planPdf({
     title: "A relaxed first visit to Japan",
     days: [
-      { day: 1, place: "Tokyo", activity: "Explore Asakusa and the riverside." },
+      {
+        day: 1,
+        place: "Tokyo",
+        activity: "Explore Asakusa and the riverside.",
+      },
       { day: 2, place: "Tokyo", activity: "Spend time in Ueno Park." },
     ],
   });
-  assert.equal(pdf.fileName, "Japan-trip-plan-A-relaxed-first-visit-to-Japan.pdf");
+  assert.equal(
+    pdf.fileName,
+    "Japan-trip-plan-A-relaxed-first-visit-to-Japan.pdf",
+  );
   const [page, ...rest] = await pdfText(pdf.bytes);
   assert.equal(rest.length, 0);
   assert.ok(page.includes("Provisional ideas — no bookings are confirmed."));
   assert.ok(page.includes("Ueno Park"));
-  for (const absent of ["YOUR ROUTE", "₹", "Overnight", "GETTING AROUND", "GOOD TO KNOW"])
+  for (const absent of [
+    "YOUR ROUTE",
+    "₹",
+    "Overnight",
+    "GETTING AROUND",
+    "GOOD TO KNOW",
+  ])
     assert.ok(!page.includes(absent), absent);
 });
 
@@ -312,7 +332,11 @@ test("long plans paginate, Japanese text falls back and emoji are reported", asy
   const days = Array.from({ length: 21 }, (_, index) => ({
     day: index + 1,
     place: index === 4 ? "Kanazawa (兼六園)" : `Stop ${index + 1}`,
-    activity: `Day ${index + 1}: ${"A slow morning walk, a long lunch and a quiet garden visit before dinner. ".repeat(6)}`.slice(0, 500),
+    activity:
+      `Day ${index + 1}: ${"A slow morning walk, a long lunch and a quiet garden visit before dinner. ".repeat(6)}`.slice(
+        0,
+        500,
+      ),
     base: index % 3 ? "Kyoto" : "Osaka",
     estimateInr: { low: 2500, high: 4000 },
   }));
@@ -320,7 +344,8 @@ test("long plans paginate, Japanese text falls back and emoji are reported", asy
   const pages = await pdfText(pdf.bytes);
   assert.ok(pages.length >= 4, String(pages.length));
   const text = pages.join(" ");
-  for (const day of days) assert.ok(text.includes(`Day ${day.day}:`), String(day.day));
+  for (const day of days)
+    assert.ok(text.includes(`Day ${day.day}:`), String(day.day));
   assert.ok(text.includes("兼六園"));
   assert.equal(pdf.missingCharacters, false);
   assert.ok(pages.at(-1)!.includes(`Page ${pages.length} of ${pages.length}`));

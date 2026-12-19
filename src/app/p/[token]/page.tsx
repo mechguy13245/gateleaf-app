@@ -74,5 +74,7 @@ export default async function SharedPlanPage({
   const { token } = await params;
   const share = await load(token);
   if (!share) notFound();
-  return <SharedPlanView token={token} plan={share.plan} expires={share.expires} />;
+  return (
+    <SharedPlanView token={token} plan={share.plan} expires={share.expires} />
+  );
 }

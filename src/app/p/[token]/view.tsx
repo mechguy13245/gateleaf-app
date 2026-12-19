@@ -1,6 +1,12 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { ArrowRight, ArrowUpRight, BedDouble, Lightbulb, TrainFront } from "lucide-react";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  BedDouble,
+  Lightbulb,
+  TrainFront,
+} from "lucide-react";
 import {
   dayCount,
   estimateRange,
@@ -103,7 +109,9 @@ export function SharedPlanView({
           <span className={styles.dash} /> A shared Japan plan
         </p>
         <h1>{plan.title}</h1>
-        {stops.length > 0 && <p className={styles.routeLine}>{routeLine(stops)}</p>}
+        {stops.length > 0 && (
+          <p className={styles.routeLine}>{routeLine(stops)}</p>
+        )}
         <p className={styles.facts}>
           <span>{dayCount(plan.days.length)}</span>
           {stops.length > 1 && <span>{stops.length} stops</span>}
@@ -116,7 +124,11 @@ export function SharedPlanView({
           stops.length || estimate ? "" : styles.single
         }`}
       >
-        <aside className={styles.note} role="note" aria-label="Provisional plan">
+        <aside
+          className={styles.note}
+          role="note"
+          aria-label="Provisional plan"
+        >
           <strong>Provisional ideas — no bookings are confirmed.</strong>{" "}
           Suggestions to discuss and adapt. Check opening times, transport and
           prices before you book.
@@ -143,8 +155,8 @@ export function SharedPlanView({
                 <h2 className={styles.label}>Rough spend, per person</h2>
                 <p>
                   <strong>{estimateRange(estimate)}</strong> for these{" "}
-                  {dayCount(plan.days.length)}, before international flights
-                  and hotels
+                  {dayCount(plan.days.length)}, before international flights and
+                  hotels
                 </p>
               </div>
             )}
@@ -192,7 +204,10 @@ export function SharedPlanView({
         {(plan.transport || plan.tips?.length) && (
           <div className={styles.extras}>
             {plan.transport && (
-              <section className={styles.panel} aria-labelledby="getting-around">
+              <section
+                className={styles.panel}
+                aria-labelledby="getting-around"
+              >
                 <h2 className={styles.label} id="getting-around">
                   <TrainFront aria-hidden /> Getting around
                 </h2>
@@ -215,7 +230,9 @@ export function SharedPlanView({
         )}
       </div>
       <Invitation />
-      <Footer>This link works until {until}, unless it is stopped sooner.</Footer>
+      <Footer>
+        This link works until {until}, unless it is stopped sooner.
+      </Footer>
     </main>
   );
 }
@@ -231,8 +248,8 @@ export function UnavailablePlan() {
           This plan link <em>isn’t available.</em>
         </h1>
         <p className={styles.lede}>
-          It may have expired, or the person who shared it stopped sharing.
-          Ask them for a new link — or start a plan of your own. No bookings or
+          It may have expired, or the person who shared it stopped sharing. Ask
+          them for a new link — or start a plan of your own. No bookings or
           uploads needed.
         </p>
         <Link className={styles.darkButton} href="/">

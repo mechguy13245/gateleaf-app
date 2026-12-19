@@ -73,7 +73,9 @@ export function SharedPlanActions({
           "A few characters, such as emoji, can’t be printed and were left out of the PDF.",
         );
     } catch {
-      setProblem("Couldn’t prepare the PDF. Check your connection and try again.");
+      setProblem(
+        "Couldn’t prepare the PDF. Check your connection and try again.",
+      );
     } finally {
       setPreparing(false);
     }
@@ -141,8 +143,8 @@ export function SharedPlanActions({
           ) : confirming ? (
             <>
               <p>
-                <strong>Stop sharing this link?</strong> People who open it
-                will see that it’s no longer available.
+                <strong>Stop sharing this link?</strong> People who open it will
+                see that it’s no longer available.
               </p>
               <div className={styles.ownerButtons}>
                 <button
