@@ -2,6 +2,32 @@ import { z } from "zod";
 
 export const planningPromptSchema = z.string().trim().min(3).max(6_000);
 
+// An empty value means the traveler has not answered. Flexible or unsure is a
+// real answer only after the traveler supplies or deliberately chooses it.
+const contextChoice = z.string().trim().max(240).default("");
+export const planningContextSchema = z.strictObject({
+  timing: contextChoice,
+  duration: contextChoice,
+  party: contextChoice,
+  departure: contextChoice,
+  interests: contextChoice,
+  budget: contextChoice,
+  pace: contextChoice,
+});
+export type PlanningContext = z.infer<typeof planningContextSchema>;
+export const planningBriefSchema = z.strictObject({
+  context: planningContextSchema,
+});
+export type PlanningBrief = z.infer<typeof planningBriefSchema>;
+
+export function missingPlanningContext(
+  context?: Partial<PlanningContext> | null,
+) {
+  return (["timing", "duration", "party"] as const).filter(
+    (key) => !context?.[key]?.trim(),
+  );
+}
+
 // Planning text is rendered as plain text. It never supplies evidence fields,
 // document references, booking identifiers or model-generated action URLs.
 const text = (max: number) =>
@@ -45,4 +71,6 @@ export type PlanningPlan = z.infer<typeof planningPlanSchema>;
 export const planningRequestSchema = z.strictObject({
   prompt: planningPromptSchema,
   previousPlan: planningPlanSchema.optional(),
+  mode: z.enum(["brief", "plan"]).optional(),
+  context: planningContextSchema.optional(),
 });

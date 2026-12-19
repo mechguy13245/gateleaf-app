@@ -8,6 +8,7 @@ import {
   ConverseCommand,
 } from "@aws-sdk/client-bedrock-runtime";
 import {
+  planningContextSchema,
   planningPlanSchema,
   planningRequestSchema,
   type PlanningPlan,
@@ -424,7 +425,7 @@ test("privacy checks cover the clean refinement's edited day and every previous-
   );
 });
 
-test("one maximum-size plan and prompt fit the bounded JSON body even with six-byte escaping", async (t) => {
+test("one maximum-size plan, context and prompt fit the bounded JSON body even with six-byte escaping", async (t) => {
   const escaped = (length: number) => "\u0000".repeat(length);
   const previousPlan = {
     title: escaped(120),
@@ -437,10 +438,16 @@ test("one maximum-size plan and prompt fit the bounded JSON body even with six-b
     })),
     questions: Array.from({ length: 2 }, () => escaped(240)),
   };
-  const payload = { prompt: escaped(6000), previousPlan };
+  const context = Object.fromEntries(
+    Object.keys(planningContextSchema.parse({})).map((key) => [
+      key,
+      escaped(240),
+    ]),
+  );
+  const payload = { prompt: escaped(6000), previousPlan, context };
   assert.equal(planningRequestSchema.safeParse(payload).success, true);
   const bytes = Buffer.byteLength(JSON.stringify(payload));
-  assert.ok(bytes > 130_000 && bytes <= 140_000);
+  assert.ok(bytes > 140_000 && bytes <= 160_000);
   t.mock.method(globalThis, "fetch", async () => anthropicResponse());
   assert.equal((await POST(request(payload))).status, 200);
 });
@@ -479,7 +486,7 @@ test("same-origin and bounded JSON checks reject invalid requests before chargin
     ],
     [request({ prompt: " " }), 400],
     [request({ prompt: "a".repeat(6001) }), 400],
-    [request({ prompt: "a".repeat(140001) }), 413],
+    [request({ prompt: "a".repeat(160001) }), 413],
     [
       request(
         { prompt: "Japan" },
@@ -487,7 +494,7 @@ test("same-origin and bounded JSON checks reject invalid requests before chargin
           headers: {
             origin,
             "content-type": "application/json",
-            "content-length": "140001",
+            "content-length": "160001",
           },
         },
       ),

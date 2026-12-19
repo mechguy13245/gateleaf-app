@@ -1,6 +1,8 @@
 import {
+  assertPlanningContextComplete,
   assertPlanningPrivacy,
   planJourney,
+  preparePlanningBrief,
   PlanningError,
   planningStatus,
 } from "@/lib/ai/planning";
@@ -16,9 +18,9 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 90;
-// One schema-bounded plan plus a 6,000-character prompt, including worst-case
-// six-byte JSON escapes for every allowed string character and structural keys.
-const bodyLimit = 140_000;
+// One schema-bounded plan, seven trip-context fields and a 6,000-character
+// prompt, including worst-case six-byte JSON escapes and structural keys.
+const bodyLimit = 160_000;
 const headers = {
   "Cache-Control": "private, no-store, max-age=0",
   "X-Content-Type-Options": "nosniff",
@@ -80,7 +82,9 @@ async function readPlanningRequest(req: Request) {
       throw new PlanningError(
         parsed.error.issues.some((issue) => issue.path[0] === "previousPlan")
           ? "We could not use that outline. Your request is still here; try reworking the plan from your trip request."
-          : "Tell us a little about your Japan trip in 3–6,000 characters. Dates and bookings can wait.",
+          : parsed.error.issues.some((issue) => issue.path[0] === "context")
+            ? "Keep each trip detail to 240 characters of text. Your request is still here."
+            : "Tell us a little about your Japan trip in 3–6,000 characters. Dates and bookings can wait.",
         400,
         "planning_input",
       );
@@ -120,7 +124,9 @@ export async function POST(req: Request) {
         "planning_origin",
       );
     const input = await readPlanningRequest(req);
-    assertPlanningPrivacy(input.prompt, input.previousPlan);
+    assertPlanningPrivacy(input.prompt, input.previousPlan, input.context);
+    if (input.mode === "plan" && !input.previousPlan)
+      assertPlanningContextComplete(input.context);
     if (planningStatus().issue)
       throw new PlanningError(
         "The trip planner is temporarily unavailable. Your request is still here; try again later or start a blank plan.",
@@ -128,10 +134,15 @@ export async function POST(req: Request) {
         "planning_access",
       );
     lease = await acquirePlanning(planningNetwork(req));
+    if (input.mode === "brief") {
+      const brief = await preparePlanningBrief(input.prompt, req.signal);
+      return Response.json({ brief }, { headers });
+    }
     const plan = await planJourney(
       input.prompt,
       req.signal,
       input.previousPlan,
+      input.context,
     );
     return Response.json({ plan }, { headers });
   } catch (error) {
