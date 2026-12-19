@@ -52,12 +52,13 @@ The document-first default is superseded as the required product entry experienc
 
 - **Truthful review:** proposed extracted fields retain source evidence; a reviewed export must not conceal unresolved conflicts. Draft output remains identifiable.
 - **Private paperwork:** no raw uploads are retained. Saved confirmed facts and excerpts are private; users need clear retention and backup information.
-- **Separate travelers:** managed people within one account and invited adults in separate accounts are different relationships. Invitations share declared progress, not another person's private paperwork.
-- **Predictable persistence:** identify guest-only and unsaved states, preserve saved drafts, and explain destructive actions and expiry.
+- **Separate travelers:** managed people within one account and invited adults in separate accounts are different relationships. While the organizer shares, invited travelers see the organizer's plan, flight dates, stays and Schedule of Stay days read-only, and can copy them into their own trip. Each person's documents, excerpts, checklist answers, personal details, filing records and recovery data stay private (GL-041). The organizer can stop sharing.
+- **Predictable persistence:** identify guest-only and unsaved states, preserve saved drafts, and explain destructive actions and expiry. A dated trip is kept until 30 days after it ends, and never less than 30 days after the last save; an undated trip is kept 90 days. Show the date and reason, and warn a week ahead (GL-042).
+- **Welcoming sign-up:** new visitors and invited partners start with account creation, Google first where it is enabled. "Welcome back" is only for an explicit sign-in. Google sign-in must work where popups are blocked (GL-043, GL-044).
 - **Local account boundaries:** signing out of or deleting Gateleaf must not sign out other applications or delete the shared identity.
 - **Honest availability:** pricing plans, unimplemented capabilities and release status must be labeled accurately. A queued or quota-blocked deployment is not live.
 
-Implementation details and limits are recorded in GL-003 through GL-013, their GL-017–GL-030 amendments, and the linked operations guide. Save feedback must distinguish the fictional example, guest tab and saved private trip. Schedule guidance must support the selected task while labeling live filing requests as trip-wide reminders. Export feedback shows readable dates/day counts; identifying revisions may remain in filenames.
+Implementation details and limits are recorded in GL-003 through GL-013, their GL-017–GL-030 amendments, the 19 December ICP user-test amendments (GL-041–GL-044 for sharing, retention and sign-in), and the linked operations guide. Save feedback must distinguish the fictional example, guest tab and saved private trip. Schedule guidance must support the selected task while labeling live filing requests as trip-wide reminders. Export feedback shows readable dates/day counts; identifying revisions may remain in filenames.
 
 ## UX acceptance gate
 
