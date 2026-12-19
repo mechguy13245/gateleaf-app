@@ -1,6 +1,11 @@
 import type { Day, Filing, Trip } from "./types";
 import { fmt, isoToday } from "./trip";
-import { defaultFiling, recordReply, requestFor } from "./requests";
+import {
+  conflictingDeadline,
+  defaultFiling,
+  recordReply,
+  requestFor,
+} from "./requests";
 export {
   defaultFiling,
   requestFor,
@@ -10,6 +15,18 @@ export {
   setRequest,
 } from "./requests";
 import { validDate } from "./rules";
+
+export function requestDateWarning(request: string, deadline: string) {
+  const conflict = conflictingDeadline(request, deadline);
+  if (!conflict) return "";
+  return (
+    "The request says " +
+    fmt(conflict) +
+    " but the deadline is " +
+    fmt(deadline) +
+    ". Check the original and correct the request or the date."
+  );
+}
 
 const columns = {
   activity: "Activity",

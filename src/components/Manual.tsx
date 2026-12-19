@@ -2,11 +2,11 @@ import { useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { fieldKeys, type Facts } from "@/lib/types";
 import { applyEvidence, fmt, labels } from "@/lib/trip";
-import { defaultFiling, requestCutoff } from "@/lib/filing";
+import { defaultFiling, requestCutoff, requestDateWarning } from "@/lib/filing";
 import { factId, alignChangedStays } from "@/lib/guidance";
 import { primaryStay, withStays } from "@/lib/stays";
 import { reconcileDates } from "@/lib/schedule-review";
-import { useGuide } from "./Guidance";
+import { focusField, useGuide } from "./Guidance";
 import { FactInput, groups } from "./FactInput";
 import { ChangePreview } from "./ChangePreview";
 import { StayEditor } from "./Stays";
@@ -37,6 +37,9 @@ export function Manual({ app, close }: { app: App; close: () => void }) {
   const requestChanged = (["request", "deadline"] as const).some(
     (k) => (facts[k]?.trim() || "") !== (trip.facts[k] || ""),
   );
+  const conflict = requestChanged
+    ? requestDateWarning(facts.request ?? "", facts.deadline ?? "")
+    : "";
   function preview() {
     const origins = { ...trip.origins },
       next: Facts = {};
@@ -74,6 +77,10 @@ export function Manual({ app, close }: { app: App; close: () => void }) {
       : undefined;
   const draft = trim && update ? { ...adjusted, days: update.days } : adjusted;
   async function submit() {
+    if (conflict) {
+      focusField(factId("deadline"));
+      return;
+    }
     if (requestChanged && facts.deadline && !facts.request?.trim()) {
       setErr("Add the document request with its deadline.");
       return;
@@ -125,6 +132,7 @@ export function Manual({ app, close }: { app: App; close: () => void }) {
                   value={facts[k] || ""}
                   change={(value) => {
                     setFacts({ ...facts, [k]: value });
+                    setErr("");
                     setReplace(false);
                     if (k === "arrival" || k === "returnDate") setTrim(false);
                   }}
@@ -157,6 +165,9 @@ export function Manual({ app, close }: { app: App; close: () => void }) {
               </p>
             )}
             {grid}
+            {keys.includes("request") && conflict && (
+              <Notice>{conflict}</Notice>
+            )}
           </details>
         );
       })}

@@ -8,7 +8,7 @@ const months =
   "january february march april may june july august september october november december".split(
     " ",
   );
-function cellDate(cell: string, context: string) {
+export function cellDate(cell: string, context: string) {
   const s = normalize(cell);
   if (validDate(s)) return s;
   const numeric = /^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/.exec(s);

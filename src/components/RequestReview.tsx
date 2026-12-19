@@ -1,4 +1,4 @@
-import { requestFor, requestCutoff } from "@/lib/requests";
+import { requestDateWarning, requestFor, requestCutoff } from "@/lib/filing";
 import { fmt } from "@/lib/trip";
 import { sourceLabel } from "@/lib/evidence-review";
 import type { Trip, Source } from "@/lib/types";
@@ -26,6 +26,7 @@ export function messageDraft(source: Source, filingId: string) {
   return {
     source,
     filingId,
+    verifiedPages: false,
     mode: "new" as "new" | "update",
     request: request?.value || "",
     deadline: deadline?.value || "",
@@ -35,6 +36,20 @@ export function messageDraft(source: Source, filingId: string) {
   };
 }
 type Message = ReturnType<typeof messageDraft>;
+function differentPages(m: Message) {
+  const pages = (key: "request" | "deadline") =>
+    m.source.fields
+      .filter((f) => f.key === key && f.value === m[key].trim())
+      .map((f) => f.page);
+  const wording = pages("request"),
+    due = pages("deadline");
+  if (
+    wording.length &&
+    due.length &&
+    !wording.some((page) => due.includes(page))
+  )
+    return { wording: wording[0], due: due[0] };
+}
 export function requestIssue(message: Message) {
   if (!message.request.trim())
     return "Enter the requested paperwork from the original message. A date alone can’t replace an earlier request.";
@@ -43,6 +58,10 @@ export function requestIssue(message: Message) {
     return "Choose or enter the deadline from this message.";
   if (!message.deadline && message.cutoff.trim())
     return "Add the requested date for this time, or clear the time.";
+  const conflict = requestDateWarning(message.request, message.deadline);
+  if (conflict) return conflict;
+  if (!message.verifiedPages && differentPages(message))
+    return "The wording and deadline came from different pages. Confirm they belong together.";
   return "";
 }
 
@@ -58,6 +77,8 @@ export function RequestReview({
   change: (message: Message) => void;
 }) {
   const prior = requestFor(trip, message.filingId);
+  const pages = differentPages(message);
+  const issue = requestIssue(message);
   const evidence = message.source.fields.filter(
     (f) => f.key === "deadline" || f.key === "request",
   );
@@ -95,7 +116,12 @@ export function RequestReview({
           <select
             value={message.filingId}
             onChange={(e) =>
-              change({ ...message, filingId: e.target.value, mode: "new" })
+              change({
+                ...message,
+                filingId: e.target.value,
+                mode: "new",
+                verifiedPages: false,
+              })
             }
           >
             <option value="">No submission linked</option>
@@ -140,6 +166,7 @@ export function RequestReview({
             change({
               ...message,
               [field.key]: field.value,
+              verifiedPages: false,
               cutoff:
                 field.key === "deadline"
                   ? requestCutoff(field.evidence) ||
@@ -162,7 +189,13 @@ export function RequestReview({
           rows={4}
           maxLength={2000}
           value={message.request}
-          onChange={(e) => change({ ...message, request: e.target.value })}
+          onChange={(e) =>
+            change({
+              ...message,
+              request: e.target.value,
+              verifiedPages: false,
+            })
+          }
         />
       </label>
       <div className="grid2">
@@ -172,7 +205,18 @@ export function RequestReview({
             id="incoming-deadline"
             type="date"
             value={message.deadline}
-            onChange={(e) => change({ ...message, deadline: e.target.value })}
+            onChange={(e) =>
+              change({
+                ...message,
+                deadline: e.target.value,
+                cutoff:
+                  message.cutoff ===
+                  messageDraft(message.source, message.filingId).cutoff
+                    ? requestCutoff(message.request)
+                    : message.cutoff,
+                verifiedPages: false,
+              })
+            }
           />
         </label>
         <label>
@@ -181,11 +225,30 @@ export function RequestReview({
             maxLength={80}
             value={message.cutoff}
             placeholder="Only if stated"
-            onChange={(e) => change({ ...message, cutoff: e.target.value })}
+            onChange={(e) =>
+              change({
+                ...message,
+                cutoff: e.target.value,
+                verifiedPages: false,
+              })
+            }
           />
         </label>
       </div>
-      {requestIssue(message) && <Notice>{requestIssue(message)}</Notice>}
+      {pages && (
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={message.verifiedPages}
+            onChange={(e) =>
+              change({ ...message, verifiedPages: e.target.checked })
+            }
+          />
+          I checked that the request on page {pages.wording} and the deadline on
+          page {pages.due} belong to the same message.
+        </label>
+      )}
+      {issue && <Notice>{issue}</Notice>}
     </fieldset>
   );
 }

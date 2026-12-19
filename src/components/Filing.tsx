@@ -13,6 +13,7 @@ import {
   duplicateSubmission,
   requestFor,
   requestCutoff,
+  requestDateWarning,
   setRequest,
   replyFor,
   saveReply,
@@ -189,6 +190,7 @@ function RequestEditor({
   const [cutoff, setCutoff] = useState(
     fresh ? "" : (prior.cutoff ?? requestCutoff(prior.request ?? "")),
   );
+  const conflict = requestDateWarning(body, deadline);
   const changed =
     body !== (fresh ? "" : (prior.request ?? "")) ||
     deadline !== (fresh ? "" : (prior.deadline ?? "")) ||
@@ -203,6 +205,7 @@ function RequestEditor({
     >
       <form
         className="stack"
+        onChange={() => setError("")}
         onSubmit={async (e) => {
           e.preventDefault();
           if (!changed && !fresh) {
@@ -213,6 +216,12 @@ function RequestEditor({
             setError(
               "Enter the wording of this request before saving the deadline.",
             );
+            return;
+          }
+          if (conflict) {
+            e.currentTarget
+              .querySelector<HTMLInputElement>('input[name="deadline"]')
+              ?.focus();
             return;
           }
           if (cutoff.trim() && !deadline) {
@@ -275,10 +284,17 @@ function RequestEditor({
           <input
             type="date"
             name="deadline"
+            aria-invalid={!!conflict}
+            aria-describedby={conflict ? "request-conflict" : undefined}
             value={deadline}
             onChange={(e) => setDeadline(e.target.value)}
           />
         </label>
+        {conflict && (
+          <Notice>
+            <span id="request-conflict">{conflict}</span>
+          </Notice>
+        )}
         <label>
           Time and time zone
           <input

@@ -21,6 +21,12 @@ test("the selected traveler, both request deadlines and completed replies surviv
     .fill(
       "Please correct your Schedule of Stay by 3 pm IST on 22 December 2027.",
     );
+  await modal.getByLabel("Requested by").fill("2027-12-23");
+  await button("Save request").click();
+  await expect(modal).toContainText(
+    "The request says 22 Dec 2027 but the deadline is 23 Dec 2027",
+  );
+  await expect(modal.getByLabel("Requested by")).toBeFocused();
   await modal.getByLabel("Requested by").fill("2027-12-22");
   await expect(modal.getByLabel("Time and time zone")).toHaveValue("3 pm IST");
   await button("Save request").click();

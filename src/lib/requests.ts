@@ -1,3 +1,4 @@
+import { cellDate } from "./ai/rows";
 import type { RequestRecord, Trip } from "./types";
 
 type Reply = NonNullable<Trip["otherReplies"]>[number];
@@ -63,6 +64,46 @@ export function requestCutoff(text: string) {
     /\b(?:(?:0?[1-9]|1[0-2])(?::[0-5]\d)?\s*[ap]\.?m\.?|(?:[01]?\d|2[0-3]):[0-5]\d)(?:\s*(?:(?:utc|gmt)(?:\s*[+-]\d{1,2}(?::?\d{2})?)?|ist|jst|bst|cet|cest|e[ds]t|c[ds]t|p[ds]t|indian standard time|japan standard time|local time))?\b/gi,
   );
   return times?.length === 1 ? times[0].slice(0, 80) : "";
+}
+
+// Look only at complete dates immediately after an explicit deadline label.
+// A booking date, statement period or ambiguous numeric date cannot override
+// the office's instructions. Never infer a missing date from the request.
+export function conflictingDeadline(request: string, deadline: string) {
+  if (!deadline) return;
+  const dates = new Set<string>();
+  const normalized = request
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+  const markers =
+    /\b(?:by|due(?: date)?|deadline|no later than|on or before)\b\s*(?:(?:is|on|of)\s+|[:–-]\s*)?/g;
+  for (const marker of normalized.matchAll(markers)) {
+    let tail = normalized.slice(marker.index + marker[0].length);
+    const time = requestCutoff(tail.slice(0, 48));
+    if (time && tail.startsWith(time))
+      tail = tail.slice(time.length).replace(/^[, ]*(?:(?:on|of)\s+)?/, "");
+    tail = tail.replace(/^(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\s+/, "");
+    const value =
+      /^(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{4}|(?:\d{1,2}(?:st|nd|rd|th)?\s+[a-z]{3,9}|[a-z]{3,9}\s+\d{1,2}(?:st|nd|rd|th)?),?\s+\d{4})\b/.exec(
+        tail,
+      )?.[0];
+    if (value) {
+      // Leave alternative or superseded deadlines for the traveler to resolve.
+      if (
+        /^\s*(?:,\s*)?(?:or|instead of|rather than|extended to|changed to|rescheduled to|through|to)\b/.test(
+          tail.slice(value.length),
+        ) ||
+        /\b(?:not|previous|original|old) $/.test(
+          normalized.slice(0, marker.index),
+        )
+      )
+        return;
+      const date = cellDate(value, normalized);
+      if (date) dates.add(date);
+    }
+  }
+  if (dates.size === 1 && !dates.has(deadline)) return Array.from(dates)[0];
 }
 
 function writeReply(t: Trip, next: Reply): Trip {
@@ -137,16 +178,29 @@ export function setRequest(
   const previous = active.find((r) => r.filingId === filingId);
   const oldReply = replyFor(t, filingId);
   const fresh = mode === "new" || !request.request;
-  const next = writeReply(t, {
-    filingId,
-    text: fresh ? "" : (oldReply?.text ?? ""),
-    signature: fresh ? "" : (oldReply?.signature ?? ""),
-    done: false,
-  });
+  const unchanged =
+    !fresh &&
+    !!previous &&
+    previous.request === request.request &&
+    (previous.deadline || "") === (request.deadline || "") &&
+    (previous.cutoff || "") === (request.cutoff || "");
+  // Reconfirming the same message may change source references, never the
+  // completed action, answer, or timestamp.
+  const next = writeReply(
+    t,
+    unchanged && oldReply
+      ? oldReply
+      : {
+          filingId,
+          text: fresh ? "" : (oldReply?.text ?? ""),
+          signature: fresh ? "" : (oldReply?.signature ?? ""),
+          done: false,
+        },
+  );
   // Completed records already have an immutable snapshot. Older trips may
   // have no completion timestamp, so never infer it from today's date.
   if (
-    (oldReply?.done && !oldReply.completedAt) ||
+    (!unchanged && oldReply?.done && !oldReply.completedAt) ||
     (fresh && !oldReply?.done && (previous || oldReply?.text))
   )
     next.requestHistory = snapshot(
