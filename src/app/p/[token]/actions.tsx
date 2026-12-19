@@ -1,8 +1,16 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Download, LoaderCircle } from "lucide-react";
-import { shareDate, type SharedPlan } from "@/lib/plan-share";
+import type { SharedPlan } from "@/lib/plan-share";
 import styles from "./share.module.css";
+
+// Local formatting keeps the plan schema (and zod) out of the page's first load.
+const localDate = (ms: number) =>
+  new Date(ms).toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
 
 function save(bytes: Uint8Array, name: string) {
   const href = URL.createObjectURL(
@@ -159,7 +167,7 @@ export function SharedPlanActions({
             <>
               <p>
                 <strong>You shared this plan.</strong> Anyone with the link can
-                view it until {shareDate(owner)}.
+                view it until {localDate(owner)}.
               </p>
               <div className={styles.ownerButtons}>
                 <button

@@ -22,7 +22,8 @@ import { download, Modal } from "./shared";
 import styles from "./PlanShare.module.css";
 
 type Link = { url: string; token: string; plan: SharedPlan; expires: number };
-type Pdf = { file: File; missingCharacters: boolean };
+// A prepared file remembers the outline it shows, so an edit is never stale.
+type Pdf = { file: File; missingCharacters: boolean; source: SharedPlan };
 
 const canShareFiles = () => {
   try {
@@ -52,6 +53,7 @@ async function makePdf(plan: SharedPlan): Promise<Pdf> {
       type: "application/pdf",
     }),
     missingCharacters: pdf.missingCharacters,
+    source: plan,
   };
 }
 
@@ -155,7 +157,8 @@ export default function PlanShare({
     setDownloading(true);
     setNote("");
     try {
-      const result = pdf ?? (await makePdf(shared));
+      const result =
+        pdf?.source === shared ? pdf : await makePdf(shared);
       download(result.file.name, new Uint8Array(await result.file.arrayBuffer()));
       if (result.missingCharacters) setNote(missingNote);
     } catch {
@@ -166,7 +169,7 @@ export default function PlanShare({
   }
 
   async function sharePdf() {
-    if (!pdf) return;
+    if (pdf?.source !== shared) return;
     setProblem("");
     try {
       await navigator.share({
@@ -281,8 +284,12 @@ export default function PlanShare({
             disabled={!pdf || flagged}
             onClick={() => void sharePdf()}
           >
-            {pdf || flagged ? <Share2 /> : <LoaderCircle className="spin" />}
-            {pdf || flagged ? "Share PDF…" : "Preparing PDF…"}
+            {pdf || flagged || pdfProblem ? (
+              <Share2 />
+            ) : (
+              <LoaderCircle className="spin" />
+            )}
+            {pdf || flagged || pdfProblem ? "Share PDF…" : "Preparing PDF…"}
           </button>
           {pdfProblem && <p role="alert">{pdfProblem}</p>}
           {pdf?.missingCharacters && <p>{missingNote}</p>}

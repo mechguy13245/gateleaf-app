@@ -333,6 +333,15 @@ test("long plans paginate, Japanese text falls back and emoji are reported", asy
   assert.ok((await pdfText(emoji.bytes))[0].includes("Sushi trip"));
 });
 
+test("the PDF tidies raw text itself instead of reporting line breaks as missing", async () => {
+  const pdf = await planPdf({
+    title: "Line\nbreaks",
+    days: [{ day: 1, place: "Tokyo", activity: "First line.\nSecond line." }],
+  });
+  assert.equal(pdf.missingCharacters, false);
+  assert.ok((await pdfText(pdf.bytes))[0].includes("First line. Second line."));
+});
+
 test("the PDF refuses anything but a valid shared outline", async () => {
   await assert.rejects(
     planPdf({ title: "", days: [] } as unknown as SharedPlan),

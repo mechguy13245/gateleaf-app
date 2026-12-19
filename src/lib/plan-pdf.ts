@@ -3,6 +3,7 @@ import {
   dayCount,
   estimateRange,
   nightsLabel,
+  normalizeSharedPlan,
   planFileName,
   routeLine,
   routeStops,
@@ -122,7 +123,7 @@ export type PlanPdf = {
 };
 
 export async function planPdf(input: SharedPlan): Promise<PlanPdf> {
-  const plan = sharedPlanSchema.parse(input);
+  const plan = normalizeSharedPlan(sharedPlanSchema.parse(input));
   const [{ PDFDocument, rgb, setCharacterSpacing }, { default: fontkit }] =
     await Promise.all([import("pdf-lib"), import("@pdf-lib/fontkit")]);
   const doc: PDFDocument = await PDFDocument.create();
