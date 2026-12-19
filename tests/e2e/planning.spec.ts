@@ -1,27 +1,84 @@
+import { readFile } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
+import type { PlanningContext } from "../../src/lib/planning";
 
 const prompt = "Help me plan a journey to Japan.";
+const emptyContext: PlanningContext = {
+  timing: "",
+  duration: "",
+  party: "",
+  departure: "",
+  interests: "",
+  budget: "",
+  pace: "",
+};
+const flexibleContext: PlanningContext = {
+  ...emptyContext,
+  timing: "Flexible",
+  duration: "2 days",
+  party: "Solo",
+};
+const detailedPrompt =
+  "Plan two days in Japan in April 2027 with my partner, starting from Pune. We like food and quiet gardens, a comfortable budget and a relaxed pace.";
+const detailedContext: PlanningContext = {
+  timing: "April 2027",
+  duration: "2 days",
+  party: "Partner",
+  departure: "Pune",
+  interests: "Food and quiet gardens",
+  budget: "Comfortable",
+  pace: "Relaxed",
+};
 const outline = {
   title: "A relaxed first visit to Japan",
   summary: "Start with Tokyo and leave time to explore at your own pace.",
   assumptions: [
-    "Dates are not chosen. Two days are a starting point, not a booking.",
+    "Dates remain flexible. This route is a suggestion, not a booking.",
   ],
   days: [
     { day: 1, place: "Tokyo", activity: "Explore Asakusa and the riverside." },
     { day: 2, place: "Tokyo", activity: "Spend time in Ueno Park." },
   ],
-  questions: ["How many days would you like?", "What do you enjoy doing?"],
+  questions: [
+    "Would you like more time for museums or neighborhoods?",
+    "What do you enjoy doing?",
+  ],
 };
 const btn = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
-async function mockPlan(page: Page, failed = false) {
+const heading = (page: Page, name: string) =>
+  page.getByRole("heading", { name, exact: true });
+const planner = (page: Page) =>
+  page.getByRole("region", { name: "Plan your Japan trip", exact: true });
+const requestInput = (page: Page) =>
+  page.getByLabel("What would you like to do in Japan?");
+const review = (page: Page) =>
+  page.getByRole("region", {
+    name: "Your Japan trip, in a few words",
+    exact: true,
+  });
+
+function gate() {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { pending, release };
+}
+
+async function mockPlan(
+  page: Page,
+  options: { fail?: "brief" | "plan"; context?: PlanningContext } = {},
+) {
   const submitted: Record<string, unknown>[] = [];
+  let failed = false;
   await page.route("**/api/plan", async (route) => {
     if (route.request().method() === "GET")
       return route.fulfill({ json: { provider: "bedrock", configured: true } });
-    submitted.push(route.request().postDataJSON());
-    if (failed && submitted.length === 1)
+    const body = route.request().postDataJSON();
+    submitted.push(body);
+    if (!failed && options.fail === body.mode) {
+      failed = true;
       return route.fulfill({
         status: 503,
         json: {
@@ -29,90 +86,171 @@ async function mockPlan(page: Page, failed = false) {
             "The planner is busy. Your request is still here; try again shortly.",
         },
       });
-    await route.fulfill({ json: { plan: outline } });
+    }
+    await route.fulfill({
+      json:
+        body.mode === "brief"
+          ? { brief: { context: options.context ?? emptyContext } }
+          : { plan: outline },
+    });
   });
   return submitted;
 }
-for (const width of [375, 1280])
-  test(`one prompt starts a useful guest plan without uploads at ${width}`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width, height: 812 });
-    const submitted = await mockPlan(page);
-    let evidence = 0;
-    page.on("request", (req) => {
-      if (req.url().endsWith("/api/analyze") && req.method() === "POST")
-        evidence++;
-    });
-    await page.goto("/");
-    const input = page.getByLabel("What would you like to do in Japan?");
-    await expect(input).toBeVisible();
-    const box = await btn(page, "Plan my trip").boundingBox();
-    expect(box!.y + box!.height).toBeLessThan(812);
-    await input.fill(prompt);
-    await btn(page, "Plan my trip").click();
-    await expect(
-      page.getByRole("heading", { name: outline.title, level: 2 }),
-    ).toBeVisible();
-    await expect(
-      page.getByText(outline.questions[0], { exact: true }),
-    ).toBeVisible();
-    await expect(
-      page.getByText("Day 1 · Tokyo", { exact: true }),
-    ).toBeVisible();
-    await expect(btn(page, "Sign in")).toBeVisible();
-    expect(submitted).toEqual([{ prompt }]);
-    expect(evidence).toBe(0);
-    expect(
-      await page.evaluate(() => document.body.scrollWidth),
-    ).toBeLessThanOrEqual(width);
-    page.on("dialog", (d) => d.accept());
-    await page.reload();
-    await expect(input).toHaveValue(prompt);
-    await expect(
-      page.getByRole("heading", { name: outline.title, level: 2 }),
-    ).toBeVisible();
-  });
 
-test("a failed request is retained and retried beside the prompt", async ({
+async function beginBrief(page: Page, text = prompt) {
+  await requestInput(page).fill(text);
+  await btn(page, "Plan my trip").click();
+}
+
+async function answerFlexibleBrief(page: Page) {
+  await expect(heading(page, "When are you thinking of going?")).toBeVisible();
+  await btn(page, "My dates are flexible").click();
+  await btn(page, "Continue").click();
+  await expect(
+    heading(page, "How much time do you have in Japan?"),
+  ).toBeVisible();
+  await btn(page, "Another length").click();
+  await page.getByLabel("Days in Japan", { exact: true }).fill("2");
+  await btn(page, "Continue").click();
+  await expect(heading(page, "Who are you going with?")).toBeVisible();
+  await btn(page, "Solo").click();
+  await btn(page, "Continue").click();
+  await expect(review(page)).toBeVisible();
+}
+
+async function finishFlexiblePlan(page: Page) {
+  await answerFlexibleBrief(page);
+  await btn(page, "Build my Japan plan").click();
+  await expect(heading(page, outline.title)).toBeVisible();
+}
+
+for (const width of [320, 375, 1280])
+  test(
+    "a vague guest prompt asks for context before planning without uploads at " +
+      width,
+    async ({ page }) => {
+      await page.setViewportSize({ width, height: 812 });
+      const submitted = await mockPlan(page);
+      let evidence = 0;
+      page.on("request", (req) => {
+        if (req.url().endsWith("/api/analyze") && req.method() === "POST")
+          evidence++;
+      });
+      await page.goto("/");
+      await expect(requestInput(page)).toBeVisible();
+      const box = await btn(page, "Plan my trip").boundingBox();
+      expect(box!.y + box!.height).toBeLessThan(812);
+      await beginBrief(page);
+      await expect(
+        heading(page, "When are you thinking of going?"),
+      ).toBeFocused();
+      await expect(heading(page, outline.title)).toHaveCount(0);
+      expect(submitted).toEqual([{ mode: "brief", prompt }]);
+      await answerFlexibleBrief(page);
+      await expect(review(page)).toContainText("Flexible");
+      await expect(review(page)).toContainText("2 days");
+      await expect(review(page)).toContainText("Solo");
+      expect(submitted).toHaveLength(1);
+      await btn(page, "Build my Japan plan").click();
+      await expect(
+        page.getByRole("heading", { name: outline.title, level: 2 }),
+      ).toBeVisible();
+      await expect(
+        page.getByText(outline.questions[0], { exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByText("Day 1 · Tokyo", { exact: true }),
+      ).toBeVisible();
+      await expect(btn(page, "Sign in")).toBeVisible();
+      expect(submitted).toEqual([
+        { mode: "brief", prompt },
+        { mode: "plan", prompt, context: flexibleContext },
+      ]);
+      expect(evidence).toBe(0);
+      expect(
+        await page.evaluate(() => document.body.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+      page.on("dialog", (d) => d.accept());
+      await page.reload();
+      await expect(requestInput(page)).toHaveValue(prompt);
+      await expect(
+        page.getByRole("heading", { name: outline.title, level: 2 }),
+      ).toBeVisible();
+      expect(submitted).toHaveLength(2);
+    },
+  );
+
+test("a failed first request is retained and explicitly retried before questions", async ({
   page,
 }) => {
-  const submitted = await mockPlan(page, true);
+  const submitted = await mockPlan(page, { fail: "brief" });
   await page.goto("/");
-  await page.getByLabel("What would you like to do in Japan?").fill(prompt);
-  await btn(page, "Plan my trip").click();
-  await expect(
-    page
-      .getByRole("region", { name: "Plan your Japan trip" })
-      .getByRole("alert"),
-  ).toContainText("planner is busy");
-  await expect(
-    page.getByLabel("What would you like to do in Japan?"),
-  ).toHaveValue(prompt);
+  await beginBrief(page);
+  await expect(planner(page).getByRole("alert")).toContainText(
+    "planner is busy",
+  );
+  await expect(requestInput(page)).toHaveValue(prompt);
   await btn(page, "Try planning again").click();
-  await expect(
-    page.getByRole("heading", { name: outline.title, level: 2 }),
-  ).toBeVisible();
-  expect(submitted).toEqual([{ prompt }, { prompt }]);
+  await expect(heading(page, "When are you thinking of going?")).toBeVisible();
+  expect(submitted).toEqual([
+    { mode: "brief", prompt },
+    { mode: "brief", prompt },
+  ]);
+  await finishFlexiblePlan(page);
+  expect(submitted[2]).toEqual({
+    mode: "plan",
+    prompt,
+    context: flexibleContext,
+  });
 });
 
-test("refinement uses the visible outline; converting ideas never creates bookings", async ({
+test("a failed itinerary retries the reviewed context without repeating questions", async ({
+  page,
+}) => {
+  const submitted = await mockPlan(page, { fail: "plan" });
+  await page.goto("/");
+  await beginBrief(page);
+  await answerFlexibleBrief(page);
+  await btn(page, "Build my Japan plan").click();
+  await expect(planner(page).getByRole("alert")).toContainText(
+    "planner is busy",
+  );
+  await expect(planner(page)).toContainText(prompt);
+  await expect(review(page)).toContainText("2 days");
+  await btn(page, "Try planning again").click();
+  await expect(heading(page, outline.title)).toBeVisible();
+  expect(submitted).toEqual([
+    { mode: "brief", prompt },
+    { mode: "plan", prompt, context: flexibleContext },
+    { mode: "plan", prompt, context: flexibleContext },
+  ]);
+});
+
+test("refinement uses the visible outline; downloads and schedules remain provisional", async ({
   page,
 }) => {
   const submitted = await mockPlan(page);
   await page.goto("/");
-  await page.getByLabel("What would you like to do in Japan?").fill(prompt);
-  await btn(page, "Plan my trip").click();
-  await expect(
-    page.getByRole("heading", { name: outline.title, level: 2 }),
-  ).toBeVisible();
+  await beginBrief(page);
+  await finishFlexiblePlan(page);
   await page
     .getByLabel(/Your answers or changes/)
     .fill("Keep day 1 and make day 2 quieter. Dates unknown.");
   await btn(page, "Update my plan").click();
-  await expect.poll(() => submitted.length).toBe(2);
-  expect(submitted[1].previousPlan).toEqual(outline);
-  expect(submitted[1].prompt).toContain("Dates unknown");
+  await expect.poll(() => submitted.length).toBe(3);
+  expect(submitted[2].mode).toBe("plan");
+  expect(submitted[2].previousPlan).toEqual(outline);
+  expect(submitted[2].context).toEqual(flexibleContext);
+  expect(submitted[2].prompt).toContain("Dates unknown");
+  await expect(btn(page, "Update my plan")).toBeEnabled();
+  const downloadPending = page.waitForEvent("download");
+  await btn(page, "Download plan").click();
+  const download = await downloadPending;
+  expect(download.suggestedFilename()).toBe("Japan-trip-plan.txt");
+  const contents = await readFile((await download.path())!, "utf8");
+  expect(contents).toContain(outline.title);
+  expect(contents).toContain("Provisional ideas — no bookings are confirmed.");
+  expect(contents).toContain("Day 1 · Tokyo");
   await page.getByLabel(/Proposed arrival in Japan/).fill("2027-01-11");
   await btn(page, "Use these ideas in my schedule").click();
   await expect(page.getByLabel("Date 1", { exact: true })).toHaveValue(
@@ -129,21 +267,74 @@ test("refinement uses the visible outline; converting ideas never creates bookin
   ).toBeVisible();
 });
 
+test("reworking a refined request retains its previously supplied trip context", async ({
+  page,
+}) => {
+  const submitted = await mockPlan(page);
+  await page.goto("/");
+  await beginBrief(page);
+  await finishFlexiblePlan(page);
+  await page.getByLabel(/Your answers or changes/).fill("Tokyo only, please.");
+  await btn(page, "Update my plan").click();
+  await expect(btn(page, "Rework my plan")).toBeEnabled();
+  await expect(requestInput(page)).toHaveValue(/Tokyo only, please\./);
+  await btn(page, "Rework my plan").click();
+  await expect(review(page)).toBeVisible();
+  await expect(review(page)).toContainText("Flexible");
+  await expect(review(page)).toContainText("2 days");
+  await expect(review(page)).toContainText("Solo");
+  await expect(heading(page, "When are you thinking of going?")).toHaveCount(0);
+  await expect(
+    heading(page, "How much time do you have in Japan?"),
+  ).toHaveCount(0);
+  await expect(heading(page, "Who are you going with?")).toHaveCount(0);
+  expect(submitted).toHaveLength(4);
+  expect(submitted[2]).toMatchObject({
+    mode: "plan",
+    context: flexibleContext,
+    previousPlan: outline,
+  });
+  expect(submitted[3]).toEqual({ mode: "brief", prompt: submitted[2].prompt });
+  await btn(page, "Build my Japan plan").click();
+  await expect(heading(page, outline.title)).toBeVisible();
+  await expect(btn(page, "Rework my plan")).toBeEnabled();
+  expect(submitted[4]).toEqual({
+    mode: "plan",
+    prompt: submitted[2].prompt,
+    context: flexibleContext,
+  });
+});
+
 test("private identifiers are never cached or sent to the planner", async ({
   page,
 }) => {
   const submitted = await mockPlan(page);
   await page.goto("/");
-  await page
-    .getByLabel("What would you like to do in Japan?")
-    .fill("Help plan Japan. Passport number A1234567.");
-  await btn(page, "Plan my trip").click();
-  await expect(
-    page
-      .getByRole("region", { name: "Plan your Japan trip" })
-      .getByRole("alert"),
-  ).toContainText("Remove passport numbers");
+  await beginBrief(page, "Help plan Japan. Passport number A1234567.");
+  await expect(planner(page).getByRole("alert")).toContainText(
+    "Remove passport numbers",
+  );
   expect(submitted).toEqual([]);
+  expect(
+    await page.evaluate(() => JSON.stringify(sessionStorage)),
+  ).not.toContain("A1234567");
+});
+
+test("private identifiers added to trip context remain unsent and uncached", async ({
+  page,
+}) => {
+  const submitted = await mockPlan(page, { context: detailedContext });
+  await page.goto("/");
+  await beginBrief(page, detailedPrompt);
+  await expect(review(page)).toBeVisible();
+  await page
+    .getByLabel("What are you looking forward to?")
+    .fill("Passport number A1234567.");
+  await btn(page, "Build my Japan plan").click();
+  await expect(planner(page).getByRole("alert")).toContainText(
+    "Remove passport numbers",
+  );
+  expect(submitted).toEqual([{ mode: "brief", prompt: detailedPrompt }]);
   expect(
     await page.evaluate(() => JSON.stringify(sessionStorage)),
   ).not.toContain("A1234567");
@@ -156,14 +347,353 @@ test("fictional plan edits work and saves explicitly remain in the example", asy
   await page.goto("/");
   await page.getByText("Explore an example", { exact: true }).click();
   await btn(page, "Plan").click();
-  await page.getByLabel("What would you like to do in Japan?").fill(prompt);
-  await btn(page, "Plan my trip").click();
-  await expect(
-    page.getByRole("heading", { name: outline.title, level: 2 }),
-  ).toBeVisible();
+  await beginBrief(page);
+  await finishFlexiblePlan(page);
   await btn(page, "Schedule").click();
   await btn(page, "Save schedule").click();
   await expect(
     page.getByRole("status").filter({ hasText: "Fictional example only" }),
   ).toBeVisible();
 });
+
+test("flexible and unsure are explicit answers, not silent itinerary defaults", async ({
+  page,
+}) => {
+  const submitted = await mockPlan(page);
+  await page.goto("/");
+  await beginBrief(page);
+  await expect(btn(page, "My dates are flexible")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await btn(page, "Continue").click();
+  await expect(planner(page).getByRole("alert")).toContainText(
+    "Choose when you’d like to go",
+  );
+  expect(submitted).toHaveLength(1);
+  await btn(page, "My dates are flexible").click();
+  await expect(btn(page, "My dates are flexible")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await btn(page, "Continue").click();
+  await btn(page, "Not sure yet").click();
+  await expect(
+    page.getByText(/suggest a starting length and clearly label it/),
+  ).toBeVisible();
+  await btn(page, "Continue").click();
+  await btn(page, "Not sure yet").click();
+  await btn(page, "Continue").click();
+  await expect(
+    review(page).getByText("Not sure yet", { exact: true }),
+  ).toHaveCount(2);
+  await expect(heading(page, outline.title)).toHaveCount(0);
+  expect(submitted).toHaveLength(1);
+  await btn(page, "Build my Japan plan").click();
+  await expect(heading(page, outline.title)).toBeVisible();
+  expect(submitted[1]).toEqual({
+    mode: "plan",
+    prompt,
+    context: {
+      ...emptyContext,
+      timing: "Flexible",
+      duration: "Not sure yet",
+      party: "Not sure yet",
+    },
+  });
+});
+
+test("a detailed prompt goes straight to an editable review without redundant questions", async ({
+  page,
+}) => {
+  const submitted = await mockPlan(page, { context: detailedContext });
+  await page.goto("/");
+  await beginBrief(page, detailedPrompt);
+  await expect(review(page)).toBeVisible();
+  await expect(heading(page, "When are you thinking of going?")).toHaveCount(0);
+  await expect(
+    heading(page, "How much time do you have in Japan?"),
+  ).toHaveCount(0);
+  await expect(heading(page, "Who are you going with?")).toHaveCount(0);
+  await expect(review(page)).toContainText("April 2027");
+  await expect(review(page)).toContainText("2 days");
+  await expect(review(page)).toContainText("Partner");
+  await expect(page.getByLabel("Where are you starting from?")).toHaveValue(
+    "Pune",
+  );
+  await expect(page.getByLabel("How do you like to travel?")).toHaveValue(
+    "Relaxed",
+  );
+  expect(submitted).toEqual([{ mode: "brief", prompt: detailedPrompt }]);
+  await btn(page, "Edit when").click();
+  await page.getByLabel("Month or season", { exact: true }).fill("May 2027");
+  await btn(page, "Save answer").click();
+  await expect(review(page)).toContainText("May 2027");
+  await btn(page, "Build my Japan plan").click();
+  await expect(heading(page, outline.title)).toBeVisible();
+  expect(submitted[1]).toEqual({
+    mode: "plan",
+    prompt: detailedPrompt,
+    context: { ...detailedContext, timing: "May 2027" },
+  });
+});
+
+test("a 30-day request keeps its length and changing to Solo clears old companion details", async ({
+  page,
+}) => {
+  const context = {
+    ...detailedContext,
+    duration: "30 days",
+    party: "with my partner",
+  };
+  const longPrompt =
+    "Plan 30 days in Japan in April 2027 with my partner, starting from Pune.";
+  const submitted = await mockPlan(page, { context });
+  await page.goto("/");
+  await beginBrief(page, longPrompt);
+  await expect(review(page)).toContainText("30 days");
+  await expect(review(page)).toContainText("up to 21 days at a time");
+  await expect(review(page)).toContainText("with my partner");
+  await btn(page, "Edit travelling with").click();
+  await btn(page, "Solo").click();
+  await expect(page.getByLabel(/A little more about your group/)).toHaveValue(
+    "",
+  );
+  await btn(page, "Save answer").click();
+  await expect(review(page)).toContainText("Solo");
+  await expect(review(page)).not.toContainText("with my partner");
+  await btn(page, "Edit trip length").click();
+  await expect(page.getByLabel("Days in Japan", { exact: true })).toHaveValue(
+    "30",
+  );
+  await btn(page, "Save answer").click();
+  await expect(review(page)).toContainText("30 days");
+  await expect(planner(page).getByRole("alert")).toHaveCount(0);
+  await btn(page, "Build my Japan plan").click();
+  await expect(heading(page, outline.title)).toBeVisible();
+  expect(submitted[1]).toEqual({
+    mode: "plan",
+    prompt: longPrompt,
+    context: { ...context, party: "Solo" },
+  });
+});
+
+test("reloading halfway through the questions keeps answers and skips supplied context", async ({
+  page,
+}) => {
+  const submitted = await mockPlan(page);
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.goto("/");
+  await beginBrief(page);
+  await btn(page, "My dates are flexible").click();
+  await btn(page, "Continue").click();
+  await btn(page, "Another length").click();
+  await page.getByLabel("Days in Japan", { exact: true }).fill("2");
+  await expect
+    .poll(async () => page.evaluate(() => JSON.stringify(sessionStorage)))
+    .toContain("2 days");
+  await page.reload();
+  await expect(planner(page)).toContainText(prompt);
+  await expect(heading(page, "Who are you going with?")).toBeVisible();
+  await expect(heading(page, "When are you thinking of going?")).toHaveCount(0);
+  expect(submitted).toHaveLength(1);
+  await btn(page, "Solo").click();
+  await btn(page, "Continue").click();
+  await expect(review(page)).toContainText("Flexible");
+  await expect(review(page)).toContainText("2 days");
+  await btn(page, "Build my Japan plan").click();
+  await expect(heading(page, outline.title)).toBeVisible();
+  expect(submitted[1]).toEqual({
+    mode: "plan",
+    prompt,
+    context: flexibleContext,
+  });
+});
+
+test("chosen arrival and departure dates supply the duration without asking twice", async ({
+  page,
+}) => {
+  const submitted = await mockPlan(page);
+  await page.goto("/");
+  await beginBrief(page);
+  await btn(page, "I know my dates").click();
+  await page.getByLabel("Arrive in Japan", { exact: true }).fill("2027-04-10");
+  await btn(page, "Continue").click();
+  await expect(planner(page).getByRole("alert")).toContainText(
+    "Add both arrival and departure dates",
+  );
+  await page.getByLabel("Leave Japan", { exact: true }).fill("2027-04-11");
+  await btn(page, "Continue").click();
+  await expect(heading(page, "Who are you going with?")).toBeVisible();
+  await expect(
+    heading(page, "How much time do you have in Japan?"),
+  ).toHaveCount(0);
+  await btn(page, "Partner").click();
+  await btn(page, "Continue").click();
+  await expect(review(page)).toContainText("2027-04-10 to 2027-04-11");
+  await expect(review(page)).toContainText("2 days");
+  expect(submitted).toHaveLength(1);
+  await btn(page, "Build my Japan plan").click();
+  await expect(heading(page, outline.title)).toBeVisible();
+  expect(submitted[1]).toEqual({
+    mode: "plan",
+    prompt,
+    context: {
+      ...emptyContext,
+      timing: "2027-04-10 to 2027-04-11",
+      duration: "2 days",
+      party: "Partner",
+    },
+  });
+});
+
+for (const phase of ["brief", "plan"] as const)
+  test(
+    "the delayed " +
+      phase +
+      " loader updates honestly and cancellation keeps the request" +
+      (phase === "plan" ? " with reduced motion at 320px" : ""),
+    async ({ page }) => {
+      const finish = gate();
+      const started = gate();
+      const settled = gate();
+      const submitted: Record<string, unknown>[] = [];
+      await page.setViewportSize({
+        width: phase === "plan" ? 320 : 1280,
+        height: 812,
+      });
+      await page.emulateMedia({
+        reducedMotion: phase === "plan" ? "reduce" : "no-preference",
+      });
+      await page.route("**/api/plan", async (route) => {
+        if (route.request().method() === "GET")
+          return route.fulfill({
+            json: { provider: "bedrock", configured: true },
+          });
+        const body = route.request().postDataJSON();
+        submitted.push(body);
+        if (body.mode !== phase)
+          return route.fulfill({
+            json: { brief: { context: detailedContext } },
+          });
+        started.release();
+        await finish.pending;
+        try {
+          await route.fulfill({
+            json:
+              phase === "brief"
+                ? { brief: { context: emptyContext } }
+                : { plan: outline },
+          });
+        } catch {
+          // Stopping intentionally aborts the request before its late response.
+        } finally {
+          settled.release();
+        }
+      });
+      try {
+        await page.goto("/");
+        await expect(requestInput(page)).toBeVisible();
+        await page.clock.install({ time: new Date("2026-12-19T12:00:00Z") });
+        await page.clock.pauseAt(new Date("2026-12-19T12:00:01Z"));
+        const text = phase === "brief" ? prompt : detailedPrompt;
+        await beginBrief(page, text);
+        if (phase === "plan") {
+          await expect(review(page)).toBeVisible();
+          await btn(page, "Build my Japan plan").click();
+        }
+        await started.pending;
+        const progress = page.getByRole("region", {
+          name:
+            phase === "brief"
+              ? "Getting to know your trip"
+              : "Shaping your Japan itinerary",
+          exact: true,
+        });
+        await expect(progress).toBeVisible();
+        const status = progress.getByRole("status");
+        const initialMessage =
+          phase === "brief"
+            ? "Starting with the details in your request."
+            : "Considering the trip details you shared.";
+        await expect(status).toHaveText(initialMessage);
+        await expect(status).toHaveAttribute("aria-live", "polite");
+        await expect(progress.getByRole("timer")).toHaveAttribute(
+          "aria-live",
+          "off",
+        );
+        await expect(status.getByRole("timer")).toHaveCount(0);
+        await page.clock.runFor(1_000);
+        await expect(status).toHaveText(initialMessage);
+        await page.clock.runFor(4_000);
+        await expect(progress.getByRole("timer")).toHaveText("0:05 elapsed");
+        await expect(status).toHaveText(
+          phase === "brief"
+            ? "Your dates can stay flexible if you haven’t decided."
+            : "A useful draft leaves room for travel time.",
+        );
+        await expect(progress).not.toContainText(
+          /detecting your location|checking availability|searching flights|\d+%/i,
+        );
+        if (phase === "plan") {
+          await expect(progress).toContainText("Pune");
+          await expect(progress).toContainText("April 2027");
+          await expect(progress).toContainText("Partner");
+        } else {
+          await expect(progress).not.toContainText("Leaving from");
+          await expect(progress).toContainText("a few questions");
+        }
+        const hasAnimation = await progress
+          .locator("svg g, svg path, span")
+          .evaluateAll((elements) =>
+            elements.some(
+              (element) => getComputedStyle(element).animationName !== "none",
+            ),
+          );
+        expect(hasAnimation).toBe(phase === "brief");
+        await page.clock.runFor(25_000);
+        await expect(progress.getByRole("timer")).toHaveText("0:30 elapsed");
+        await expect(status).toHaveText(
+          "Still waiting for the planner’s reply.",
+        );
+        await expect(
+          progress.getByText("Taking a little longer"),
+        ).toBeVisible();
+        await expect(progress).toContainText("Your request will stay here");
+        expect(
+          await page.evaluate(() => document.body.scrollWidth),
+        ).toBeLessThanOrEqual(phase === "plan" ? 320 : 1280);
+        await btn(page, "Stop planning").click();
+        await expect(progress).toHaveCount(0);
+        if (phase === "brief")
+          await expect(requestInput(page)).toHaveValue(text);
+        else await expect(planner(page)).toContainText(text);
+        await expect(planner(page).getByRole("alert")).toContainText(
+          "Your request and choices are still here",
+        );
+        finish.release();
+        await settled.pending;
+        await page.clock.runFor(1_000);
+        await expect(heading(page, outline.title)).toHaveCount(0);
+        expect(submitted).toEqual(
+          phase === "brief"
+            ? [{ mode: "brief", prompt }]
+            : [
+                { mode: "brief", prompt: detailedPrompt },
+                {
+                  mode: "plan",
+                  prompt: detailedPrompt,
+                  context: detailedContext,
+                },
+              ],
+        );
+        if (phase === "plan") {
+          await expect(review(page)).toContainText("April 2027");
+          await expect(review(page)).toContainText("Partner");
+          await expect(btn(page, "Build my Japan plan")).toBeEnabled();
+        }
+      } finally {
+        finish.release();
+      }
+    },
+  );

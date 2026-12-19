@@ -6,6 +6,15 @@ const ownerA = "PlanningOwnerA";
 const ownerB = "PlanningOwnerB";
 const privateRequest = "Japan pottery trip for the first isolated account";
 const otherRequest = "Japan gardens trip for the second isolated account";
+const privateContext = {
+  timing: "Flexible",
+  duration: "1 day",
+  party: "Solo",
+  departure: "",
+  interests: "Pottery",
+  budget: "",
+  pace: "Relaxed",
+};
 const lateOutline = {
   title: "Late outline belonging to the first account",
   summary: "A provisional route that must never reappear after sign-out.",
@@ -28,7 +37,12 @@ async function isolatedWorkspace(page: Page) {
   const first: Trip = {
     ...newTrip("First account's private trip"),
     version: 1,
-    planning: { prompt: privateRequest },
+    planning: {
+      prompt: privateRequest,
+      context: privateContext,
+      briefFrom: privateRequest,
+      collecting: true,
+    },
   };
   const second: Trip = {
     ...newTrip("Second account's private trip"),
@@ -79,7 +93,11 @@ async function isolatedWorkspace(page: Page) {
       await route.fulfill({ json: { provider: "bedrock", configured: true } });
       return;
     }
-    expect(route.request().postDataJSON()).toEqual({ prompt: privateRequest });
+    expect(route.request().postDataJSON()).toEqual({
+      mode: "plan",
+      prompt: privateRequest,
+      context: privateContext,
+    });
     planStarted.release();
     await finishPlan.pending;
     try {
@@ -112,10 +130,10 @@ async function beginDelayedPlan(
 ) {
   await page.goto("/");
   await expect(
-    page.getByLabel("What would you like to do in Japan?"),
-  ).toHaveValue(privateRequest);
+    page.getByRole("region", { name: "Plan your Japan trip" }),
+  ).toContainText(privateRequest);
   await page.clock.install();
-  await button(page, "Plan my trip").click();
+  await button(page, "Build my Japan plan").click();
   await state.planStarted.pending;
   await expect(button(page, "Stop planning")).toBeVisible();
 }
