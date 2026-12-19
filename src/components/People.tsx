@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { type App, Modal, Notice, PanelTitle, download } from "./shared";
 import { FilingRoute } from "./FilingRoute";
+import { afterVfsStarted } from "@/lib/filing";
 import {
   checklist,
   sources,
@@ -638,8 +639,14 @@ export function People({ app }: { app: App }) {
               Review {nextPerson.name}’s checklist <ArrowRight />
             </button>
           )}
-          <button className="primary" onClick={() => app.go("Filing")}>
-            Review filing record <ArrowRight />
+          <button
+            className={"border-btn " + styles.after}
+            onClick={() => app.go("Filing")}
+          >
+            {afterVfsStarted(trip)
+              ? "See what you submitted"
+              : "Applied? Record what you submitted"}{" "}
+            <ArrowRight />
           </button>
         </section>
       </div>

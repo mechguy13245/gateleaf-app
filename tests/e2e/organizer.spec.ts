@@ -31,7 +31,7 @@ test("an organizer handles a first passport, a student and another filing office
   await button("Review Dev’s checklist").click();
   const banner = page.getByRole("region", { name: "Next step" });
   await expect(banner).toContainText("whether Dev has had a previous passport");
-  await button("Filing").click();
+  await button("After VFS").click();
   await button("Travelers").click();
   await expect(button("Dev")).toHaveAttribute("aria-pressed", "true");
   await expect(banner).toContainText("whether Dev has had a previous passport");

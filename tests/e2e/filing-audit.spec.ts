@@ -14,7 +14,7 @@ test("the selected traveler, both request deadlines and completed replies surviv
   await page.getByText("Explore an example").click();
   await button("Travelers").click();
   await button("Dev").click();
-  await button("Filing").click();
+  await button("After VFS").click();
   await button("Edit request").click();
   await modal
     .getByLabel("Document request")

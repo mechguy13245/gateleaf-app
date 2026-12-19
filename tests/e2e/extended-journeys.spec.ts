@@ -296,7 +296,7 @@ for (const [purpose, lines] of plans)
         await apply.click();
       }
       await button("Save schedule").click();
-      await button("Filing").click();
+      await button("After VFS").click();
       await button("Schedule").click();
       for (const [i, f] of activities.entries())
         await expect(f).toHaveValue(
@@ -323,7 +323,7 @@ for (const [purpose, label, value] of amendments)
     journey("Filing / " + purpose + " / " + task, async (page) => {
       const { field, button } = controls(page);
       await page.getByText("Explore an example").click();
-      await button("Filing").click();
+      await button("After VFS").click();
       const reply = page.getByLabel("Your response");
       await button("Follow up for Dev · Copy 1").click();
       await button("Prepare response draft").click();
@@ -334,7 +334,7 @@ for (const [purpose, label, value] of amendments)
       await button("Schedule").click();
       await field(label).fill(value);
       await button("Save schedule").click();
-      await button("Filing").click();
+      await button("After VFS").click();
       await expect(button("Download text")).toBeDisabled();
       await expect(page.getByLabel("I completed this follow-up")).toBeChecked();
       await expect(

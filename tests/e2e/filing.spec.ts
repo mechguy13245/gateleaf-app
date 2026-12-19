@@ -7,7 +7,7 @@ test("traveler checks a filed departure, then receives and updates a dated reque
   const btn = (name: string) => page.getByRole("button", { name, exact: true });
   await page.goto("/");
   await page.getByText("Explore an example").click();
-  await btn("Filing").click();
+  await btn("After VFS").click();
   await expect(page.getByText("Departure date differs")).toBeVisible();
   await expect(page.getByRole("article").first()).toContainText(
     "Submitted schedule ends on 14 Jan 2027. Current departure is 15 Jan 2027.",
@@ -43,7 +43,7 @@ test("traveler checks a filed departure, then receives and updates a dated reque
   await btn("Schedule").click();
   await page.getByLabel("Activity 2", { exact: true }).fill("Museum visit");
   await btn("Save schedule").click();
-  await btn("Filing").click();
+  await btn("After VFS").click();
   await expect(page.getByText(/paperwork changed/)).toBeVisible();
   await expect(btn("Download text")).toBeDisabled();
   expect(
@@ -57,7 +57,7 @@ test("record the actual earlier version without changing a different applicantâ€
   const btn = (name: string) => page.getByRole("button", { name, exact: true });
   await page.goto("/");
   await page.getByText("Explore an example").click();
-  await btn("Filing").click();
+  await btn("After VFS").click();
   await btn("Record a submission").click();
   const form = page.getByRole("dialog");
   await form

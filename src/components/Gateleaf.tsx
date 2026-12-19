@@ -77,6 +77,7 @@ import {
   TripTabs,
   type TabItem,
 } from "./Shell";
+import { afterVfsStarted } from "@/lib/filing";
 
 type Dialog =
   | "login"
@@ -98,6 +99,16 @@ const googleError = (result: string) =>
     ? "Google sign-in expired. Please try again."
     : "Google sign-in wasn’t completed. Please try again.";
 const icons = [MapPinned, Files, FileCheck2, TableProperties, Users, History];
+// "Filing" stays the internal section key (saved positions, guidance and
+// recovery use it). Travelers see the plainer "After VFS".
+const sectionLabels: Record<Section, string> = {
+  Plan: "Plan",
+  Documents: "Documents",
+  Checks: "Checks",
+  Schedule: "Schedule",
+  Travelers: "Travelers",
+  Filing: "After VFS",
+};
 const screens = { Checks, Schedule, Travelers: People, Filing };
 
 async function cancelGoogleFlow(flow: string) {
@@ -198,6 +209,7 @@ export default function Gateleaf() {
   const pricingButton = useRef<HTMLButtonElement>(null);
   const [invite, setInvite] = useState("");
   const [ready, setReady] = useState(false);
+  const [afterVisited, setAfterVisited] = useState<string>();
   const menuToggle = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -320,6 +332,7 @@ export default function Gateleaf() {
       void writer.current.flush();
     setInfo("");
     if (key !== "Documents") setEntered(true);
+    if (key === "Filing") setAfterVisited(latest.current?.id);
     setSection(key);
     if (saveStatus !== "error") setProblem("");
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -956,11 +969,17 @@ export default function Gateleaf() {
     section === "Plan" &&
     !!trip.planning?.plan &&
     trip.planning.plan.title.trim() === trip.title.trim();
-  const tabs: TabItem[] = sections.map((key, i) => ({
-    key,
-    label: key,
-    icon: icons[i],
-  }));
+  // Keep "After VFS" out of the way until someone has applied. It stays
+  // visible while open, and for the rest of the visit once opened.
+  const tabs: TabItem[] = sections
+    .map((key, i) => ({ key, label: sectionLabels[key], icon: icons[i] }))
+    .filter(
+      ({ key }) =>
+        key !== "Filing" ||
+        section === "Filing" ||
+        afterVisited === trip.id ||
+        afterVfsStarted(trip),
+    );
   const Screen =
     section === "Documents" || section === "Plan" ? null : screens[section];
   const app: App = {

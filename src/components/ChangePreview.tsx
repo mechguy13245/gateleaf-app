@@ -44,7 +44,8 @@ export function ChangePreview({ trip, days }: { trip: Trip; days: Day[] }) {
       )}
       {!!affected.length && (
         <p>
-          Submitted copies stay unchanged. Compare in Filing for{" "}
+          Copies you already submitted won’t change. Compare them in After VFS
+          for{" "}
           {Array.from(new Set(affected.map((copy) => copy.name))).join(", ")}.
         </p>
       )}

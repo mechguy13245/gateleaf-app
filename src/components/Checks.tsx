@@ -296,10 +296,11 @@ export default function Checks({ app }: { app: App }) {
         </section>
         {trip.filings.length > 0 && (
           <Notice>
-            Changes to your draft leave {trip.filings.length} submitted{" "}
-            {trip.filings.length === 1 ? "copy" : "copies"} untouched.{" "}
+            Editing your draft won’t change the {trip.filings.length}{" "}
+            {trip.filings.length === 1 ? "copy" : "copies"} you already
+            submitted.{" "}
             <button className="link" onClick={() => app.go("Filing")}>
-              Review filings
+              Open After VFS
             </button>
           </Notice>
         )}

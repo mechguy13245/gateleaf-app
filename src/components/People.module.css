@@ -45,6 +45,9 @@
   line-height: 1.5;
 }
 
+.after {
+  width: 100%;
+}
 .person[aria-pressed="true"]:hover:not(:disabled),
 .answers button[aria-pressed="true"]:hover:not(:disabled) {
   color: white;

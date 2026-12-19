@@ -59,7 +59,7 @@ test("guided draft correction leaves the original filed copy intact and supports
   await page.getByLabel("Activity on 14 Jan 2027").fill("Visit the museum");
   await button("Apply to draft").click();
   await expect(field("Activity 3")).toHaveValue("Visit the museum");
-  await button("Filing").click();
+  await button("After VFS").click();
   const copy = page.getByRole("article").first();
   await copy.getByText("View submitted copy").click();
   await expect(

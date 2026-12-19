@@ -16,6 +16,7 @@ import {
   scopeStatus,
 } from "../src/lib/eligibility";
 import { checksBadge, nextStep } from "../src/lib/guidance";
+import { afterVfsStarted } from "../src/lib/filing";
 import { confirmedFor } from "../src/lib/rules";
 import { unfinishedWork } from "../src/lib/traveler-progress";
 import { newTrip, person, sample } from "../src/lib/trip";
@@ -226,4 +227,14 @@ test("the Checks badge waits for facts and turns orange only for a conflict", ()
   const example = checksBadge(sample());
   assert.equal(example?.alert, true);
   assert.match(example!.label, /1 conflict$/);
+});
+
+test("After VFS stays out of the way until someone has applied or is asked for more", () => {
+  const trip = newTrip();
+  assert.equal(afterVfsStarted(trip), false);
+  trip.facts = { arrival: "2027-04-03", returnDate: "2027-04-13" };
+  assert.equal(afterVfsStarted(trip), false);
+  trip.facts.request = "Please send a revised Schedule of Stay.";
+  assert.equal(afterVfsStarted(trip), true);
+  assert.equal(afterVfsStarted(sample()), true);
 });
