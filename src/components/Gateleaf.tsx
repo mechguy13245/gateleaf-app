@@ -1250,23 +1250,12 @@ export default function Gateleaf() {
               storageAvailable={storageAvailable}
             />
           )}
-          <div
-            hidden={
-              section !== "Documents" &&
-              !(
-                section === "Plan" &&
-                !trip.planning?.plan &&
-                !trip.planning?.collecting
-              )
-            }
-          >
+          {/* The Plan home keeps one task; its quiet "I already have
+              bookings" link opens this intake in the Documents tab. Stay
+              mounted so selected files survive switching tabs. */}
+          <div hidden={section !== "Documents"}>
             <Documents
-              active={
-                section === "Documents" ||
-                (section === "Plan" &&
-                  !trip.planning?.plan &&
-                  !trip.planning?.collecting)
-              }
+              active={section === "Documents"}
               app={app}
               started={started}
               example={() => switchTrip(sample(), true)}
