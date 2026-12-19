@@ -15,6 +15,7 @@ import { summary } from "../evals/score";
 const { values } = parseArgs({
   options: {
     live: { type: "boolean" },
+    extended: { type: "boolean" },
     rounds: { type: "string", default: "5" },
     confirm: { type: "string" },
     dir: { type: "string" },
@@ -47,7 +48,7 @@ function score(label: string, split: "all" | "dev" | "holdout") {
     [
       "--import",
       "tsx",
-      "evals/run.ts",
+      values.extended ? "scripts/extended/run.ts" : "evals/run.ts",
       "--out",
       path,
       "--split",

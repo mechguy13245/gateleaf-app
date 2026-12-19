@@ -76,9 +76,11 @@ export function alignRows(
   kind: Extraction["kind"],
   proposed: Day[],
   warnings: Set<string>,
+  fields?: Extraction["fields"],
 ) {
   if (!text || !["mixed", "schedule", "notes"].includes(kind)) return proposed;
   const rows = new Map<string, string[]>();
+  const boundaries: Extraction["fields"] = [];
   let inSchedule = kind === "schedule";
   for (const line of text.split(/\r?\n/)) {
     if (
@@ -87,6 +89,12 @@ export function alignRows(
       )
     )
       inSchedule = true;
+    else if (
+      /^\s*(?:confirmed\s+)?(?:airline|flight|ticket|hotel booking|insurance|policy|document request)\b/i.test(
+        line,
+      )
+    )
+      inSchedule = false;
     if (!inSchedule) continue;
     const cells = line.split(/[|\t]/).map((s) => s.trim());
     if (
@@ -105,8 +113,40 @@ export function alignRows(
       return proposed;
     }
     rows.set(date, cells);
+    // A ticket may have a different date from an explicit crossing in a
+    // draft. Keep the dated source wording and never turn an activity or
+    // an intercity transfer into an arrival or departure by its position.
+    const activity = normalize(cells[1]);
+    const key = /^(?:depart(?: from)?|leave|exit) japan\b(?! rail)/.test(
+      activity,
+    )
+      ? "draftReturn"
+      : /^(?:arrive in|land in|enter) japan\b(?! rail)/.test(activity)
+        ? "draftArrival"
+        : null;
+    const evidence = line.match(/^[^|\t]+[|\t][^|\t]+/)?.[0].trim();
+    if (
+      key &&
+      evidence &&
+      evidence.length <= 180 &&
+      !/\b(?:cancel(?:l)?ed|instead|rescheduled|postponed|if|or|maybe|tentative|tbd)\b|\?/.test(
+        activity,
+      )
+    )
+      boundaries.push({ key, value: date, evidence, page: 1 });
   }
   if (!rows.size) return proposed;
+  if (fields) {
+    for (const key of ["draftArrival", "draftReturn"] as const) {
+      const matches = boundaries.filter((f) => f.key === key);
+      if (
+        matches.length === 1 &&
+        fields.length < 80 &&
+        !fields.some((f) => f.key === key)
+      )
+        fields.push(matches[0]);
+    }
+  }
   const days = proposed.map((d) => ({ ...d }));
   for (const [date, cells] of rows) {
     let day = days.find((d) => d.date === date);

@@ -8,7 +8,7 @@ const record =
 const identifier =
   /\b(?:passport|visa|aadhaar|aadhar|account|card)\s*(?:(?:no\.?|number|#|:)\s*[:#-]?\s*)?[A-Z]{0,3}(?:[ -]?\d){6,}|\b[A-Z]{5}\d{4}[A-Z]\b|\b[A-Z]\d{7}\b|\b(?:\d[ -]?){14,18}\d\b/gi;
 const reference =
-  /\b(?:pnr(?:[ \t]+(?:number|no\.?|code|ref(?:erence)?))?|(?:booking|reservation|confirmation|ticket)\s*(?:id|code|ref(?:erence)?\.?|number|no\.?|#))\s*[:#-]?\s*[A-Z0-9][A-Z0-9/_-]{3,}\b/gi;
+  /\b(?:pnr(?:[ \t]+(?:number|no\.?|code|ref(?:erence)?))?|(?:booking|reservation|confirmation|ticket)[ \t]*(?:id|code|ref(?:erence)?(?:[ \t]+(?:no\.?|number))?\.?|number|no\.?|#))(?=[ \t:#-])(?:[ \t]*[:#-][ \t]*|[ \t]+(?!and\b|from\b|before\b|with\b|must\b|will\b|number\b|code\b|only\b|should\b|required\b))[A-Z0-9][A-Z0-9/_-]{3,}\b/gi;
 // Avoid matching hotel and agency contacts, which are useful travel evidence.
 const personal =
   /\b(?:(?:passengers?|travell?ers?|guests?|applicants?)(?:[ \t]+(?:names?|email|(?:contact|phone)(?:[ \t]+(?:number|no\.?))?))?|date of birth|dob)[ \t]*:[ \t]*(?!\[hidden\])[^|;\r\n]+/gi;

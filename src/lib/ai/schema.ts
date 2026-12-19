@@ -115,8 +115,10 @@ const eventLabels = {
     /\b(?:arriv(?:e[sd]?|al|ing)|land(?:s|ed|ing)?|enter(?:ing)? japan|entry into japan|inbound)\b/i,
   draftReturn:
     /\b(?:depart(?:ure|s|ed|ing)?|leav(?:es?|ing)|fly (?:back|home|out)|return (?:flight|home|to)|outbound|exit japan)\b/i,
+  // “Issued by the office” names the sender. Only associate “by” with
+  // a date or time, including a named month or weekday.
   deadline:
-    /\b(?:due|deadline|by|before|no later than|until|on or prior to|must reach|last date)\b/i,
+    /\b(?:due|deadline|by(?=\s*:?\s*(?:\d|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun)[a-z]*\b))|before|no later than|until|on or prior to|must reach|last date)\b/i,
 };
 function eventIsSupported(
   key: keyof typeof eventLabels,
@@ -124,18 +126,49 @@ function eventIsSupported(
   quote: string,
   page: string,
 ) {
-  const label = eventLabels[key];
-  if (
-    label.test(quote) &&
-    !(
-      key === "deadline" &&
-      /\bappointment\b/i.test(quote) &&
-      !/\b(?:submit|send|due|deadline|provide|supply|respond|reply)\b/i.test(
-        quote,
-      )
-    )
-  )
-    return true;
+  function labeled(text: string) {
+    if (key === "deadline") {
+      // A due date must follow its own timing phrase. A previous sentence
+      // can contain an appointment or receipt date for a different event.
+      return text.split(/[;!?]|\.(?=\s|$)/).some((sentence) => {
+        if (
+          /\b(?:(?:no|without)(?: explicit| specific| fixed)? (?:deadline|due date)|(?:deadline|due date) (?:was |is )?(?:not|cancelled|removed|withdrawn))\b/i.test(
+            sentence,
+          )
+        )
+          return false;
+        if (
+          /\bappointment\b/i.test(sentence) &&
+          !/\b(?:submit|send|due|deadline|provide|supply|respond|reply)\b/i.test(
+            sentence,
+          )
+        )
+          return false;
+        const marker = eventLabels.deadline.exec(sentence);
+        return (
+          !!marker &&
+          supportedDate(
+            value,
+            sentence.slice(marker.index + marker[0].length),
+            page,
+          )
+        );
+      });
+    }
+    if (!eventLabels[key].test(text)) return false;
+    // A domestic flight or train can have both arrival and departure times.
+    // A Japanese place name alone does not establish a border crossing.
+    const local =
+      /\b(?:domestic|shinkansen|train|rail|railway|subway|metro|bus|tram)\b/i.test(
+        text,
+      );
+    const international =
+      /\b(?:international|fly home|india|(?:arrive in|land in|enter|depart(?: from)?|leave|exit) japan(?! rail))\b/i.test(
+        text,
+      );
+    return !local || international;
+  }
+  if (labeled(quote)) return true;
   // Date-only quotes can still be tied to a unique labeled row. Do not
   // borrow an arrival or deadline label from a different line or date.
   const rows = page
@@ -144,7 +177,7 @@ function eventIsSupported(
     .filter((line) => line.includes(quote));
   return (
     rows.length === 1 &&
-    label.test(rows[0]) &&
+    labeled(rows[0]) &&
     !/\bappointment\b/i.test(rows[0]) &&
     (rows[0].match(/\b(?:19|20)\d{2}\b/g) ?? []).length === 1 &&
     supportedDate(value, rows[0], page)
@@ -254,7 +287,7 @@ export function validateExtraction(raw: unknown, input: Prepared): Extraction {
       );
       return false;
     }
-    if (wrongEndpoint(field.key, quote, source)) {
+    if (wrongEndpoint(field.key, quote, source, normalize(field.value))) {
       notes.add(
         stayKeys.has(field.key) ? warnings.stay_mismatch : warnings.transit,
       );
@@ -320,7 +353,7 @@ export function validateExtraction(raw: unknown, input: Prepared): Extraction {
     }
     return true;
   });
-  const days = alignRows(input.text, parsed.kind, verified, notes);
+  const days = alignRows(input.text, parsed.kind, verified, notes, fields);
   if (!fields.length && !days.length)
     throw new ExtractionError(
       (lodgingSplit ? warnings.multiple_stays : notes.values().next().value) ??

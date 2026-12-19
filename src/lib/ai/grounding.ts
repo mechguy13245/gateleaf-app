@@ -44,7 +44,7 @@ const holdExpiry = new RegExp(
 const arriving = /\b(?:arriv(?:al|e[sd]?|ing)|land(?:s|ed|ing)?)\b/i;
 const departing = /\b(?:depart(?:ure|s|ed|ing)?|leav(?:es?|ing))\b/i;
 const onward =
-  /\b(?:connect(?:ion|ing|s)?|onward|continu(?:e|ing)|transit)(?: flight)? (?:to|for)\b/i;
+  /\b(?:connect(?:ion|ing|s)?|onward|continu(?:e|ing)|transit|en[ -]?route)(?: flight)? (?:to|for)\b/i;
 
 // A model can quote just the date or mailbox. Use its immediately preceding
 // label only when the excerpt identifies a single occurrence in the source.
@@ -56,19 +56,29 @@ function hasLabel(label: RegExp, quote: string, source: string) {
   return new RegExp(label.source + String.raw`[\s:–-]*$`, "i").test(prefix);
 }
 
-export function wrongEndpoint(key: FieldKey, quote: string, source: string) {
+export function wrongEndpoint(
+  key: FieldKey,
+  quote: string,
+  source: string,
+  value: string,
+) {
   if (key === "checkIn")
     return hasLabel(checkOut, quote, source) && !checkIn.test(quote);
   if (key === "checkOut")
     return hasLabel(checkIn, quote, source) && !checkOut.test(quote);
-  if (key === "contact")
+  if (key === "contact") {
+    // A long excerpt can include both help desks. The label next to
+    // the proposed address takes priority over another hotel label.
+    if (hasLabel(agency, value, quote)) return true;
     return (
       hasLabel(agency, quote, source) &&
       !/\b(?:property|hotel) (?:contact|phone|e-?mail|reception)\b/i.test(quote)
     );
+  }
   if (key !== "departure" && key !== "arrival" && key !== "returnDate")
     return false;
-  if (hasLabel(holdLabel, quote, source)) return true;
+  if (hasLabel(holdLabel, quote, source) || /\bdomestic flight\b/i.test(quote))
+    return true;
 
   // An airport mentioned in a receipt may only be the next destination.
   // Keep a complete itinerary line containing both departure and arrival.

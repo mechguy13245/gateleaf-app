@@ -175,3 +175,12 @@ test("multi-part booking codes and guest contacts cannot survive in a masked not
   assert.match(preview.masked, /Property phone: \+81 3 0000 0000/);
   assert.equal(checkPrivacy(preview.masked).count, 0);
 });
+
+test("reference labels consume the full identifier and leave instructions alone", () => {
+  assert.equal(checkPrivacy("Ticket reference no: TEST123").masked, "[hidden]");
+  assert.equal(checkPrivacy("Booking reference").count, 0);
+  assert.equal(
+    checkPrivacy("Please send the booking reference and flight dates.").count,
+    0,
+  );
+});
