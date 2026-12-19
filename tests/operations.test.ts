@@ -62,6 +62,10 @@ test("restore to a fresh directory validates every trip and drops stale credenti
   const trip = newTrip("Private Nara trip");
   await send({ action: "save", trip });
   await send({ action: "invite", tripId: trip.id });
+  const empty = mkdtempSync(join(dir, "other-"));
+  new DatabaseSync(join(empty, "gateleaf.sqlite")).close();
+  assert.equal(archive(["restore", empty, out]).status, 1);
+  assert.equal(existsSync(out), false);
   const b = archive(["backup", input]);
   assert.equal(b.status, 0, b.stderr);
   assert.equal(archive(["backup", input]).status, 1);

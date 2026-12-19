@@ -28,6 +28,14 @@ async function run() {
       readOnly: true,
     });
     try {
+      // Inspect the source before normal schema initialization can create
+      // missing tables and accidentally turn an empty file into a valid app.
+      if (!db.prepare("SELECT check_value FROM key_check WHERE id=1").get())
+        throw Error();
+      db.prepare("SELECT name, login, salt, verifier FROM users LIMIT 0").all();
+      db.prepare(
+        "SELECT account,id,version,data,room,expires FROM trips LIMIT 0",
+      ).all();
       await backup(db, file);
     } finally {
       db.close();
