@@ -17,7 +17,7 @@ I used public traveler accounts to design tests, with synthetic names, dates, pr
 
 ## After filing
 
-A [family of five discovered the wrong departure after submission](https://www.reddit.com/r/visas/comments/1xoa1wu/japan_visa_accidentally_mentioned_departure_on/). The final row was blank. Reproduce the earlier filled departure, compare it with the booked date and inspect the changed fields. Save two different applicants’ replies, switch between them, and verify their completion marks independently. Change the working paperwork and confirm the outdated reply cannot be downloaded without review. One request and deadline apply to the trip. Each recorded submission keeps its own reply.
+A [family of five discovered the wrong departure after submission](https://www.reddit.com/r/visas/comments/1xoa1wu/japan_visa_accidentally_mentioned_departure_on/). The final row was blank. Reproduce the earlier filled departure, compare it with the booked date and inspect the changed fields. Save two different applicants’ replies, switch between them, and verify their completion marks independently. Change the working paperwork and confirm the outdated reply cannot be downloaded without review. Each recorded submission can have its own request, deadline and reply. A later request should preserve the earlier completion in history. Repeat with a partial import that contains only the deadline. Confirmation must wait for the new wording.
 
 The filing record is the traveler's own account of what they submitted. Gateleaf never sends the response, contacts an authority or predicts a decision.
 
