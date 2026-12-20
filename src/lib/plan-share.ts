@@ -1,6 +1,11 @@
 import { z } from "zod";
-import { planningPlanSchema, type PlanningPlan } from "./planning";
+import {
+  planningDaySchema,
+  planningPlanSchema,
+  type PlanningPlan,
+} from "./planning";
 import { privateDraftText } from "./draft-privacy";
+import { dollarRange, withDollarEstimate } from "./money";
 
 // A shared plan (PDF, share sheet or link) carries only the provisional
 // outline: its title, numbered days and the optional overnight base, rough
@@ -8,19 +13,23 @@ import { privateDraftText } from "./draft-privacy";
 // traveler's brief, so they stay out, as do the follow-up questions, prompt,
 // brief answers, documents, facts, people and account data. GL-051/GL-052.
 const plan = planningPlanSchema.shape;
-const day = plan.days.element.shape;
+const day = planningDaySchema.shape;
 
 export const sharedDaySchema = z.strictObject({
   day: day.day,
   place: day.place,
   activity: day.activity,
   base: day.base,
-  estimateInr: day.estimateInr,
+  estimateUsd: day.estimateUsd,
 });
 export const sharedPlanSchema = z
   .strictObject({
     title: plan.title,
-    days: z.array(sharedDaySchema).min(1).max(21),
+    // Links saved before 20 Dec 2026 hold rupee estimates (GL-060).
+    days: z
+      .array(z.preprocess(withDollarEstimate, sharedDaySchema))
+      .min(1)
+      .max(21),
     transport: plan.transport,
     tips: plan.tips,
   })
@@ -50,11 +59,11 @@ export function normalizeSharedPlan(value: SharedPlan): SharedPlan {
       place: tidy(entry.place),
       activity: tidy(entry.activity),
       ...(entry.base && tidy(entry.base) ? { base: tidy(entry.base) } : {}),
-      ...(entry.estimateInr
+      ...(entry.estimateUsd
         ? {
-            estimateInr: {
-              low: entry.estimateInr.low,
-              high: entry.estimateInr.high,
+            estimateUsd: {
+              low: entry.estimateUsd.low,
+              high: entry.estimateUsd.high,
             },
           }
         : {}),
@@ -73,12 +82,12 @@ export function normalizeSharedPlan(value: SharedPlan): SharedPlan {
 export function sharedPlanFrom(source: PlanningPlan): SharedPlan {
   return normalizeSharedPlan({
     title: source.title,
-    days: source.days.map(({ day, place, activity, base, estimateInr }) => ({
+    days: source.days.map(({ day, place, activity, base, estimateUsd }) => ({
       day,
       place,
       activity,
       ...(base ? { base } : {}),
-      ...(estimateInr ? { estimateInr } : {}),
+      ...(estimateUsd ? { estimateUsd } : {}),
     })),
     ...(source.transport ? { transport: source.transport } : {}),
     ...(source.tips?.length ? { tips: source.tips } : {}),
@@ -126,24 +135,20 @@ export const nightsLabel = (nights: number) =>
 export const routeLine = (stops: RouteStop[]) =>
   stops.map((stop) => stop.place).join(" → ");
 
-// Day estimates are per person, excluding international flights and stays.
-// A total is only meaningful when every day has one.
+// Day estimates are per person in US dollars, excluding international
+// flights and stays. A total is only meaningful when every day has one.
 export function tripEstimate(days: SharedDay[]) {
-  if (!days.length || days.some((entry) => !entry.estimateInr)) return null;
+  if (!days.length || days.some((entry) => !entry.estimateUsd)) return null;
   return days.reduce(
     (sum, entry) => ({
-      low: sum.low + entry.estimateInr!.low,
-      high: sum.high + entry.estimateInr!.high,
+      low: sum.low + entry.estimateUsd!.low,
+      high: sum.high + entry.estimateUsd!.high,
     }),
     { low: 0, high: 0 },
   );
 }
-const indian = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
-export const rupees = (value: number) => "₹" + indian.format(value);
 export function estimateRange(range: { low: number; high: number }) {
-  return range.low === range.high
-    ? rupees(range.low)
-    : `${rupees(range.low)}–${indian.format(range.high)}`;
+  return dollarRange(range.low, range.high);
 }
 
 export const dayCount = (count: number) =>

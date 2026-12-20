@@ -2,6 +2,7 @@ import type { PlanningContext, PlanningPlan } from "./planning";
 import type { Trip } from "./types";
 import { staysAt, staysFor, validDate } from "./stays";
 import { conciseActivity } from "./itinerary-text";
+import { dollarRange } from "./money";
 
 // The request box shows the traveler's own words: the original request, then
 // each change on its own paragraph. The previous outline is sent separately,
@@ -125,41 +126,23 @@ export function routeLabel(stops: RouteStop[]) {
     .join(" → ");
 }
 
-function decimal(value: number) {
-  return String(Math.round(value * 10) / 10);
-}
-
-// Rough rupee amounts for estimates: ₹800, ₹5.5k, ₹38k, ₹1.2 lakh.
-export function formatInr(value: number) {
-  if (value >= 100_000) return `₹${decimal(value / 100_000)} lakh`;
-  if (value >= 10_000) return `₹${Math.round(value / 1_000)}k`;
-  if (value >= 1_000) return `₹${decimal(value / 1_000)}k`;
-  return `₹${Math.round(value)}`;
-}
-
-// "₹5k–7k", "₹1.2–1.6 lakh", "₹80k–1.1 lakh" or a single "₹5k".
-export function inrRange(low: number, high: number) {
-  const from = formatInr(low);
-  const to = formatInr(high);
-  if (from === to) return from;
-  if (low >= 100_000) return `${from.replace(/ lakh$/, "")}–${to.slice(1)}`;
-  return `${from}–${to.slice(1)}`;
-}
+// Rough per-person estimates in US dollars (GL-060): "$45–70" or "$45".
+export { dollarRange as usdRange } from "./money";
 
 export function dayEstimate(day: PlanningPlan["days"][number]) {
-  return day.estimateInr
-    ? `≈ ${inrRange(day.estimateInr.low, day.estimateInr.high)} per person · estimate`
+  return day.estimateUsd
+    ? `≈ ${dollarRange(day.estimateUsd.low, day.estimateUsd.high)} per person · estimate`
     : "";
 }
 
 // Sum of the per-day estimates that the outline supplies. Flights and hotels
 // are excluded by definition; null when no day carries an estimate.
 export function tripEstimate(days: PlanningPlan["days"]) {
-  const priced = days.filter((day) => day.estimateInr);
+  const priced = days.filter((day) => day.estimateUsd);
   if (!priced.length) return null;
   return {
-    low: priced.reduce((sum, day) => sum + day.estimateInr!.low, 0),
-    high: priced.reduce((sum, day) => sum + day.estimateInr!.high, 0),
+    low: priced.reduce((sum, day) => sum + day.estimateUsd!.low, 0),
+    high: priced.reduce((sum, day) => sum + day.estimateUsd!.high, 0),
     days: priced.length,
   };
 }
@@ -246,15 +229,22 @@ export function joinInterests(chosen: readonly string[], other: string) {
     .slice(0, 240);
 }
 
-// Rough per-person totals, including flights. Stored as plain brief text.
+// Rough per-person totals in US dollars, including flights (GL-060). Stored
+// as plain brief text.
 export const budgetOptions = [
   {
-    label: "Under ₹1 lakh",
-    value: "Under ₹1 lakh per person, including flights",
+    label: "Under $1,000",
+    value: "Under $1,000 per person, including flights",
   },
-  { label: "₹1–2 lakh", value: "₹1–2 lakh per person, including flights" },
-  { label: "₹2–3 lakh", value: "₹2–3 lakh per person, including flights" },
-  { label: "₹3 lakh+", value: "₹3 lakh+ per person, including flights" },
+  {
+    label: "$1,000–2,000",
+    value: "$1,000–2,000 per person, including flights",
+  },
+  {
+    label: "$2,000–3,000",
+    value: "$2,000–3,000 per person, including flights",
+  },
+  { label: "$3,000+", value: "$3,000+ per person, including flights" },
   { label: "Not sure yet", value: "Not sure yet" },
 ] as const;
 

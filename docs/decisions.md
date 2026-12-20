@@ -644,7 +644,7 @@ Reserved entry numbers for the parallel work streams: GL-031–GL-033 document u
 ## GL-054 — Free pilot and a planned rupee price per trip
 
 - **Date/source:** 19 December 2026; ICP user-test finding 2 ("Pricing shows $99, $499 and $999 a month, in US dollars") and the user's instruction to fix every finding. Implementation: [pricing UI](../src/components/Pricing.tsx), [price constant](../src/lib/pricing.ts), [browser checks](../tests/e2e/pricing.spec.ts).
-- **Status:** accepted. **Implementation:** implemented in the app; checkout remains **not implemented**. The landing page carries the same figures under GL-055.
+- **Status:** superseded by GL-059 on 20 December 2026. **Implementation:** removed; the app shows US dollar monthly plans again. The landing page carried the same figures under GL-055.
 - **Decision and rationale:**
   - Replace the planned USD monthly subscriptions (Starter $99, Business $499, Enterprise $999) with "Free during the pilot" and one planned price: ₹799 per trip for up to four travellers. It is one payment per trip, not a subscription.
   - The ICP plans one holiday at a time, thinks in rupees, and compares Gateleaf with visa agents. Atlys charges ₹2,990 per person on top of about ₹1,300 per person in visa and VFS charges. Monthly business-software tiers in dollars read as the wrong product.
@@ -670,7 +670,7 @@ Reserved entry numbers for the parallel work streams: GL-031–GL-033 document u
 - **Decision:**
   - The landing makes the app's promise: "Plan Japan. Get your visa papers right." The supporting copy says AI ideas for each day, a check of the traveller's own flight and hotel dates, then a draft Japan visa itinerary (Schedule of Stay) and checklist. A "Plan, check, then print" section says plans are ideas, not bookings, that the traveller submits their own application, and that the checklist covers VFS New Delhi applicants only.
   - A "From plan to paper" section shows page 1 of a real `schedulePDF` export of fictional rows (Delhi to Haneda, 12–20 January 2027). It was re-rendered from the GL-049 layout after that layout merged.
-  - Pricing matches GL-054: free during the pilot, then ₹799 per trip for up to four travellers (planned, not charged, no checkout), with visa fees of about ₹1,300 per person paid separately at VFS.
+  - Pricing matches GL-054: free during the pilot, then ₹799 per trip for up to four travellers (planned, not charged, no checkout), with visa fees of about ₹1,300 per person paid separately at VFS. **Superseded** on 20 December 2026: the landing's LD-007 and the app's GL-059 show US dollar monthly plans instead.
 - **User consequence:** visitors from Instagram or WhatsApp see the same product, names and price as the app. They see the real output before they sign up.
 - **Evidence:** landing tests, 18/18 at `f962c96`. `scripts/verify-deployment.mjs` passed against production. Desktop and iPhone checks showed ₹799 per trip, no dollar or monthly prices, the "Plan my trip" CTA to `gateleaf-app.vercel.app/#start`, no overflow and 0 page errors.
 - **Supersession:** replaces the landing's earlier USD monthly tiers; GL-054 governs the price constant in the app.
@@ -721,3 +721,56 @@ Reserved entry numbers for the parallel work streams: GL-031–GL-033 document u
 - **User consequence:** everything on production except paid model output is verified there, and that output is verified locally on the same code. Testing never draws on the user's Anthropic credit.
 - **Evidence:** the acceptance report's findings table, hosted checks and local release switch.
 - **Supersession:** none. For AI flows on production, this narrows what "the served revision" in the UX acceptance gate means.
+
+## GL-059 — Monthly plans in US dollars, the same as VidLash
+
+- **Date/source:** 20 December 2026. The user: "All pricing will be in dollars only. Why is the Gateleaf landing having INR pricing? Change into dollar … See how [VidLash] does it and make it similar." Asked which prices, the user chose "Same as VidLash: $99/$499/$999". The landing records the same change as LD-007 ([gateleaf-landing `docs/decisions.md`](https://github.com/mechguy13245/gateleaf-landing/blob/main/docs/decisions.md)).
+- **Status:** accepted. **Implementation:** implemented in the [pricing dialog](../src/components/Pricing.tsx) and the [plan list](../src/lib/pricing.ts). Checkout remains **not implemented**. Supersedes GL-054.
+- **Decision:**
+  - The pricing dialog shows three monthly plans in US dollars, like VidLash and Siftwake: Starter $99, Business $499 (marked "Featured plan") and Enterprise $999. Each shows who it is for and its price per month.
+  - The plans differ only in price and audience. No per-plan limits exist, so none are shown. One "Every plan includes" list follows.
+  - The dialog says "Visa fees are separate: about $14 per person, paid at VFS." That is ₹1,300 per applicant (₹500 visa fee plus ₹800 VFS service charge) at the ECB reference rate of 18 December 2026, ₹92.31 to the dollar.
+  - It also says checkout isn't available yet, nothing is charged today, and travellers will be told before charging starts.
+  - The plan list uses the shared Dodo catalog's fields (`key`, `name`, `priceCents`; GL-090 on the unmerged `payments/dodo-checkout` branch). When that branch merges, its `MONTHLY_PLANS` replaces this list and its checkout buttons replace the static cards.
+- **Rationale:** the user's rule is one currency, US dollars, in every app, with the same plans and prices as VidLash and Siftwake. This reverses GL-054, which came from the ICP test's finding 2.
+- **User consequence:**
+  - Nobody is charged or asked to choose a plan.
+  - The ICP test's warning still stands: someone planning one holiday may find a monthly subscription the wrong shape.
+- **Acceptance/evidence:**
+  - `tests/e2e/pricing.spec.ts` checks:
+    - the three plans and prices, with "/ month";
+    - the featured Business plan;
+    - the dollar visa-fee line;
+    - that no ₹ or per-trip wording appears;
+    - the checkout notice;
+    - no horizontal overflow at 1280, 390 and 320 px;
+    - preserved guest input;
+    - the deep link with the workspace available and unavailable.
+  - Desktop and iPhone screenshots were reviewed.
+- **Supersession:** supersedes GL-054. Keeps GL-016's rule that a planned price must not imply a working purchase.
+
+## GL-060 — Trip-cost estimates and budget choices in US dollars
+
+- **Date/source:** 20 December 2026. The user's rule "All pricing will be in dollars only". Asked whether trip budgets should switch too, the user chose "Dollars there too": day estimates, budget choices and shared plans all show $.
+- **Status:** accepted. **Implementation:** implemented.
+- **Decision:**
+  - **Day estimates** are `estimateUsd`: a rough per-person spend in whole US dollars for food, local transport, entry fees and activities, excluding international flights and accommodation, at most $10,000. They are shown as "≈ $45–70 per person · estimate" on the plan, as the trip total, and as "Rough spend: $45–70 per person" in the plan PDF and link. The notes say "Rough dollar figures…".
+  - **Planner instructions:** fill `estimateUsd`, and write every amount in the outline in dollars only. A rupee budget is converted at about ₹92 to the dollar and restated only as the dollar figure, never with the rupee amount, lakh, ₹ or the rate. The assumptions field repeats the rule.
+  - **Budget choices:** Under $1,000, $1,000–2,000, $2,000–3,000, $3,000+ and Not sure yet, per person including flights. They replace Under ₹1 lakh, ₹1–2 lakh, ₹2–3 lakh and ₹3 lakh+, which are about the same amounts.
+  - **Typed budgets:** budgets typed in lakh, ₹, Rs or INR show on the brief as rounded dollars: "2 lakh each" reads "≈ $2,200 per person". A bare "50k" names no currency, so its chip names none. The planner still reads the traveller's own words.
+  - **Saved rupee estimates:** trips, backups, open older tabs and plan links made before this change hold rupee estimates (`estimateInr`). They are converted on read at one fixed rate, the ECB reference rate of 18 December 2026 (₹92.31 to the dollar), and stored as dollars on the next save. A zero or malformed rupee estimate is dropped rather than failing the trip. The constant and converter live in [money.ts](../src/lib/money.ts).
+- **Rationale:** one currency throughout the product, matching GL-059.
+- **User consequence:**
+  - Every amount Gateleaf shows is in dollars, except a yen amount that the traveller typed themselves.
+  - Older plans keep their estimates, converted.
+  - Visa-fee context and estimates are approximate conversions, not quotes.
+- **Acceptance/evidence:**
+  - Unit tests cover:
+    - dollar ranges and totals;
+    - the legacy conversion of plans and links;
+    - normalising stray rupee output from a model;
+    - the budget choices and typed-budget chips.
+  - Browser tests cover the plan screen's dollar estimates and budget chips, and the PDF and link figures.
+  - Live Bedrock runs on the final prompt, with the synthetic "2 lakh each" brief and others: 7 of 7 plans succeeded (Haiku 4.5, the hosted model, 4 of 4; Sonnet 4.6, the local default, 3 of 3). Every day carried a dollar estimate of about $20–220. Budgets were restated as "about $2,200 per person". No ₹, rupee or lakh appeared anywhere in the outlines.
+  - Earlier prompt wordings let both models echo the rupee budget in brackets or assumptions. The field-level rule removed it.
+- **Supersession:** amends GL-035's rupee day estimates, GL-039's rupee totals and GL-040's rupee budget choices. GL-051/GL-052 shared plans now carry dollars.

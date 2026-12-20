@@ -28,7 +28,7 @@ import {
   routeStops,
   dayEstimate,
   tripEstimate,
-  inrRange,
+  usdRange,
   refineExample,
 } from "@/lib/planning-draft";
 import { briefChips } from "@/lib/brief-format";
@@ -598,7 +598,7 @@ export default function Planner({
               {total && (
                 <p className={styles.total}>
                   <strong>
-                    ≈ {inrRange(total.low, total.high)} per person
+                    ≈ {usdRange(total.low, total.high)} per person
                   </strong>{" "}
                   <span>
                     · estimate for{" "}
@@ -691,14 +691,14 @@ export default function Planner({
                   ) : (
                     <p className={styles.activity}>{day.activity}</p>
                   )}
-                  {(day.base || day.estimateInr) && (
+                  {(day.base || day.estimateUsd) && (
                     <p className={styles.dayMeta}>
                       {day.base && (
                         <span>
                           <BedDouble aria-hidden="true" /> Night in {day.base}
                         </span>
                       )}
-                      {day.estimateInr && <span>{dayEstimate(day)}</span>}
+                      {day.estimateUsd && <span>{dayEstimate(day)}</span>}
                     </p>
                   )}
                 </li>

@@ -26,21 +26,21 @@ const plan: PlanningPlan = {
       activity:
         "Arrive, settle in near Gion and take an evening walk by the river.",
       base: "Kyoto",
-      estimateInr: { low: 3000, high: 5000 },
+      estimateUsd: { low: 35, high: 55 },
     },
     {
       day: 2,
       place: "Kyoto",
       activity: "Moss gardens in the morning, then a vegetarian temple lunch.",
       base: "Kyoto",
-      estimateInr: { low: 3500, high: 6000 },
+      estimateUsd: { low: 40, high: 65 },
     },
     {
       day: 3,
       place: "Nara",
       activity: "Deer park walk and Tōdai-ji, back to Kyoto for dinner.",
       base: "Kyoto",
-      estimateInr: { low: 2500, high: 4500 },
+      estimateUsd: { low: 25, high: 50 },
     },
   ],
   transport: "Kintetsu trains link Kyoto and Nara in about 45 minutes.",
@@ -190,7 +190,7 @@ test("a guest downloads a designed PDF and sends it through the share sheet", as
     "Provisional ideas — no bookings are confirmed.",
     "Moss gardens",
     "Overnight: Kyoto",
-    "₹9,000–15,500",
+    "$100–170",
     "Kintetsu",
   ])
     expect(text).toContain(expected);
@@ -295,7 +295,7 @@ test("an owner's link opens for anyone, previews well and stops on request", asy
     ).toBeVisible();
     await expect(shared.getByText("Overnight: Kyoto").first()).toBeVisible();
     await expect(
-      shared.getByText("Rough spend ₹3,000–5,000 per person"),
+      shared.getByText("Rough spend $35–55 per person"),
     ).toBeVisible();
     await expect(
       shared.getByRole("link", { name: "Plan your own Japan trip" }),
@@ -304,7 +304,7 @@ test("an owner's link opens for anyone, previews well and stops on request", asy
       shared.getByRole("region", { name: "Your shared link" }),
     ).toHaveCount(0);
     const html = await shared.content();
-    for (const secret of [...Object.values(markers), username, "lakh"])
+    for (const secret of [...Object.values(markers), username, "lakh", "₹"])
       expect(html).not.toContain(secret);
     expect(
       await shared.evaluate(() => document.documentElement.scrollWidth),

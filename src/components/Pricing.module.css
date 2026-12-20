@@ -1,37 +1,11 @@
-.hero {
-  display: grid;
-  gap: 6px;
-  padding: 4px 0 2px;
-}
-.kicker {
-  color: var(--rust);
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-.hero h3 {
-  margin: 0;
-  font: 550 clamp(30px, 6vw, 40px) / 1.05 var(--display);
-  letter-spacing: -0.8px;
-  color: var(--ink);
-}
-.hero p {
-  margin: 0;
-  color: var(--muted);
-}
 .plan {
   display: grid;
+  align-content: start;
   gap: 4px;
   padding: 18px 18px 16px;
   border: 1px solid var(--border);
   border-radius: 14px;
   background: var(--bg);
-}
-.planLabel {
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
 }
 .price {
   display: flex;
@@ -94,4 +68,53 @@
 .body {
   display: grid;
   gap: 16px;
+}
+.lede {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.grid .plan h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.grid .plan {
+  display: flex;
+  flex-direction: column;
+}
+/* Prices line up across cards whatever the description length. */
+.grid .price {
+  margin-top: auto;
+  padding-top: 8px;
+}
+.featured {
+  border-color: var(--ink);
+  box-shadow: 0 10px 26px -18px #133e3355;
+}
+.planHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+}
+.tag {
+  padding: 4px 8px;
+  border-radius: 20px;
+  background: #e7f2e3;
+  color: #1d5a3b;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+@media (max-width: 640px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
 }

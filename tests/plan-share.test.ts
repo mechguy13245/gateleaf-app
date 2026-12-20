@@ -7,7 +7,6 @@ import {
   normalizeSharedPlan,
   planFileName,
   routeStops,
-  rupees,
   sharedPlanFrom,
   sharedPlanIsPrivate,
   sharedPlanSchema,
@@ -31,28 +30,28 @@ export const outline: PlanningPlan = {
       place: "Tokyo",
       activity: "Arrive and settle in near Shibuya. Early ramen dinner.",
       base: "Tokyo",
-      estimateInr: { low: 3000, high: 5000 },
+      estimateUsd: { low: 35, high: 55 },
     },
     {
       day: 2,
       place: "Tokyo",
       activity: "Tsukiji Outer Market, then Sensō-ji and Asakusa backstreets.",
       base: "Tokyo",
-      estimateInr: { low: 4000, high: 6500 },
+      estimateUsd: { low: 45, high: 70 },
     },
     {
       day: 3,
       place: "Tokyo to Kyoto",
       activity: "Shinkansen to Kyoto, then an evening walk in Gion.",
       base: "Kyoto",
-      estimateInr: { low: 9000, high: 12000 },
+      estimateUsd: { low: 100, high: 130 },
     },
     {
       day: 4,
       place: "Kyoto",
       activity: "Philosopher’s Path and a vegetarian temple lunch.",
       base: "Kyoto",
-      estimateInr: { low: 3500, high: 6000 },
+      estimateUsd: { low: 40, high: 65 },
     },
   ],
   transport:
@@ -100,7 +99,7 @@ test("a share keeps only the outline, never the brief, summary or questions", ()
     "place",
     "activity",
     "base",
-    "estimateInr",
+    "estimateUsd",
   ]);
   const json = JSON.stringify(shared);
   for (const marker of ["SUMMARY", "ASSUMPTION", "QUESTION", "PRIVATE"])
@@ -186,7 +185,7 @@ test("the privacy detector blocks identifiers anywhere in a share", () => {
     assert.equal(sharedPlanIsPrivate(variant), true);
 });
 
-test("route, nights and rough rupee estimates", () => {
+test("route, nights and rough dollar estimates", () => {
   const shared = sharedPlanFrom(outline);
   assert.deepEqual(routeStops(shared.days), [
     { place: "Tokyo", nights: 2 },
@@ -206,10 +205,10 @@ test("route, nights and rough rupee estimates", () => {
       { place: "Tokyo", nights: 1 },
     ],
   );
-  assert.deepEqual(tripEstimate(shared.days), { low: 19500, high: 29500 });
-  assert.equal(rupees(150000), "₹1,50,000");
-  assert.equal(estimateRange({ low: 4000, high: 6500 }), "₹4,000–6,500");
-  assert.equal(estimateRange({ low: 2000, high: 2000 }), "₹2,000");
+  assert.deepEqual(tripEstimate(shared.days), { low: 220, high: 320 });
+  assert.equal(estimateRange({ low: 45, high: 70 }), "$45–70");
+  assert.equal(estimateRange({ low: 1240, high: 1980 }), "$1,240–1,980");
+  assert.equal(estimateRange({ low: 20, high: 20 }), "$20");
   assert.equal(
     tripEstimate([
       ...shared.days.slice(0, 1),
@@ -217,6 +216,26 @@ test("route, nights and rough rupee estimates", () => {
     ]),
     null,
   );
+});
+
+test("links saved with rupee estimates show dollars", () => {
+  const saved = {
+    title: "Older link",
+    days: [
+      { day: 1, place: "Tokyo", activity: "Asakusa.", base: "Tokyo", estimateInr: { low: 4000, high: 6500 } },
+      { day: 2, place: "Kyoto", activity: "Gion." },
+    ],
+  };
+  const parsed = sharedPlanSchema.parse(saved);
+  assert.deepEqual(parsed.days[0], {
+    day: 1,
+    place: "Tokyo",
+    activity: "Asakusa.",
+    base: "Tokyo",
+    estimateUsd: { low: 43, high: 70 },
+  });
+  assert.equal(estimateRange(parsed.days[0].estimateUsd!), "$43–70");
+  assert.equal(sharedPlanSchema.safeParse({ ...saved, days: [{ ...saved.days[0], estimateInr: { low: "x" } }] }).success, true);
 });
 
 test("file names are short and safe", () => {
@@ -279,12 +298,13 @@ test("the plan PDF is designed, provisional and free of private context", async 
     "April in Japan",
     "YOUR ROUTE",
     "2 nights",
-    "₹19,500–29,500",
+    "$220–320",
     "DAY BY DAY",
     "Tsukiji Outer Market",
     "Sensō-ji",
     "Overnight: Kyoto",
-    "Rough spend: ₹4,000–6,500 per person",
+    "Rough spend: $45–70 per person",
+    "Rough dollar figures are per person",
     "GETTING AROUND",
     "JR Pass",
     "GOOD TO KNOW",
@@ -294,7 +314,7 @@ test("the plan PDF is designed, provisional and free of private context", async 
   ])
     assert.ok(text.includes(expected), expected);
   assert.match(text, /Tokyo → Kyoto/);
-  for (const forbidden of ["SUMMARY", "ASSUMPTION", "QUESTION", "lakh"])
+  for (const forbidden of ["SUMMARY", "ASSUMPTION", "QUESTION", "lakh", "₹"])
     assert.ok(!text.includes(forbidden), forbidden);
 });
 
@@ -320,7 +340,9 @@ test("an older outline renders without route, estimates or advice", async () => 
   assert.ok(page.includes("Ueno Park"));
   for (const absent of [
     "YOUR ROUTE",
+    "$",
     "₹",
+    "Rough",
     "Overnight",
     "GETTING AROUND",
     "GOOD TO KNOW",
@@ -338,7 +360,7 @@ test("long plans paginate, Japanese text falls back and emoji are reported", asy
         500,
       ),
     base: index % 3 ? "Kyoto" : "Osaka",
-    estimateInr: { low: 2500, high: 4000 },
+    estimateUsd: { low: 25, high: 45 },
   }));
   const pdf = await planPdf({ title: "Three weeks slowly", days });
   const pages = await pdfText(pdf.bytes);

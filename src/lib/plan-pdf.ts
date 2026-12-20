@@ -317,12 +317,12 @@ export async function planPdf(input: SharedPlan): Promise<PlanPdf> {
 
   // The provisional disclosure is always present and never shrinks.
   const estimate = tripEstimate(plan.days);
-  const anyEstimate = plan.days.some((entry) => entry.estimateInr);
+  const anyEstimate = plan.days.some((entry) => entry.estimateUsd);
   const noteLead = "Provisional ideas — no bookings are confirmed.";
   const noteBody =
     "Suggestions to discuss and adapt. Check opening times, transport and prices before you book." +
     (anyEstimate
-      ? " Rough ₹ figures are per person and exclude international flights and hotels."
+      ? " Rough dollar figures are per person and exclude international flights and hotels."
       : "");
   const noteLines = type.wrap(noteBody, body, 8.6, content - 28);
   const noteHeight = 24 + 12.4 * noteLines.length + 6;
@@ -434,8 +434,8 @@ export async function planPdf(input: SharedPlan): Promise<PlanPdf> {
     const activity = type.wrap(entry.activity, body, 9.5, column);
     const meta = [
       entry.base ? `Overnight: ${entry.base}` : "",
-      entry.estimateInr
-        ? `Rough spend: ${estimateRange(entry.estimateInr)} per person`
+      entry.estimateUsd
+        ? `Rough spend: ${estimateRange(entry.estimateUsd)} per person`
         : "",
     ].filter(Boolean);
     const metaLines = meta.length

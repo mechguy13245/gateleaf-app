@@ -603,9 +603,9 @@ test("recoverable model output is normalized instead of rejected", async (t) => 
     // Seven assumptions: the stored limit is six.
     assumptions: Array.from({ length: 7 }, (_, index) => `${index + 1}. Assumption ${index + 1}.`),
     days: [
-      { day: 0, place: "Day 1: Tokyo", base: "Tokyo", activity: "Arrive and rest.", estimateInr: { low: "₹5,000", high: 3000 } },
+      { day: 0, place: "Day 1: Tokyo", base: "Tokyo", activity: "Arrive and rest.", estimateUsd: { low: "$55", high: 35 } },
       { day: 1, place: "Tokyo", base: "Tokyo (Shinjuku)", activity: "Asakusa and Senso-ji." },
-      { day: 2, place: "Tokyo", base: "", activity: "Fly home from Haneda Airport." },
+      { day: 2, place: "Tokyo", base: "", activity: "Fly home from Haneda Airport.", estimateInr: { low: 2000, high: 4000 } },
     ],
     questions: ["One?", "Two?", "Three?"],
     // Over the 400-character limit, which used to fail the whole request.
@@ -632,7 +632,10 @@ test("recoverable model output is normalized instead of rejected", async (t) => 
       { day: 3, place: "Tokyo", base: undefined },
     ],
   );
-  assert.deepEqual(result.days[0].estimateInr, { low: 3000, high: 5000 });
+  assert.deepEqual(result.days[0].estimateUsd, { low: 35, high: 55 });
+  // A model that still answers in rupees is converted, never shown as dollars.
+  assert.deepEqual(result.days[2].estimateUsd, { low: 22, high: 43 });
+  assert.equal("estimateInr" in result.days[2], false);
   assert.deepEqual(result.questions, ["One?", "Two?"]);
   assert.ok(result.transport && result.transport.length <= 400);
   assert.ok(result.tips?.includes("Carry some cash."));

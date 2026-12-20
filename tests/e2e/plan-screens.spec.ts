@@ -31,7 +31,7 @@ const outline: PlanningPlan = {
     place: index === 4 ? "Tokyo to Kyoto" : (bases[index] ?? "Osaka"),
     activity: `Unhurried ideas for day ${index + 1}, with time for coffee and food.`,
     ...(bases[index] ? { base: bases[index] } : {}),
-    estimateInr: { low: 3000 + index * 100, high: 5000 + index * 100 },
+    estimateUsd: { low: 35 + index, high: 55 + index },
   })),
   questions: [
     "Would you like one ryokan night with an onsen?",
@@ -174,8 +174,9 @@ test("a landed plan shows its title and Day 1 on an iPhone-sized screen, with ro
     "Osaka · 2",
   ]);
   await expect(day1).toContainText("Night in Tokyo");
-  await expect(day1).toContainText("≈ ₹3k–5k per person · estimate");
-  await expect(planner(page)).toContainText("≈ ₹35k–55k per person");
+  await expect(day1).toContainText("≈ $35–55 per person · estimate");
+  await expect(planner(page)).toContainText("≈ $395–595 per person");
+  await expect(planner(page)).not.toContainText("₹");
   await expect(planner(page)).toContainText(
     "Excludes flights and hotels; not live prices.",
   );
@@ -286,7 +287,7 @@ test("reworking keeps the traveler's words and renames only an unrenamed trip", 
   await expect(tripName).toHaveText("Our April trip");
 });
 
-test("brief chips add optional interests, a rupee budget and pace without asking supplied answers again", async ({
+test("brief chips add optional interests, a dollar budget and pace without asking supplied answers again", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -322,9 +323,9 @@ test("brief chips add optional interests, a rupee budget and pace without asking
   await btn(page, "Temples & gardens").click();
   await expect(btn(page, "Food")).toHaveAttribute("aria-pressed", "true");
   await expect(btn(page, "Onsen")).toHaveAttribute("aria-pressed", "false");
-  await btn(page, "₹3 lakh+").click();
-  await btn(page, "₹3 lakh+").click();
-  await btn(page, "₹1–2 lakh").click();
+  await btn(page, "$3,000+").click();
+  await btn(page, "$3,000+").click();
+  await btn(page, "$1,000–2,000").click();
   await btn(page, "Balanced").click();
   await page.getByLabel("Where are you starting from?").fill("Gurugram");
   await build.click();
@@ -339,7 +340,7 @@ test("brief chips add optional interests, a rupee budget and pace without asking
       ...supplied,
       departure: "Gurugram",
       interests: "Food, Temples & gardens, street food and izakayas",
-      budget: "₹1–2 lakh per person, including flights",
+      budget: "$1,000–2,000 per person, including flights",
       pace: "Balanced",
     },
   });

@@ -100,7 +100,7 @@ export function SharedPlanView({
 }) {
   const stops = routeStops(plan.days);
   const estimate = tripEstimate(plan.days);
-  const anyEstimate = plan.days.some((day) => day.estimateInr);
+  const anyEstimate = plan.days.some((day) => day.estimateUsd);
   const until = shareDate(expires, "Asia/Kolkata");
   return (
     <main className={styles.page}>
@@ -133,7 +133,7 @@ export function SharedPlanView({
           Suggestions to discuss and adapt. Check opening times, transport and
           prices before you book.
           {anyEstimate &&
-            " Rough ₹ figures are per person and exclude international flights and hotels."}
+            " Rough dollar figures are per person and exclude international flights and hotels."}
         </aside>
         {(stops.length > 0 || estimate) && (
           <section className={styles.glance} aria-label="Trip at a glance">
@@ -181,16 +181,16 @@ export function SharedPlanView({
                     {day.place}
                   </h3>
                   <p>{day.activity}</p>
-                  {(day.base || day.estimateInr) && (
+                  {(day.base || day.estimateUsd) && (
                     <p className={styles.meta}>
                       {day.base && (
                         <span>
                           <BedDouble aria-hidden /> Overnight: {day.base}
                         </span>
                       )}
-                      {day.estimateInr && (
+                      {day.estimateUsd && (
                         <span>
-                          Rough spend {estimateRange(day.estimateInr)} per
+                          Rough spend {estimateRange(day.estimateUsd)} per
                           person
                         </span>
                       )}

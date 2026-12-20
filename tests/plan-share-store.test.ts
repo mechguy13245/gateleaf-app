@@ -50,7 +50,7 @@ const outline: PlanningPlan = {
       place: "Kyoto",
       activity: "Synthetic-activity-one: moss gardens and a slow tea.",
       base: "Kyoto",
-      estimateInr: { low: 3000, high: 5000 },
+      estimateUsd: { low: 35, high: 55 },
     },
     {
       day: 2,

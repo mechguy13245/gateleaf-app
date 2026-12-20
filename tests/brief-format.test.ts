@@ -16,7 +16,7 @@ test("brief chips tidy the traveler's words for the loader and review", () => {
       },
       today,
     ),
-    ["3–13 Apr 2027", "11 days", "You + partner", "Food · Anime · Photography", "₹2 lakh per person"],
+    ["3–13 Apr 2027", "11 days", "You + partner", "Food · Anime · Photography", "≈ $2,200 per person"],
   );
   assert.deepEqual(
     briefChips(
@@ -30,7 +30,7 @@ test("brief chips tidy the traveler's words for the loader and review", () => {
       },
       today,
     ),
-    ["April", "10 days", "You + partner", "From New Delhi", "₹2.5 lakh per person", "Relaxed pace"],
+    ["April", "10 days", "You + partner", "From New Delhi", "≈ $2,700 per person", "Relaxed pace"],
   );
   assert.deepEqual(
     briefChips(
@@ -76,9 +76,19 @@ test("open answers, dates, lengths and budgets stay honest and short", () => {
   assert.equal(chip("duration", "a week"), "1 week");
   assert.equal(chip("duration", "10-12 days"), "10–12 days");
   assert.equal(chip("duration", "about 10 days"), "~10 days");
-  assert.equal(chip("budget", "Under ₹1 lakh per person, including flights"), "Under ₹1 lakh per person");
-  assert.equal(chip("budget", "₹3 lakh+ per person, including flights"), "₹3 lakh+ per person");
-  assert.equal(chip("budget", "150000 INR total"), "₹1,50,000 total");
+  // The budget choices are dollars; rupee budgets typed or saved earlier read
+  // as rounded dollars at the fixed rate (GL-060).
+  assert.equal(chip("budget", "Under $1,000 per person, including flights"), "Under $1,000 per person");
+  assert.equal(chip("budget", "$1,000–2,000 per person, including flights"), "$1,000–2,000 per person");
+  assert.equal(chip("budget", "$3,000+ per person, including flights"), "$3,000+ per person");
+  assert.equal(chip("budget", "2500 dollars each"), "$2,500 per person");
+  assert.equal(chip("budget", "Under ₹1 lakh per person, including flights"), "Under $1,100 per person");
+  assert.equal(chip("budget", "₹1–2 lakh per person, including flights"), "≈ $1,100–2,200 per person");
+  assert.equal(chip("budget", "₹3 lakh+ per person, including flights"), "$3,200+ per person");
+  assert.equal(chip("budget", "150000 INR total"), "≈ $1,600 total");
+  assert.equal(chip("budget", "Rs 50,000 each"), "≈ $540 per person");
+  // A bare amount names no currency, so the chip names none either.
+  assert.equal(chip("budget", "50k each"), "50k per person");
   assert.equal(chip("budget", "mid-range"), "Mid-range budget");
   assert.equal(chip("departure", "from mumbai"), "From Mumbai");
   // Optional answers left unsure are omitted rather than shown as a chip.

@@ -4,8 +4,6 @@ import { newTrip } from "../src/lib/trip";
 import {
   budgetOptions,
   dayEstimate,
-  formatInr,
-  inrRange,
   interestOptions,
   joinInterests,
   paceOptions,
@@ -17,6 +15,7 @@ import {
   routeStops,
   splitInterests,
   tripEstimate,
+  usdRange,
 } from "../src/lib/planning-draft";
 import {
   planningContextSchema,
@@ -30,7 +29,7 @@ const days: PlanningPlan["days"] = [
     place: "Tokyo · Asakusa",
     activity: "Arrive and walk to Sensō-ji.",
     base: "Tokyo",
-    estimateInr: { low: 3000, high: 5000 },
+    estimateUsd: { low: 35, high: 55 },
   },
   { day: 2, place: "Tokyo", activity: "Yanaka lanes.", base: "Tokyo" },
   {
@@ -38,7 +37,7 @@ const days: PlanningPlan["days"] = [
     place: "Tokyo to Kyoto",
     activity: "Shinkansen, then Higashiyama.",
     base: "Kyoto",
-    estimateInr: { low: 12000, high: 15000 },
+    estimateUsd: { low: 130, high: 165 },
   },
   { day: 4, place: "Kyoto", activity: "Philosopher's Path.", base: "kyoto" },
   { day: 5, place: "Osaka to Kansai Airport", activity: "Fly home." },
@@ -108,18 +107,33 @@ test("the route strip groups consecutive overnight cities and skips days without
   );
 });
 
-test("rupee estimates read as rough ranges and totals only add supplied days", () => {
-  assert.equal(formatInr(800), "₹800");
-  assert.equal(formatInr(5500), "₹5.5k");
-  assert.equal(formatInr(38400), "₹38k");
-  assert.equal(formatInr(125000), "₹1.3 lakh");
-  assert.equal(inrRange(5000, 7000), "₹5k–7k");
-  assert.equal(inrRange(120000, 160000), "₹1.2–1.6 lakh");
-  assert.equal(inrRange(80000, 110000), "₹80k–1.1 lakh");
-  assert.equal(inrRange(5000, 5000), "₹5k");
-  assert.equal(dayEstimate(days[0]), "≈ ₹3k–5k per person · estimate");
+test("dollar estimates read as rough ranges and totals only add supplied days", () => {
+  assert.equal(usdRange(45, 70), "$45–70");
+  assert.equal(usdRange(1240, 1980), "$1,240–1,980");
+  assert.equal(usdRange(60, 60), "$60");
+  assert.equal(usdRange(59.6, 60.2), "$60");
+  assert.equal(dayEstimate(days[0]), "≈ $35–55 per person · estimate");
   assert.equal(dayEstimate(days[1]), "");
-  assert.deepEqual(tripEstimate(days), { low: 15000, high: 20000, days: 2 });
+  assert.deepEqual(tripEstimate(days), { low: 165, high: 220, days: 2 });
+});
+
+test("outlines saved with rupee estimates read as dollars at the fixed rate", () => {
+  const saved = {
+    ...plan,
+    days: [
+      { ...days[0], estimateUsd: undefined, estimateInr: { low: 3000, high: 5000 } },
+      { day: 2, place: "Tokyo", activity: "Yanaka lanes.", estimateInr: { low: 0, high: 0 } },
+      { day: 3, place: "Kyoto", activity: "Gion.", estimateInr: { low: 12000, high: 15000 }, estimateUsd: { low: 120, high: 170 } },
+    ],
+  };
+  delete (saved.days[0] as { estimateUsd?: unknown }).estimateUsd;
+  const result = planningPlanSchema.parse(saved);
+  assert.deepEqual(result.days[0].estimateUsd, { low: 32, high: 54 });
+  assert.equal("estimateInr" in result.days[0], false);
+  // A zero estimate is dropped; a day that already has dollars keeps them.
+  assert.equal(result.days[1].estimateUsd, undefined);
+  assert.deepEqual(result.days[2].estimateUsd, { low: 120, high: 170 });
+  assert.equal(dayEstimate(result.days[0]), "≈ $32–54 per person · estimate");
 });
 
 test("older outlines without bases, estimates, transport or tips stay valid and show no extras", () => {
@@ -200,7 +214,11 @@ test("budget and pace choices are plain, optional brief text", () => {
     );
   assert.ok(budgetOptions.some((option) => option.value === "Not sure yet"));
   assert.ok(
-    budgetOptions.every((option) => /lakh|Not sure/.test(option.label)),
+    budgetOptions.every((option) => /^(?:Under )?\$[\d,]+(?:–[\d,]+|\+)?$|^Not sure yet$/.test(option.label)),
+  );
+  assert.deepEqual(
+    budgetOptions.map((option) => option.label),
+    ["Under $1,000", "$1,000–2,000", "$2,000–3,000", "$3,000+", "Not sure yet"],
   );
   assert.deepEqual(
     [...paceOptions],

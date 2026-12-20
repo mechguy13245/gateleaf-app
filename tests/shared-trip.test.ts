@@ -131,7 +131,7 @@ function organizer(): Trip {
             place: "Tokyo",
             activity: "Arrive and settle in",
             base: "Tokyo",
-            estimateInr: { low: 2000, high: 4000 },
+            estimateUsd: { low: 20, high: 45 },
           },
         ],
         transport: "Single Shinkansen tickets",
@@ -196,7 +196,7 @@ test("only the whitelisted plan, flights, stays and itinerary cross accounts", (
   const text = JSON.stringify(shared);
   assert.doesNotMatch(
     text,
-    /SECRET|Z1234567|estimateInr|2027-04-30|2027-03-01|Eleven relaxed|Narita/,
+    /SECRET|Z1234567|estimateUsd|estimateInr|2027-04-30|2027-03-01|Eleven relaxed|Narita/,
   );
   assert.equal(hasSharedDetails(shared), true);
   assert.equal(hasSharedDetails(shareTrip(newTrip(), "ishita")), false);

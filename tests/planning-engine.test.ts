@@ -59,9 +59,9 @@ const good = (): PlanningPlan => ({
   summary: "Tokyo and Osaka at an easy pace.",
   assumptions: ["Dates in April are flexible."],
   days: [
-    { day: 1, place: "Tokyo", base: "Tokyo", activity: "Asakusa and Senso-ji.", estimateInr: { low: 3000, high: 5000 } },
-    { day: 2, place: "Tokyo to Osaka", base: "Osaka", activity: "Shinkansen west; Dotonbori in the evening.", estimateInr: { low: 8000, high: 11000 } },
-    { day: 3, place: "Osaka", activity: "Osaka Castle, then fly home from Kansai Airport.", estimateInr: { low: 2000, high: 4000 } },
+    { day: 1, place: "Tokyo", base: "Tokyo", activity: "Asakusa and Senso-ji.", estimateUsd: { low: 35, high: 55 } },
+    { day: 2, place: "Tokyo to Osaka", base: "Osaka", activity: "Shinkansen west; Dotonbori in the evening.", estimateUsd: { low: 90, high: 120 } },
+    { day: 3, place: "Osaka", activity: "Osaka Castle, then fly home from Kansai Airport.", estimateUsd: { low: 20, high: 45 } },
   ],
   questions: [],
   transport: "Single Shinkansen tickets usually beat a JR Pass for this route.",
@@ -77,7 +77,7 @@ const fixedDay = {
   day: 3,
   place: "Osaka",
   activity: "Osaka Castle, then fly home from Kansai Airport.",
-  estimateInr: { low: 2000, high: 4000 },
+  estimateUsd: { low: 20, high: 45 },
 };
 
 function request(body: unknown, init: RequestInit & { stream?: boolean } = {}) {

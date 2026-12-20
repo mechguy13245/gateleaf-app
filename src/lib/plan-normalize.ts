@@ -1,4 +1,5 @@
 import { planningPlanSchema, type PlanningPlan } from "./planning";
+import { dollarsFromRupees, maxDayEstimateUsd } from "./money";
 
 // Model output is untrusted and often slightly outside the stored schema: a
 // transport note 30 characters too long, a seventh assumption, an empty base
@@ -92,7 +93,7 @@ function cleanList(value: unknown, max: number, limit: number) {
   return result;
 }
 
-function rupees(value: unknown) {
+function amount(value: unknown, max: number) {
   const number =
     typeof value === "number"
       ? value
@@ -100,26 +101,39 @@ function rupees(value: unknown) {
         ? Number(value.replace(/[^\d.]/g, ""))
         : NaN;
   return Number.isFinite(number)
-    ? Math.min(500_000, Math.max(0, Math.round(number)))
+    ? Math.min(max, Math.max(0, Math.round(number)))
     : null;
 }
 
-function estimate(value: unknown): Day["estimateInr"] | undefined {
+// Whole US dollars (GL-060). A stray rupee estimate is read with the rupee
+// ceiling and then converted.
+function estimate(
+  value: unknown,
+  max = maxDayEstimateUsd,
+): Day["estimateUsd"] | undefined {
   const source = parsed(value);
   let low: number | null = null;
   let high: number | null = null;
   if (isObject(source)) {
-    low = rupees(source.low ?? source.min);
-    high = rupees(source.high ?? source.max);
+    low = amount(source.low ?? source.min, max);
+    high = amount(source.high ?? source.max, max);
   } else if (Array.isArray(source)) {
-    low = rupees(source[0]);
-    high = rupees(source[1] ?? source[0]);
-  } else if (typeof source === "number") low = high = rupees(source);
+    low = amount(source[0], max);
+    high = amount(source[1] ?? source[0], max);
+  } else if (typeof source === "number") low = high = amount(source, max);
   if (low === null && high !== null) low = high;
   if (high === null && low !== null) high = low;
   if (low === null || high === null || (low === 0 && high === 0))
     return undefined;
   return low <= high ? { low, high } : { low: high, high: low };
+}
+
+function fromRupees(value: unknown): Day["estimateUsd"] | undefined {
+  const rupees = estimate(value, 500_000);
+  if (!rupees) return undefined;
+  const low = Math.min(dollarsFromRupees(rupees.low), maxDayEstimateUsd);
+  const high = Math.min(dollarsFromRupees(rupees.high), maxDayEstimateUsd);
+  return high > 0 ? { low, high } : undefined;
 }
 
 function activityText(item: Loose) {
@@ -145,8 +159,8 @@ export function normalizeDay(raw: unknown, index: number): Day | null {
   if (!activity) activity = `Time to explore ${name} at your own pace.`;
   const day: Day = { day: index + 1, place: name, activity };
   if (base) day.base = base;
-  const money = estimate(item.estimateInr ?? item.estimate);
-  if (money) day.estimateInr = money;
+  const money = estimate(item.estimateUsd ?? item.estimate) ?? fromRupees(item.estimateInr);
+  if (money) day.estimateUsd = money;
   return day;
 }
 

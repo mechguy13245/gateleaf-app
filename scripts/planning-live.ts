@@ -164,7 +164,7 @@ for (let run = 0; run < runs; run++)
         flagged,
         days: plan.days.length,
         bases: plan.days.map((day) => day.base ?? "-").join(" › "),
-        estimates: plan.days.filter((day) => day.estimateInr).length,
+        estimates: plan.days.filter((day) => day.estimateUsd).length,
         tips: plan.tips?.length ?? 0,
         transport: !!plan.transport,
       };

@@ -36,7 +36,7 @@ export default function PlanSample() {
             <span>
               <BedDouble aria-hidden="true" /> Night in Kyoto
             </span>
-            <span>≈ ₹4k–6k per person · estimate</span>
+            <span>≈ $45–65 per person · estimate</span>
           </p>
         </div>
       </div>

@@ -1,5 +1,6 @@
 import type { PlanningContext } from "./planning";
 import { formatTripDates, localToday, parseTripDates } from "./planning-dates";
+import { dollarRange, dollars, legacyInrPerUsd } from "./money";
 
 // Short display labels for a trip brief, for example
 // ["3–13 Apr 2027", "11 days", "You + partner", "From Delhi"].
@@ -189,6 +190,28 @@ function interestsChip(interests: string) {
   return clip(`${shown.join(" · ")}${more > 0 ? ` +${more}` : ""}`, 46);
 }
 
+// Budgets typed in rupees (lakh, ₹, Rs, INR) are shown in US dollars
+// (GL-060), rounded to a readable figure. The planner still reads the
+// traveler's own words; the chip is display text only.
+function readableDollars(rupees: number) {
+  const usd = rupees / legacyInrPerUsd;
+  const step = usd >= 1_000 ? 100 : usd >= 100 ? 10 : 1;
+  return Math.round(usd / step) * step;
+}
+
+function rupeeChip(
+  low: number,
+  high: number | null,
+  under: string,
+  plus: string,
+  suffix: string,
+) {
+  const from = readableDollars(low);
+  const amount =
+    high === null ? dollars(from) : dollarRange(from, readableDollars(high));
+  return `${under || plus ? under : "≈ "}${amount}${plus}${suffix}`;
+}
+
 function budgetChip(budget: string) {
   if (!budget || unsure.test(budget)) return "";
   const text = budget.toLowerCase().replace(/[–—]/g, "-");
@@ -200,22 +223,48 @@ function budgetChip(budget: string) {
     ? "Under "
     : "";
   const over = /\b(?:over|above|more than|at least)\b/.test(text);
+  const plus = (sign?: string) => (sign || over ? "+" : "");
+  const rupee = /₹|\brs\b\.?|\binr\b|\brupees?\b/.test(text);
+  const dollar = /\$|\busd\b|\bdollars?\b/.test(text);
+  const yen = /¥|\byen\b|\bjpy\b/.test(text);
   const lakh = text.match(
     /(\d+(?:\.\d+)?)(?:\s*-\s*(\d+(?:\.\d+)?))?\s*(?:lakhs?|lacs?)\b(\+)?/,
   );
   if (lakh)
-    return `${under}₹${lakh[1]}${lakh[2] ? `–${lakh[2]}` : ""} lakh${lakh[3] || over ? "+" : ""}${suffix}`;
-  const thousand = text.match(/(\d+(?:\.\d+)?)\s*(?:k|thousand)\b/);
-  if (thousand) return `${under}₹${thousand[1]}k${over ? "+" : ""}${suffix}`;
+    return rupeeChip(
+      Number(lakh[1]) * 100_000,
+      lakh[2] ? Number(lakh[2]) * 100_000 : null,
+      under,
+      plus(lakh[3]),
+      suffix,
+    );
+  const thousand = text.match(/(\d+(?:\.\d+)?)\s*(?:k|thousand)\b(\+)?/);
+  if (thousand) {
+    if (rupee && !dollar)
+      return rupeeChip(Number(thousand[1]) * 1_000, null, under, plus(thousand[2]), suffix);
+    // A bare "50k" names no currency, so the chip names none either.
+    const symbol = dollar ? "$" : yen ? "¥" : "";
+    return `${under}${symbol}${thousand[1]}k${plus(thousand[2])}${suffix}`;
+  }
+  const range = text.match(/(?:\$|usd)\s*([\d,]+)\s*-\s*\$?\s*([\d,]+)/);
+  if (range) {
+    const [low, high] = [range[1], range[2]].map((part) => Number(part.replace(/,/g, "")));
+    if (low > 0 && high >= low)
+      return `${under}${dollarRange(low, high)}${plus()}${suffix}`;
+  }
   const amount = text.match(
-    /(₹|rs\.?|inr|\$|usd|¥|yen|jpy)\s*([\d,]+)|([\d,]{4,})\s*(₹|rs\.?|inr|usd|yen|jpy)/,
+    /(₹|\brs\b\.?|\binr\b|\$|\busd\b|¥|\byen\b|\bjpy\b)\s*([\d,]+)(\+)?|([\d,]{4,})(\+)?\s*(₹|\brs\b\.?|\binr\b|\brupees?\b|\busd\b|\bdollars?\b|\byen\b|\bjpy\b)/,
   );
   if (amount) {
-    const digits = Number((amount[2] ?? amount[3]).replace(/,/g, ""));
-    const unit = amount[1] ?? amount[4];
-    const symbol = /\$|usd/.test(unit) ? "$" : /¥|yen|jpy/.test(unit) ? "¥" : "₹";
-    if (Number.isFinite(digits) && digits > 0)
-      return `${under}${symbol}${digits.toLocaleString(symbol === "₹" ? "en-IN" : "en-US")}${over ? "+" : ""}${suffix}`;
+    const digits = Number((amount[2] ?? amount[4]).replace(/,/g, ""));
+    const unit = amount[1] ?? amount[6];
+    const sign = amount[3] ?? amount[5];
+    if (Number.isFinite(digits) && digits > 0) {
+      if (/^(?:₹|rs\.?|inr|rupees?)$/.test(unit))
+        return rupeeChip(digits, null, under, plus(sign), suffix);
+      const symbol = /^(?:¥|yen|jpy)$/.test(unit) ? "¥" : "$";
+      return `${under}${symbol}${digits.toLocaleString("en-US")}${plus(sign)}${suffix}`;
+    }
   }
   const style = text.match(
     /\b(budget|backpacker|shoestring|mid-?range|moderate|comfortable|premium|luxury|splurge)\b/,
