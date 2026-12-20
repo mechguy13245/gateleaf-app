@@ -1,4 +1,8 @@
-# Payments (Dodo Payments web checkout)
+# Payments
+
+The shared core supports [Razorpay U.S. and weighted routing](../src/lib/payments/README.md#razorpay-setup)
+alongside Dodo Payments. Cashfree is excluded by the USD settlement policy.
+The setup below covers Dodo Payments.
 
 VidLash, Gateleaf and Siftwake share one payments core, `src/lib/payments`,
 which is byte-for-byte identical in all three repositories (see

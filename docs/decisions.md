@@ -350,3 +350,12 @@ Numbered GL-090 to stay clear of the GL-031–GL-057+ block reserved for the par
   - A paid plan does not yet unlock or limit any Gateleaf feature; the pilot features stay available to everyone.
 - **Acceptance/evidence:** shared contract tests (30) and `tests/billing.test.ts` (4) pass on PGlite; `tests/e2e/pricing.spec.ts` checks the USD plans and closed checkout. The local end-to-end run against the Dodo stand-in and a shared Postgres database is recorded in [payments](payments.md). A real Dodo sandbox run is still pending a test-mode API key.
 - **Supersession:** supersedes GL-054's free pilot and planned ₹799 per-trip price and its "not a subscription" copy. GL-055's landing-page figures are in the separate landing repository and still show the GL-054 price until updated.
+
+## GL-091 — Weighted routing for USD monthly checkout
+
+- **Date and source.** On 21 December 2026 the user asked to add Razorpay and Cashfree and randomly route new checkouts across providers. The existing instruction to charge and settle in USD still applies.
+- **Adopted behavior.** Dodo and eligible Razorpay U.S. subscriptions use the same monthly catalog and billing ledger. New checkouts select a provider by weight. The chosen provider owns subsequent renewals, refunds and cancellations.
+- **Provider eligibility.** Razorpay requires a configured U.S. subscription account with USD settlement and three matching remote plans. Cashfree's published international gateway settles in INR. Its PA-CB Import route charges in INR. Cashfree stays outside checkout routing.
+- **Implementation.** Added the provider adapters and eligibility policy to the shared payments core. Razorpay Standard Checkout returns to the same verification page. Account owners can stop renewal and retain the paid month. Existing Dodo subscriptions continue through their hosted portal.
+- **Acceptance.** The shared contract tests exercise USD checks, weighted selection, signed provider events, reconciliation, cancellation, refunds and disputes against local fixtures. The local production build on port 3126 passed a synthetic signed-in browser checkout with the Razorpay fixture. It returned with the Business plan active, handled a duplicate signed payment event, and stopped renewal while retaining the paid month. Razorpay merchant sandbox acceptance remains pending test credentials.
+- **Supersession.** Extends GL-090's Dodo checkout with eligible provider routing and preserves its USD-only rule, app-specific billing schema and test-mode isolation.

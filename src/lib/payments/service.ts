@@ -10,6 +10,7 @@ import {
   type CheckoutRecord,
   type GatewayEvent,
   type GatewayId,
+  type CheckoutLaunch,
   type GatewayPayment,
   type PaidPeriod,
   type PaymentGateway,
@@ -77,7 +78,7 @@ export type BillingStatus = {
     cancelAtPeriodEnd: boolean;
     currentPeriodEnd: string | null;
   } | null;
-  /** The customer can open the gateway's billing portal. */
+  /** The customer can manage renewal with their payment provider. */
   canManage: boolean;
 };
 
@@ -168,8 +169,9 @@ export class BillingService {
       (period && (await this.store.getSubscription(period.gateway, period.subscriptionId))) ||
       (await this.store.latestSubscription(userId, this.live));
     const gatewayId = subscription?.gateway ?? period?.gateway ?? null;
+    const gateway = gatewayId ? this.gateway(gatewayId) : null;
     const customer =
-      gatewayId && this.gateway(gatewayId)
+      gatewayId && gateway?.portalUrl
         ? await this.store.getCustomer(userId, gatewayId, this.live)
         : null;
     return {
@@ -190,7 +192,7 @@ export class BillingService {
             currentPeriodEnd: subscription.currentPeriodEnd,
           }
         : null,
-      canManage: !!customer,
+      canManage: !!customer || (!!gateway?.stopRenewal && !!subscription && HOLDS_PLAN.includes(subscription.status)),
     };
   }
 
@@ -200,7 +202,7 @@ export class BillingService {
     planId: string;
     returnUrl: (checkoutId: string) => string;
     cancelUrl: string;
-  }): Promise<{ checkoutId: string; url: string }> {
+  }): Promise<CheckoutLaunch & { checkoutId: string }> {
     const plan = this.plan(input.planId);
     if (!plan) {
       throw new BillingError(400, "unknown_plan", "Choose an available monthly plan.");
@@ -265,7 +267,7 @@ export class BillingService {
         plan_id: plan.id,
       },
     };
-    let session: { sessionId: string; url: string };
+    let session: CheckoutLaunch & { sessionId: string };
     try {
       session = await gateway.createCheckout(request).catch((error: unknown) => {
         // A saved customer can disappear, for example after switching modes.
@@ -294,7 +296,10 @@ export class BillingService {
       plan: plan.id,
       live: gateway.live,
     });
-    return { checkoutId: record.id, url: session.url };
+    return {
+      checkoutId: record.id, url: session.url,
+      ...(session.razorpay ? { razorpay: session.razorpay } : {}),
+    };
   }
 
   /**
@@ -312,7 +317,7 @@ export class BillingService {
     const gateway = this.gateway(checkout.gateway);
     const last = this.confirmedAt.get(checkoutId) ?? 0;
     const due = this.now().getTime() - last >= 1_500;
-    if (status !== "paid" && checkout.sessionId && gateway && due) {
+    if (status !== "paid" && checkout.sessionId && gateway?.live === checkout.live && due) {
       this.confirmedAt.set(checkoutId, this.now().getTime());
       if (this.confirmedAt.size > 1_000) this.confirmedAt.clear();
       const paymentId = await gateway.checkoutPaymentId(checkout.sessionId);
@@ -343,13 +348,12 @@ export class BillingService {
 
   /** A link to the gateway's hosted portal to cancel, change card or see invoices. */
   async portal(userId: string, returnUrl: string) {
-    const subscription = await this.store.latestSubscription(userId, this.live);
-    const gateway =
-      this.gateway(subscription?.gateway ?? "") ??
-      this.gateways.find((candidate) => candidate.live === this.live) ??
-      null;
+    const subscription = await this.managedSubscription(userId);
+    const gateway = subscription
+      ? this.gateway(subscription.gateway)
+      : this.gateways.find((candidate) => candidate.live === this.live && candidate.portalUrl) ?? null;
     const customerId = gateway ? await this.store.getCustomer(userId, gateway.id, this.live) : null;
-    if (!gateway || !customerId) {
+    if (!gateway?.portalUrl || !customerId) {
       throw new BillingError(
         404,
         "no_billing_account",
@@ -368,6 +372,34 @@ export class BillingService {
         "portal_unavailable",
         "Billing is unavailable right now. Try again shortly.",
       );
+    }
+  }
+
+  private async managedSubscription(userId: string) {
+    const period = await this.store.activePeriod(userId, this.at(), this.live);
+    const current = period && await this.store.getSubscription(period.gateway, period.subscriptionId);
+    return current ?? this.store.latestSubscription(userId, this.live);
+  }
+
+  async manageBilling(userId: string, returnUrl: string) {
+    const subscription = await this.managedSubscription(userId);
+    const gateway = subscription && this.gateway(subscription.gateway);
+    if (subscription && gateway?.stopRenewal && HOLDS_PLAN.includes(subscription.status)) {
+      return { stopRenewal: true as const, subscriptionId: subscription.subscriptionId };
+    }
+    return { url: await this.portal(userId, returnUrl) };
+  }
+
+  async stopRenewal(userId: string, subscriptionId: string) {
+    const subscription = await this.managedSubscription(userId);
+    const gateway = subscription && this.gateway(subscription.gateway);
+    if (!subscription || !gateway?.stopRenewal || subscription.subscriptionId !== subscriptionId) {
+      throw new BillingError(404, "no_billing_account", "There is no renewable plan for this sign-in.");
+    }
+    if (HOLDS_PLAN.includes(subscription.status)) {
+      const syncedAt = this.at();
+      const refreshed = await gateway.stopRenewal(subscriptionId);
+      await this.saveSubscriptionState(gateway, refreshed, userId, subscription.planId, syncedAt);
     }
   }
 
@@ -435,7 +467,7 @@ export class BillingService {
       case "dispute.lost":
       case "dispute.accepted":
         if (!event.paymentId) return "ignored: no payment";
-        return this.applyReversal(gateway, event.paymentId, event.type);
+        return this.applyReversal(gateway, event.paymentId, event.type, event.disputeId);
       default:
         if (event.type.startsWith("subscription.") && event.subscriptionId) {
           return this.syncSubscription(gateway, event.subscriptionId);
@@ -512,6 +544,7 @@ export class BillingService {
     const key = gateway.planKeyForProduct(subscription.productId);
     const plan = key ? this.plans.find((candidate) => candidate.key === key) : null;
     if (!plan) return "ignored: not this app's product";
+    if (owner.checkout && owner.checkout.planId !== plan.id) return "ignored: plan does not match checkout";
     const reject = (reason: string) => {
       this.log("error", "Payment not applied", {
         gateway: gateway.id,
@@ -604,17 +637,18 @@ export class BillingService {
   }
 
   /** Full refunds and lost disputes end the paid month they paid for. */
-  private async applyReversal(gateway: PaymentGateway, paymentId: string, type: string) {
+  private async applyReversal(gateway: PaymentGateway, paymentId: string, type: string, disputeId?: string) {
     const period = await this.store.findPeriod(gateway.id, paymentId);
     if (!period) return "ignored: no paid period for this payment";
     if (period.revokedAt) return "already revoked";
     const payment = await this.readPayment(gateway, paymentId);
     if (!payment) return "ignored: unknown payment";
     const full = payment.refundedCents >= payment.totalCents;
-    if (!full && !payment.disputeLost) {
+    const disputeLost = payment.disputeLost || !!(disputeId && await gateway.isLostDispute?.(disputeId, paymentId));
+    if (!full && !disputeLost) {
       return "partial refund; access kept";
     }
-    const reason = payment.disputeLost ? "dispute lost" : "refunded";
+    const reason = disputeLost ? "dispute lost" : "refunded";
     const revoked = await this.store.revokePeriod(gateway.id, paymentId, reason, this.at());
     this.log("warn", "Paid period revoked", {
       gateway: gateway.id,
@@ -630,6 +664,7 @@ export class BillingService {
     subscription: Awaited<ReturnType<PaymentGateway["getSubscription"]>>,
     userId: string,
     planId: string,
+    syncedAt = this.at(),
   ) {
     if (subscription.status === "unknown") return;
     const record: SubscriptionRecord = {
@@ -642,7 +677,7 @@ export class BillingService {
       status: subscription.status,
       cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
       currentPeriodEnd: subscription.nextBillingDate,
-      syncedAt: this.at(),
+      syncedAt,
     };
     await this.store.saveSubscription(record);
   }
@@ -673,7 +708,7 @@ export class BillingService {
     }
     // The first payment links the subscription to its checkout and account.
     if (!userId) return "deferred: waiting for the first payment";
-    await this.store.saveCustomer(userId, gateway.id, gateway.live, subscription.customerId);
+    if (subscription.customerId) await this.store.saveCustomer(userId, gateway.id, gateway.live, subscription.customerId);
     await this.saveSubscriptionState(gateway, subscription, userId, plan.id);
     return `subscription ${subscription.status}${subscription.cancelAtPeriodEnd ? " (cancels at period end)" : ""}`;
   }

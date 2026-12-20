@@ -8,7 +8,7 @@ Read these documents before adopting or changing product behavior. This index se
 2. [Decision ledger](decisions.md): adopted choices, reasons, implementation status, acceptance requirements and supersession. Read the latest context-first amendments, GL-026–GL-030, before GL-017–GL-025. GL-030 closes local acceptance of the replacement that collects missing context before generating an outline; historical rationale and earlier test results remain recorded.
 3. [Current UX audit](ux-audit-2026-12-19.md): the original prompt-first failure, observed user gaps, and closure evidence as verification proceeds. A passing build does not close these findings.
 4. [Operations](operations.md): local and hosted storage, provider configuration, account isolation, release verification and recovery.
-5. [Payments](payments.md): the Dodo Payments web checkout for the USD monthly plans, shared with VidLash and Siftwake (GL-090).
+5. [Payments](payments.md): USD monthly checkout and provider routing, shared with VidLash and Siftwake (GL-090 and GL-091).
 
 ## Evidence and workflows
 

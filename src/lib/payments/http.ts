@@ -36,6 +36,9 @@ export type BillingRouteOptions = {
 const MAX_WEBHOOK_BYTES = 256 * 1024;
 const startBody = z.object({ planId: z.string().min(1).max(40) }).strict();
 const checkoutId = z.uuid();
+const stopRenewalBody = z.object({
+  subscriptionId: z.string().regex(/^sub_[a-z0-9]+$/i),
+}).strict();
 
 function reply(body: unknown, status = 200) {
   return Response.json(body, {
@@ -172,13 +175,28 @@ export function billingRoutes(options: BillingRouteOptions) {
       return problem(403, "cross_site", "Open the app directly to manage billing.");
     }
     return guard(request, async (service, user) =>
-      reply({
-        url: await service.portal(
-          user.id,
-          new URL(options.portalReturnPath ?? "/", origin).toString(),
-        ),
-      }),
+      reply(await service.manageBilling(
+        user.id,
+        new URL(options.portalReturnPath ?? "/", origin).toString(),
+      )),
     );
+  }
+
+  async function stopRenewal(request: Request) {
+    const origin = trustedOrigin(request);
+    if (!origin) return problem(503, "billing_unavailable", "Billing is unavailable right now.");
+    if (!sameOrigin(request, origin)) {
+      return problem(403, "cross_site", "Open the app directly to manage billing.");
+    }
+    if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") {
+      return problem(415, "json_required", "Send a JSON request.");
+    }
+    return guard(request, async (service, user) => {
+      const input = stopRenewalBody.safeParse(await request.json().catch(() => null));
+      if (!input.success) return problem(400, "invalid_subscription", "Choose a subscription to cancel.");
+      await service.stopRenewal(user.id, input.data.subscriptionId);
+      return reply({ cancelled: true });
+    });
   }
 
   function webhook(gateway: GatewayId) {
@@ -207,7 +225,7 @@ export function billingRoutes(options: BillingRouteOptions) {
   return {
     checkout: { POST: startCheckout, GET: confirmCheckout },
     status: { GET: status },
-    portal: { POST: portal },
+    portal: { POST: portal, DELETE: stopRenewal },
     webhook,
   };
 }

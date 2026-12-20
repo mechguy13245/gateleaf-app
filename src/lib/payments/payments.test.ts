@@ -1,5 +1,7 @@
 // Shared payments contract tests. The same file runs in every app.
 import assert from "node:assert/strict";
+import "./providers/razorpay/razorpay.test";
+
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
@@ -70,7 +72,7 @@ describe("routing and catalog", () => {
   const gateway = (id: string) => ({ id }) as unknown as PaymentGateway;
 
   it("defaults to Dodo and validates the routing setting", () => {
-    assert.deepEqual([...parseRouting(undefined)], [["dodo", 100]]);
+    assert.deepEqual([...parseRouting(undefined)], [["dodo", 1], ["razorpay", 1]]);
     assert.deepEqual([...parseRouting(" dodo : 3 ")], [["dodo", 3]]);
     assert.throws(() => parseRouting("stripe:50"), /unknown gateway/);
     assert.throws(() => parseRouting("dodo:-1"), /invalid weight/);

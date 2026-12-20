@@ -2,8 +2,8 @@
 // Siftwake; see README.md before changing any file here.
 
 /** Gateways this core can route a new checkout to. */
-export type GatewayId = "dodo";
-export const GATEWAY_IDS: readonly GatewayId[] = ["dodo"];
+export const GATEWAY_IDS = ["dodo", "razorpay", "cashfree"] as const;
+export type GatewayId = (typeof GATEWAY_IDS)[number];
 
 /** The three monthly plans every app sells. */
 export type PlanKey = "starter" | "business" | "enterprise";
@@ -95,6 +95,16 @@ export type GatewayCheckoutInput = {
   metadata: Record<string, string>;
 };
 
+export type CheckoutLaunch = {
+  url: string;
+  razorpay?: {
+    keyId: string;
+    subscriptionId: string;
+    appName: string;
+    email?: string;
+  };
+};
+
 export type ChargeType = "new" | "renewal" | "plan_change" | "on_demand";
 
 /** A payment as read back from the gateway API. Webhook bodies are never trusted for money. */
@@ -134,11 +144,12 @@ export type GatewaySubscription = {
 
 /** A verified webhook delivery, reduced to the IDs the service needs. */
 export type GatewayEvent = {
-  /** The delivery ID from the signed `webhook-id` header. */
+  /** Stable identifier used to deduplicate retries. */
   id: string;
   type: string;
   occurredAt: string;
   paymentId: string | null;
+  disputeId?: string;
   subscriptionId: string | null;
   brandId: string | null;
 };
@@ -151,13 +162,16 @@ export interface PaymentGateway {
   productId(plan: Plan): string | null;
   /** The plan key a gateway product belongs to, or null for a product another app sells. */
   planKeyForProduct(productId: string): PlanKey | null;
-  createCheckout(input: GatewayCheckoutInput): Promise<{ sessionId: string; url: string }>;
+  createCheckout(input: GatewayCheckoutInput): Promise<CheckoutLaunch & { sessionId: string }>;
   /** The payment created by a checkout session, or null while the customer is still paying. */
   checkoutPaymentId(sessionId: string): Promise<string | null>;
   getPayment(paymentId: string): Promise<GatewayPayment>;
   getSubscription(subscriptionId: string): Promise<GatewaySubscription>;
   /** A short-lived link to the gateway's hosted billing portal. */
-  portalUrl(customerId: string, returnUrl: string): Promise<string>;
+  portalUrl?(customerId: string, returnUrl: string): Promise<string>;
+  /** Stop future charges when there is no hosted customer portal. */
+  stopRenewal?(subscriptionId: string): Promise<GatewaySubscription>;
+  isLostDispute?(disputeId: string, paymentId: string): Promise<boolean>;
   /** Verifies a webhook signature and parses the delivery. Throws WebhookSignatureError. */
   verifyWebhook(headers: Headers, rawBody: string, now?: Date): GatewayEvent;
   /** Events this app's endpoint should receive from the gateway. */

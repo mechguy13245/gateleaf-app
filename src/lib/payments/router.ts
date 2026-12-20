@@ -3,11 +3,11 @@ import { GATEWAY_IDS, type GatewayId, type PaymentGateway } from "./types";
 
 // Spreads new checkouts across the configured gateways by weight.
 // PAYMENT_GATEWAYS="dodo:100" sends everything to Dodo. With more gateways,
-// "dodo:60,other:40" sends about 60% of new checkouts to Dodo. A gateway is
+// "dodo:60,razorpay:40" sends about 60% of new checkouts to Dodo. A gateway is
 // picked once, when a checkout starts. Renewals, refunds and the billing
 // portal always stay with the gateway that took the first payment.
 
-export const DEFAULT_ROUTING = "dodo:100";
+export const DEFAULT_ROUTING = "dodo:1,razorpay:1";
 
 export type Weights = Map<GatewayId, number>;
 
@@ -15,7 +15,11 @@ export function parseRouting(spec: string | undefined): Weights {
   const weights: Weights = new Map();
   const text = spec?.trim() || DEFAULT_ROUTING;
   for (const part of text.split(",")) {
-    const [rawName, rawWeight = "1"] = part.split(":").map((s) => s.trim());
+    const fields = part.split(":").map((field) => field.trim());
+    const [rawName, rawWeight = "1"] = fields;
+    if (fields.length > 2 || rawWeight === "") {
+      throw new Error(`PAYMENT_GATEWAYS has an invalid entry for ${rawName}`);
+    }
     const name = rawName as GatewayId;
     const weight = Number(rawWeight);
     if (!GATEWAY_IDS.includes(name)) {

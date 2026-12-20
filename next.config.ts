@@ -45,7 +45,7 @@ const config: NextConfig = {
           {
             key: "Content-Security-Policy",
             value:
-              "base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*;",
+              "base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob:; connect-src 'self' https://api.razorpay.com https://checkout.razorpay.com ws://127.0.0.1:* ws://localhost:*;",
           },
         ],
       },

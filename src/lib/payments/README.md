@@ -10,8 +10,8 @@ run fails when its copy drifts from the manifest.
 
 - Sells the same three monthly plans in every app: Starter $99, Business $499 and
   Enterprise $999, **in US dollars only**.
-- Opens a hosted, web checkout (Dodo Payments today) and sends the customer back
-  to `/billing/return?checkout=<id>`.
+- Opens Dodo's hosted checkout or Razorpay Standard Checkout. Both return to
+  `/billing/return?checkout=<id>` for server-side confirmation.
 - Grants access only from a **paid month**: a payment read back from the gateway
   API that succeeded, was charged in USD, matches the plan's exact price
   (tax may be added on top) and pays for a one-month service period. Webhook
@@ -26,29 +26,34 @@ run fails when its copy drifts from the manifest.
 
 | Route                                     | Purpose                                                                           |
 | ----------------------------------------- | --------------------------------------------------------------------------------- |
-| `POST /api/billing/checkout` `{ planId }` | Start a hosted checkout. Returns `{ checkoutId, url }`.                           |
+| `POST /api/billing/checkout` `{ planId }` | Start checkout. Returns the checkout ID and return link or provider launch details.                           |
 | `GET /api/billing/checkout?id=`           | Return-page polling. Applies a succeeded payment without waiting for the webhook. |
 | `GET /api/billing/status`                 | Plans, the current paid month and subscription state.                             |
-| `POST /api/billing/portal`                | Link to the gateway's billing portal (cancel, card, invoices).                    |
+| `POST /api/billing/portal`                | Open Dodo’s portal or return the Razorpay management action.                    |
+| `DELETE /api/billing/portal`              | Stop Razorpay renewals for the confirmed subscription.                            |
 | `POST /api/billing/webhooks/dodo`         | Signed Dodo Payments webhooks (Standard Webhooks).                                |
+| `POST /api/billing/webhooks/razorpay`     | Signed Razorpay payment, subscription, refund and dispute events.                 |
 | `/billing/return`                         | The page customers land on after paying.                                          |
 
 ## Gateways and routing
 
-`PAYMENT_GATEWAYS` spreads **new** checkouts across gateways by weight, for example
-`dodo:100` today or `dodo:60,other:40` later. Only gateways with complete
-credentials are eligible. A subscription stays with the gateway that took its
-first payment for renewals, refunds and the portal.
+New checkouts select a configured gateway at random. By default Dodo and
+Razorpay have equal weights. Set `PAYMENT_GATEWAYS=dodo:60,razorpay:40` to
+change the split, or set a weight to zero to stop new checkouts on that
+gateway. Weight changes do not move existing subscriptions. Keep the
+original gateway configured so it can process renewals, refunds and
+cancellations. All configured providers in one app must use the same mode.
 
-To add a gateway, implement `PaymentGateway` (`types.ts`) next to `dodo.ts`, add
-its ID to `GATEWAY_IDS`, construct it in `gatewaysFromEnv` (`index.ts`), mount
-`/api/billing/webhooks/<id>` in each app and extend the shared tests.
+Each provider lives under `providers/`. The shared `PaymentGateway` interface
+owns checkout, verification, event normalization and subscription management.
+The shared service owns plan eligibility, paid periods, customer ownership,
+retry handling and weighted routing.
 
 ## Settings (same names in every app)
 
 | Variable                                                    | Notes                                                                                                                                               |
 | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PAYMENT_GATEWAYS`                                          | Default `dodo:100`.                                                                                                                                 |
+| `PAYMENT_GATEWAYS`                                          | Default `dodo:1,razorpay:1`.                                                                                                                                 |
 | `DODO_PAYMENTS_API_KEY`                                     | Secret. Test-mode key for sandbox, live key for production.                                                                                         |
 | `DODO_PAYMENTS_WEBHOOK_KEY`                                 | Secret `whsec_…` of **this app's** webhook endpoint.                                                                                                |
 | `DODO_PAYMENTS_ENVIRONMENT`                                 | `test_mode` (default) or `live_mode`.                                                                                                               |
@@ -70,6 +75,37 @@ and the webhook endpoint for one app and writes these settings to a private file
 - Leave plan changes off in the customer portal; prorated plan-change charges are
   not applied automatically (they are logged as rejected for review).
 
+## Razorpay setup
+
+1. Use a [Razorpay U.S. subscription account](https://razorpay.com/us/subscriptions/)
+   with verified [USD settlement](https://razorpay.com/us/payment-methods/).
+   The [India subscription flow](https://razorpay.com/blog/international-subscriptions-india)
+   settles in INR and does not meet this requirement.
+2. Create three distinct monthly USD plans with the shared catalog prices.
+   Set `RAZORPAY_PLAN_STARTER`, `RAZORPAY_PLAN_BUSINESS`, and
+   `RAZORPAY_PLAN_ENTERPRISE` to each app's plan IDs.
+3. Set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and
+   `RAZORPAY_WEBHOOK_SECRET` as server environment variables. Start with an
+   `rzp_test_` key ID. The API key prefix selects test or live mode.
+4. Set `RAZORPAY_ACCOUNT_COUNTRY=US` and `RAZORPAY_SETTLEMENT_CURRENCY=USD`
+   after confirming the account setup. These settings record merchant
+   configuration. Checkout verifies the remote plan's USD currency, monthly
+   interval and amount before creating a subscription.
+5. Register this app's `/api/billing/webhooks/razorpay` endpoint with the events
+   in `RAZORPAY_WEBHOOK_EVENTS`. The endpoint verifies the raw request signature.
+   The return page and event handler use the provider API to confirm a captured
+   payment and its paid subscription invoice. Manage billing lets the account
+   owner stop future renewal and keep access for the paid month.
+
+## Cashfree eligibility
+
+Cashfree’s [International Payment Gateway](https://www.cashfree.com/international-payment-gateway/)
+settles to INR. Its [PA-CB Import route](https://www.cashfree.com/accept-international-payments-from-india/)
+collects in INR. Routing recognizes the name `cashfree` and excludes it while
+the USD charge and USD settlement requirements apply. A compatible
+subscription product and its merchant API would be needed before adding
+Cashfree checkout.
+
 ## Storage
 
 `billingTablesSql(schema, role)` creates `billing_checkouts`, `billing_customers`,
@@ -85,3 +121,9 @@ page, customer portal and signed webhooks. `cli/fake-dodo.ts` runs it for real
 app servers. Card `4242 4242 4242 4242` pays and `4000 0000 0000 0002` is
 declined. The shared tests (`payments.test.ts`) cover the full lifecycle against
 it, on the in-memory store and on Postgres (PGlite).
+
+The Razorpay contract tests use an in-process API fixture with provider
+request and response shapes. They exercise USD plan preflight, weighted
+selection, return confirmation, signed events, renewal, declines, cancellation,
+refunds and disputes. A provider sandbox run requires merchant test
+credentials and hosted webhooks.

@@ -1,9 +1,13 @@
 import { DodoGateway, dodoConfigFromEnv } from "./dodo";
+import { CASHFREE_USD_ROUTING_BLOCK } from "./providers/cashfree";
+import { RazorpayGateway, razorpayConfigFromEnv } from "./providers/razorpay";
+import { parseRouting } from "./router";
 import { BillingService, type BillingLog } from "./service";
 import type { BillingStore, PaymentGateway, Plan } from "./types";
 
 export { definePlans, formatUsd, MONTHLY_PLANS } from "./catalog";
 export { DODO_ENV, DODO_WEBHOOK_EVENTS, DodoGateway, dodoConfigFromEnv } from "./dodo";
+export { RAZORPAY_ENV, RAZORPAY_WEBHOOK_EVENTS, RazorpayGateway, razorpayConfigFromEnv } from "./providers/razorpay";
 export { BILLING_PATHS, billingRoutes, type BillingRouteOptions } from "./http";
 export { MemoryBillingStore, type PeriodHooks } from "./memory-store";
 export {
@@ -48,6 +52,16 @@ export function gatewaysFromEnv(env: Env = process.env, log?: BillingLog): Payme
   else if (dodo.missing.length < 5) {
     // Partly configured: say what is missing instead of silently staying closed.
     log?.("warn", "Dodo Payments is not fully configured", { missing: dodo.missing });
+  }
+  const razorpay = razorpayConfigFromEnv(env);
+  if (razorpay.config) gateways.push(new RazorpayGateway(razorpay.config));
+  else if (razorpay.configured) {
+    log?.("warn", "Razorpay needs a U.S. account with USD settlement and a complete USD catalog", {
+      missing: razorpay.missing,
+    });
+  }
+  if ((parseRouting(env[BILLING_ENV.routing]).get("cashfree") ?? 0) > 0) {
+    log?.("warn", CASHFREE_USD_ROUTING_BLOCK);
   }
   return gateways;
 }

@@ -5,6 +5,8 @@
 // on the gateway's hosted checkout page, never in the app.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { openRazorpayCheckout } from "./providers/razorpay/client";
+import type { CheckoutLaunch } from "./types";
 
 export type PlanOffer = {
   id: string;
@@ -76,8 +78,9 @@ export async function startCheckout(
     });
     if (!response.ok)
       return errorMessage(response, "Checkout could not start. No payment was taken.");
-    const { url } = (await response.json()) as { url: string };
-    window.location.assign(url);
+    const launch = (await response.json()) as CheckoutLaunch;
+    if (launch.razorpay) await openRazorpayCheckout(launch);
+    else window.location.assign(launch.url);
     return null;
   } catch {
     return { message: "Check your connection and try again. No payment was taken.", code: null };
@@ -93,8 +96,19 @@ export async function openBillingPortal(): Promise<{
     const response = await fetch("/api/billing/portal", { method: "POST" });
     if (!response.ok)
       return errorMessage(response, "Billing is unavailable right now. Try again shortly.");
-    const { url } = (await response.json()) as { url: string };
-    window.location.assign(url);
+    const management = (await response.json()) as { url: string } | { stopRenewal: true; subscriptionId: string };
+    if ("url" in management) {
+      window.location.assign(management.url);
+      return null;
+    }
+    if (!window.confirm("Stop renewal? You can keep using your plan through the paid month.")) return null;
+    const cancelled = await fetch("/api/billing/portal", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ subscriptionId: management.subscriptionId }),
+    });
+    if (!cancelled.ok) return errorMessage(cancelled, "Your renewal could not be stopped. Try again shortly.");
+    window.location.reload();
     return null;
   } catch {
     return { message: "Check your connection and try again.", code: null };
