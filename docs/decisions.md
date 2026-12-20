@@ -747,6 +747,10 @@ Reserved entry numbers for the parallel work streams: GL-031–GL-033 document u
     - preserved guest input;
     - the deep link with the workspace available and unavailable.
   - Desktop and iPhone screenshots were reviewed.
+  - **Hosted:** production `121deb3` (`dpl_8H9mMKnfEQVXueLRzAmvPNuc85ar`, READY 20 December 12:07 IST), and exact-head GitHub Actions run 50592008120 succeeded. Desktop Chromium and WebKit iPhone 13 showed:
+    - the three plans, the featured plan, the $14 fee line and the checkout notice;
+    - no ₹ or "per trip", no overflow and no page errors;
+    - no AI requests while the checks ran.
 - **Supersession:** supersedes GL-054. Keeps GL-016's rule that a planned price must not imply a working purchase.
 
 ## GL-060 — Trip-cost estimates and budget choices in US dollars
@@ -761,7 +765,9 @@ Reserved entry numbers for the parallel work streams: GL-031–GL-033 document u
   - **Saved rupee estimates:** trips, backups, open older tabs and plan links made before this change hold rupee estimates (`estimateInr`). They are converted on read at one fixed rate, the ECB reference rate of 18 December 2026 (₹92.31 to the dollar), and stored as dollars on the next save. A zero or malformed rupee estimate is dropped rather than failing the trip. The constant and converter live in [money.ts](../src/lib/money.ts).
 - **Rationale:** one currency throughout the product, matching GL-059.
 - **User consequence:**
-  - Every amount Gateleaf shows is in dollars, except a yen amount that the traveller typed themselves.
+  - Every price and estimate Gateleaf shows is in dollars.
+  - The traveller's own words stay as typed (for example "2 lakh each" under Your request).
+  - A practical tip may give yen for cash to carry in Japan.
   - Older plans keep their estimates, converted.
   - Visa-fee context and estimates are approximate conversions, not quotes.
 - **Acceptance/evidence:**
@@ -773,4 +779,9 @@ Reserved entry numbers for the parallel work streams: GL-031–GL-033 document u
   - Browser tests cover the plan screen's dollar estimates and budget chips, and the PDF and link figures.
   - Live Bedrock runs on the final prompt, with the synthetic "2 lakh each" brief and others: 7 of 7 plans succeeded (Haiku 4.5, the hosted model, 4 of 4; Sonnet 4.6, the local default, 3 of 3). Every day carried a dollar estimate of about $20–220. Budgets were restated as "about $2,200 per person". No ₹, rupee or lakh appeared anywhere in the outlines.
   - Earlier prompt wordings let both models echo the rupee budget in brackets or assumptions. The field-level rule removed it.
+  - **Served localhost 3026 at `121deb3`:** a guest plan for the synthetic "2 lakh each" brief showed:
+    - "≈ $2,200 per person" on the brief;
+    - a dollar estimate on all 11 days and a trip total of "≈ $470–1,005 per person";
+    - no rupee text outside the traveller's own request.
+  - **Hosted, without AI calls:** the home page sample reads "≈ $45–65 per person · estimate".
 - **Supersession:** amends GL-035's rupee day estimates, GL-039's rupee totals and GL-040's rupee budget choices. GL-051/GL-052 shared plans now carry dollars.
