@@ -384,7 +384,7 @@ export function findings(trip: Trip): Finding[] {
       "journey",
       "question",
       "Confirm both travel dates",
-      "Use your arrival in Japan and the day you depart Japan, each in local time.",
+      "Add your flight dates to check your trip.",
       "arrival",
       "returnDate",
     );

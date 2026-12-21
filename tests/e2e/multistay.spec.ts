@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { confirmNewDelhiRoute } from "./scope";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { PDFDocument } from "pdf-lib";
@@ -15,6 +16,7 @@ test("phone itinerary with an overnight flight, a missing night, two hotel chang
       await page.evaluate(() => document.body.scrollWidth),
     ).toBeLessThanOrEqual(390);
   await page.goto("/");
+  await button("I already have bookings").click();
   await button("Enter manually").click();
   await field("Depart India").fill("2027-02-09");
   await field("Arrive in Japan").fill("2027-02-10");
@@ -71,7 +73,7 @@ test("phone itinerary with an overnight flight, a missing night, two hotel chang
   await button("Download PDF").click();
   const pdf = await file;
   expect(pdf.suggestedFilename()).toMatch(
-    /^Gateleaf-Schedule-2027-02-10-2027-02-18-[a-z0-9]+\.pdf$/,
+    /^Gateleaf-Japan-visa-itinerary-10-to-18-Feb-2027-[a-z0-9]+\.pdf$/,
   );
   expect(
     (await PDFDocument.load(await readFile(await pdf.path()))).getPageCount(),
@@ -83,15 +85,16 @@ test("get a checklist before booking and preserve pending notes while switching 
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   await page.goto("/");
-  const notes = page.getByLabel(/Notes or document text/);
+  await button("I already have bookings").click();
+  const notes = page.getByLabel(/Paste booking text/);
   await notes.fill("Tokyo, dates TBD");
-  await button("Build my checklist").click();
+  await button("Travelers").click();
   await expect(button("Travelers")).toHaveAttribute("aria-current", "page");
   await button("Documents").click();
   await expect(notes).toHaveValue("Tokyo, dates TBD");
   await notes.fill("");
   await button("Travelers").click();
-  await page.getByLabel("Everyone on this checklist").check();
+  await confirmNewDelhiRoute(page);
   const passport = page.getByRole("checkbox", { name: /^Current passport/ });
   await passport.check();
   await button("Documents").click();
@@ -99,7 +102,6 @@ test("get a checklist before booking and preserve pending notes while switching 
   await button("Travelers").click();
   await expect(passport).toBeChecked();
   await button("Save trip").click();
-  await button("New here? Create account").click();
   await page.getByLabel("Username").fill("list_" + randomUUID().slice(0, 10));
   await page.getByLabel("Password").fill(randomUUID());
   await button("Create account").click();

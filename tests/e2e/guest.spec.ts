@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { openMyTrips } from "./scope";
 for (const width of [1400, 390, 320]) {
   test("Review sample and manual entry at " + width, async ({ page }, info) => {
     const errors: string[] = [];
@@ -7,7 +8,8 @@ for (const width of [1400, 390, 320]) {
       page.getByRole("button", { name, exact: true });
     await page.setViewportSize({ width, height: 840 });
     await page.goto("/");
-    await expect(btn("Enter manually")).toBeVisible();
+    await expect(btn("Plan my trip")).toBeVisible();
+    await expect(btn("I already have bookings")).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     async function check(label: string) {
       await page.screenshot({
@@ -19,7 +21,8 @@ for (const width of [1400, 390, 320]) {
       ).toBeLessThanOrEqual(width);
     }
     await check("intake");
-    await page.getByText("Explore an example").click();
+    await openMyTrips(page);
+    await btn("Explore example trip").click();
     await expect(btn("Review correction")).toBeVisible();
     await check("checks");
     await btn("Review correction").click();
@@ -28,7 +31,7 @@ for (const width of [1400, 390, 320]) {
     await check("schedule");
     await btn("Travelers").click();
     await check("travelers");
-    await btn("Filing").click();
+    await btn("After VFS").click();
     await check("filing");
     await btn("View submitted copy")
       .or(page.locator("summary", { hasText: "View submitted copy" }))
@@ -36,6 +39,7 @@ for (const width of [1400, 390, 320]) {
       .click();
     await expect(page.getByText(/14 Jan 2027 · Depart Tokyo/)).toBeVisible();
     await btn("Start my trip").click();
+    await btn("I already have bookings").click();
     await btn("Enter manually").click();
     await page
       .getByLabel("Arrive in Japan", { exact: true })

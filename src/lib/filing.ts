@@ -3,6 +3,7 @@ import { fmt, isoToday } from "./trip";
 import {
   conflictingDeadline,
   defaultFiling,
+  pendingReply,
   recordReply,
   requestFor,
 } from "./requests";
@@ -15,6 +16,22 @@ export {
   setRequest,
 } from "./requests";
 import { validDate } from "./rules";
+
+// The "After VFS" area matters once someone has applied: a recorded
+// submission, a request from the office, or a reply being drafted. Until
+// then the app keeps it out of the way.
+export function afterVfsStarted(t: Trip) {
+  return !!(
+    t.filings.length ||
+    t.facts.request?.trim() ||
+    t.facts.deadline?.trim() ||
+    t.requests?.some((r) => r.request?.trim() || r.deadline?.trim()) ||
+    t.requestHistory?.length ||
+    t.response.trim() ||
+    t.otherReplies?.some((r) => r.text.trim()) ||
+    pendingReply(t) !== undefined
+  );
+}
 
 export function requestDateWarning(request: string, deadline: string) {
   const conflict = conflictingDeadline(request, deadline);

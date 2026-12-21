@@ -110,7 +110,7 @@ test("unsupported day, clock minute or wrong year cannot be paired with dates el
   assert.deepEqual(review("flight", [approved]).fields, [approved]);
 });
 
-test("separate hotel vouchers cannot create a stay with mixed dates or contacts", () => {
+test("separate hotel vouchers in one source become separate stays, never one with mixed dates or contacts", () => {
   const stays = [
     f("hotel", "Tokyo Sumire Lodge", "Tokyo Sumire Lodge - Tokyo"),
     f("checkIn", "2027-03-13", "Check-in: 13 March 2027"),
@@ -120,14 +120,44 @@ test("separate hotel vouchers cannot create a stay with mixed dates or contacts"
     f("checkOut", "2027-03-19", "Check-out: 19 March 2027"),
     f("contact", "kyoto@example.org", "kyoto@example.org"),
   ];
-  assert.throws(
-    () => review("hotel", stays),
-    /each hotel confirmation separately/,
-  );
+  const grouped = (fields: Field[]) =>
+    fields
+      .filter((field) => field.stay)
+      .map((field) => [field.stay, field.key, field.value]);
+  const expected = [
+    [1, "hotel", "Tokyo Sumire Lodge"],
+    [1, "checkIn", "2027-03-13"],
+    [1, "checkOut", "2027-03-16"],
+    [2, "hotel", "Kyoto Bamboo Inn"],
+    [2, "checkIn", "2027-03-16"],
+    [2, "checkOut", "2027-03-19"],
+    [2, "contact", "kyoto@example.org"],
+  ];
+  const hotel = review("hotel", stays);
+  assert.deepEqual(grouped(hotel.fields), expected);
+  assert.deepEqual(hotel.warnings, []);
   const arrival = f("arrival", "2027-03-13", "Arrive Tokyo 13 March 2027");
   const mixed = review("mixed", [arrival, ...stays]);
-  assert.deepEqual(mixed.fields, [arrival]);
-  assert.match(mixed.warnings.join(" "), /each hotel confirmation separately/);
+  assert.deepEqual(mixed.fields[0], arrival);
+  assert.deepEqual(grouped(mixed.fields), expected);
+  // Both properties on one line: which dates belong where is unknowable
+  // from the text, so only the names are proposed and the traveler is told.
+  const oneLine =
+    "Tokyo Sumire Lodge and Kyoto Bamboo Inn, check-in 13 and 16 March 2027";
+  const unclear = review(
+    "hotel",
+    [
+      f("hotel", "Tokyo Sumire Lodge", "Tokyo Sumire Lodge"),
+      f("hotel", "Kyoto Bamboo Inn", "Kyoto Bamboo Inn"),
+      f("checkIn", "2027-03-16", "16 March 2027"),
+    ],
+    oneLine,
+  );
+  assert.deepEqual(
+    unclear.fields.map((field) => field.key),
+    ["hotel", "hotel"],
+  );
+  assert.match(unclear.warnings.join(" "), /more than one stay/);
 });
 
 test("a hotel date range can share a month and year but ambiguous dates require a human", () => {

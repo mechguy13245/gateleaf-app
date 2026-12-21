@@ -8,7 +8,7 @@ import {
   startCheckout,
   useBillingStatus,
 } from "@/lib/payments/client";
-import { pilotFeatures, plans } from "@/lib/pricing";
+import { pilotFeatures, plans, visaFeeContext } from "@/lib/pricing";
 import { Modal } from "./shared";
 import styles from "./Pricing.module.css";
 
@@ -53,7 +53,7 @@ export default function Pricing({
           <p className={styles.current} role="status">
             Your {current.planName} plan is active until{" "}
             {formatPlanDate(current.endsAt)}.{" "}
-            {status?.subscription?.cancelAtPeriodEnd
+            {status?.subscription?.cancelAtPeriodEnd || status?.subscription?.status === "cancelled"
               ? "It won’t renew."
               : "It renews automatically."}
           </p>
@@ -68,16 +68,24 @@ export default function Pricing({
           {plans.map((plan) => {
             const id = plan.key;
             return (
-              <article
-                className={styles.plan}
-                key={id}
-                aria-label={`${plan.name} plan`}
-              >
+            <article
+              className={
+                plan.featured ? `${styles.plan} ${styles.featured}` : styles.plan
+              }
+              key={plan.key}
+              aria-label={`${plan.name} plan`}
+            >
+              <div className={styles.planHead}>
                 <h3>{plan.name}</h3>
-                <p className={styles.price}>
-                  <strong>{formatUsd(plan.priceCents)}</strong>
-                  <span>/ month</span>
-                </p>
+                {plan.featured && (
+                  <span className={styles.tag}>Featured plan</span>
+                )}
+              </div>
+              <p className={styles.planNote}>{plan.description}</p>
+              <p className={styles.price}>
+                <strong>{formatUsd(plan.priceCents)}</strong>
+                <span>/ month</span>
+              </p>
                 {current?.planId === id ? (
                   <p className={styles.planNote}>Your current plan</p>
                 ) : available && status?.signedIn && !holdsPlan ? (
@@ -110,6 +118,7 @@ export default function Pricing({
             Manage billing
           </button>
         )}
+        <p className={styles.fees}>{visaFeeContext}</p>
         <div className={styles.availability}>
           {available ? (
             <p>

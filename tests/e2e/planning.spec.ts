@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
+import { openMyTrips } from "./scope";
 import type { PlanningContext } from "../../src/lib/planning";
 
 const prompt = "Help me plan a journey to Japan.";
@@ -157,6 +158,13 @@ for (const width of [320, 375, 1280])
       ).toBeVisible();
       await expect(
         page.getByText(outline.questions[0], { exact: true }),
+      ).toBeHidden();
+      await planner(page)
+        .locator("summary")
+        .filter({ hasText: "Details" })
+        .click();
+      await expect(
+        page.getByText(outline.questions[0], { exact: true }),
       ).toBeVisible();
       await expect(
         page.getByText("Day 1 · Tokyo", { exact: true }),
@@ -244,22 +252,24 @@ test("refinement uses the visible outline; downloads and schedules remain provis
   expect(submitted[2].prompt).toContain("Dates unknown");
   await expect(page.getByLabel(/Your answers or changes/)).toHaveValue("");
   await expect(btn(page, "Update my plan")).toBeDisabled();
-  await expect(btn(page, "Rework my plan")).toBeEnabled();
+  await expect(btn(page, "Edit request")).toBeEnabled();
+  // The designed PDF replaced the .txt download (GL-051); plan-share.spec.ts
+  // and tests/plan-share.test.ts check its contents.
   const downloadPending = page.waitForEvent("download");
-  await btn(page, "Download plan").click();
+  await btn(page, "Download PDF").click();
   const download = await downloadPending;
-  expect(download.suggestedFilename()).toBe("Japan-trip-plan.txt");
-  const contents = await readFile((await download.path())!, "utf8");
-  expect(contents).toContain(outline.title);
-  expect(contents).toContain("Provisional ideas — no bookings are confirmed.");
-  expect(contents).toContain("Day 1 · Tokyo");
+  expect(download.suggestedFilename()).toBe(
+    "Japan-trip-plan-A-relaxed-first-visit-to-Japan.pdf",
+  );
+  const contents = await readFile((await download.path())!);
+  expect(contents.subarray(0, 5).toString()).toBe("%PDF-");
   await page.getByLabel(/Proposed arrival in Japan/).fill("2027-01-11");
   await btn(page, "Use these ideas in my schedule").click();
   await expect(page.getByLabel("Date 1", { exact: true })).toHaveValue(
     "2027-01-11",
   );
   await expect(page.getByLabel("Activity 1", { exact: true })).toHaveValue(
-    "Tokyo: Explore Asakusa and the riverside.",
+    "Tokyo — Explore Asakusa and the riverside.",
   );
   await expect(page.getByLabel("Accommodation 1", { exact: true })).toHaveValue(
     "",
@@ -278,8 +288,12 @@ test("reworking a refined request retains its previously supplied trip context",
   await finishFlexiblePlan(page);
   await page.getByLabel(/Your answers or changes/).fill("Tokyo only, please.");
   await btn(page, "Update my plan").click();
-  await expect(btn(page, "Rework my plan")).toBeEnabled();
-  await expect(requestInput(page)).toHaveValue(/Tokyo only, please\./);
+  await expect(btn(page, "Edit request")).toBeEnabled();
+  await expect(requestInput(page)).toHaveValue(
+    `${prompt}\n\nTokyo only, please.`,
+  );
+  await expect(planner(page)).not.toContainText("My preferences");
+  await btn(page, "Edit request").click();
   await btn(page, "Rework my plan").click();
   await expect(review(page)).toBeVisible();
   await expect(review(page)).toContainText("Flexible");
@@ -298,12 +312,14 @@ test("reworking a refined request retains its previously supplied trip context",
   });
   expect(submitted[3]).toEqual({
     mode: "brief",
-    prompt:
-      "Japan trip changes:\nMy preferences / answers: Tokyo only, please.",
+    prompt: "Japan trip changes:\nTokyo only, please.",
   });
   await btn(page, "Build my Japan plan").click();
   await expect(heading(page, outline.title)).toBeVisible();
-  await expect(btn(page, "Rework my plan")).toBeEnabled();
+  await expect(btn(page, "Edit request")).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
   expect(submitted[4]).toEqual({
     mode: "plan",
     prompt: submitted[2].prompt,
@@ -333,10 +349,6 @@ test("private identifiers added to trip context remain unsent and uncached", asy
   await page.goto("/");
   await beginBrief(page, detailedPrompt);
   await expect(review(page)).toBeVisible();
-  await review(page)
-    .locator("summary")
-    .filter({ hasText: "Make it more personal" })
-    .click();
   await page
     .getByLabel("What are you looking forward to?")
     .fill("Passport number A1234567.");
@@ -355,7 +367,8 @@ test("fictional plan edits work and saves explicitly remain in the example", asy
 }) => {
   await mockPlan(page);
   await page.goto("/");
-  await page.getByText("Explore an example", { exact: true }).click();
+  await openMyTrips(page);
+  await btn(page, "Explore example trip").click();
   await btn(page, "Plan").click();
   await beginBrief(page);
   await finishFlexiblePlan(page);
@@ -430,15 +443,14 @@ test("a detailed prompt goes straight to an editable review without redundant qu
   await expect(review(page)).toContainText("April 2027");
   await expect(review(page)).toContainText("2 days");
   await expect(review(page)).toContainText("Partner");
-  await review(page)
-    .locator("summary")
-    .filter({ hasText: "Make it more personal" })
-    .click();
   await expect(page.getByLabel("Where are you starting from?")).toHaveValue(
     "Pune",
   );
-  await expect(page.getByLabel("How do you like to travel?")).toHaveValue(
-    "Relaxed",
+  await expect(
+    review(page).getByRole("button", { name: "Relaxed", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByLabel("What are you looking forward to?")).toHaveValue(
+    "Food and quiet gardens",
   );
   expect(submitted).toEqual([{ mode: "brief", prompt: detailedPrompt }]);
   await btn(page, "Edit when").click();
@@ -627,47 +639,52 @@ for (const phase of ["brief", "plan"] as const)
           exact: true,
         });
         await expect(progress).toBeVisible();
+        // The live status names only the stage that is really running; a
+        // JSON reply has no stream events, so it stays on writing the plan.
         const status = progress.getByRole("status");
-        const initialMessage =
+        const stage =
           phase === "brief"
-            ? "Starting with the details in your request."
-            : "Considering the trip details you shared.";
-        await expect(status).toHaveText(initialMessage);
+            ? "Reading the details in your request."
+            : "Writing your plan.";
+        await expect(status).toHaveText(stage);
         await expect(status).toHaveAttribute("aria-live", "polite");
         await expect(progress.getByRole("timer")).toHaveAttribute(
           "aria-live",
           "off",
         );
         await expect(status.getByRole("timer")).toHaveCount(0);
-        await page.clock.runFor(1_000);
-        await expect(status).toHaveText(initialMessage);
-        await page.clock.runFor(4_000);
+        // Rotating lines are labelled tips, outside the live region.
+        const tip = progress.getByText("While you wait", { exact: true });
+        await expect(tip).toBeVisible();
+        const firstTip = await tip.locator("..").innerText();
+        await page.clock.runFor(5_000);
         await expect(progress.getByRole("timer")).toHaveText("0:05 elapsed");
-        await expect(status).toHaveText(
-          phase === "brief"
-            ? "Your dates can stay flexible if you haven’t decided."
-            : "A useful draft leaves room for travel time.",
-        );
+        await expect(status).toHaveText(stage);
+        await page.clock.runFor(1_000);
+        await expect(tip.locator("..")).not.toHaveText(firstTip);
+        await expect(status).toHaveText(stage);
         await expect(progress).not.toContainText(
           /detecting your location|checking availability|searching flights|\d+%/i,
         );
         if (phase === "plan") {
-          await expect(progress).toContainText("Pune");
-          await expect(progress).toContainText("April 2027");
-          await expect(progress).toContainText("Partner");
+          const chips = progress.getByRole("listitem");
+          await expect(chips.filter({ hasText: "From Pune" })).toHaveCount(1);
+          await expect(chips.filter({ hasText: "April 2027" })).toHaveCount(1);
+          await expect(chips.filter({ hasText: "You + partner" })).toHaveCount(1);
+          await expect(chips.filter({ hasText: "Relaxed pace" })).toHaveCount(1);
         } else {
           await expect(progress).not.toContainText("Leaving from");
           await expect(progress).toContainText("a few questions");
         }
         const hasAnimation = await progress
-          .locator("svg g, svg path, span")
+          .locator("img, span")
           .evaluateAll((elements) =>
             elements.some(
               (element) => getComputedStyle(element).animationName !== "none",
             ),
           );
         expect(hasAnimation).toBe(phase === "brief");
-        await page.clock.runFor(25_000);
+        await page.clock.runFor(24_000);
         await expect(progress.getByRole("timer")).toHaveText("0:30 elapsed");
         await expect(status).toHaveText(
           "Still waiting for the planner’s reply.",
@@ -745,14 +762,14 @@ test("a corrected companion choice survives refinement without old prompt text w
   await expect(heading(page, outline.title)).toBeVisible();
   await page.getByLabel(/Your answers or changes/).fill("Tokyo only, please.");
   await btn(page, "Update my plan").click();
-  await expect(btn(page, "Rework my plan")).toBeEnabled();
+  await expect(btn(page, "Edit request")).toBeEnabled();
+  await btn(page, "Edit request").click();
   await btn(page, "Rework my plan").click();
   await expect(review(page)).toContainText("Partner");
   await expect(review(page)).not.toContainText("Solo");
   expect(submitted[3]).toEqual({
     mode: "brief",
-    prompt:
-      "Japan trip changes:\nMy preferences / answers: Tokyo only, please.",
+    prompt: "Japan trip changes:\nTokyo only, please.",
   });
   await btn(page, "Build my Japan plan").click();
   await expect(heading(page, outline.title)).toBeVisible();
@@ -760,4 +777,84 @@ test("a corrected companion choice survives refinement without old prompt text w
     ...flexibleContext,
     party: "Partner",
   });
+});
+
+test("exact dates in the request supply the trip length without asking for it", async ({
+  page,
+}) => {
+  const submitted = await mockPlan(page, {
+    context: {
+      ...emptyContext,
+      timing: "3 to 13 april 2027",
+      party: "me and my girlfriend",
+      interests: "food anime photography",
+      budget: "2 lakh each",
+    },
+  });
+  const text =
+    "3 to 13 april 2027, tokyo kyoto osaka, food anime photography, 2 lakh each, me and my girlfriend";
+  await page.goto("/");
+  await beginBrief(page, text);
+  await expect(review(page)).toBeVisible();
+  await expect(
+    heading(page, "How much time do you have in Japan?"),
+  ).toHaveCount(0);
+  await expect(heading(page, "When are you thinking of going?")).toHaveCount(0);
+  await expect(review(page)).toContainText("11 days");
+  await expect(review(page)).toContainText("Your dates span 11 days");
+  await btn(page, "Build my Japan plan").click();
+  await expect(heading(page, outline.title)).toBeVisible();
+  expect(submitted[1]).toMatchObject({
+    mode: "plan",
+    context: { timing: "3 to 13 april 2027", duration: "11 days" },
+  });
+});
+
+test("a streamed reply ends with the validated plan, and a streamed error keeps the reviewed brief", async ({
+  page,
+}) => {
+  const accepts: string[] = [];
+  let failNext = true;
+  await page.route("**/api/plan", async (route) => {
+    if (route.request().method() === "GET")
+      return route.fulfill({ json: { provider: "bedrock", configured: true } });
+    const body = route.request().postDataJSON();
+    if (body.mode === "brief")
+      return route.fulfill({ json: { brief: { context: detailedContext } } });
+    accepts.push(route.request().headers().accept ?? "");
+    const lines = failNext
+      ? [
+          { type: "stage", stage: "drafting" },
+          { type: "stage", stage: "retrying", reason: "invalid" },
+          { type: "error", status: 502, code: "planning_response", error: "The planner hit a snag and couldn’t finish a usable plan. Your request and choices are still here; try again." },
+        ]
+      : [
+          { type: "stage", stage: "drafting" },
+          { type: "title", title: outline.title },
+          { type: "day", day: outline.days[0] },
+          { type: "day", day: outline.days[1] },
+          { type: "stage", stage: "finishing", days: 2 },
+          { type: "stage", stage: "checking" },
+          { type: "plan", plan: outline },
+        ];
+    failNext = false;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/x-ndjson; charset=utf-8",
+      body: lines.map((line) => JSON.stringify(line)).join("\n") + "\n",
+    });
+  });
+  await page.goto("/");
+  await beginBrief(page, detailedPrompt);
+  await btn(page, "Build my Japan plan").click();
+  await expect(planner(page).getByRole("alert")).toContainText("hit a snag");
+  await expect(planner(page).getByRole("alert")).not.toContainText("trip length");
+  await expect(review(page)).toContainText("2 days");
+  await btn(page, "Try planning again").click();
+  await expect(heading(page, outline.title)).toBeVisible();
+  await expect(page.getByText("Day 2 · Tokyo", { exact: true })).toBeVisible();
+  expect(accepts).toEqual([
+    "application/x-ndjson, application/json",
+    "application/x-ndjson, application/json",
+  ]);
 });

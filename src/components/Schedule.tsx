@@ -1,6 +1,8 @@
 import { ChangePreview } from "./ChangePreview";
+import { EmbassyReady } from "./EmbassyReady";
 import { focusField, useGuide } from "./Guidance";
 import { QuickPlans } from "./QuickPlans";
+import styles from "./Schedule.module.css";
 import { staysAt, staysFor } from "@/lib/stays";
 import { useState, useEffect } from "react";
 import {
@@ -12,6 +14,7 @@ import {
   Trash2,
   Plus,
   RotateCcw,
+  Stamp,
 } from "lucide-react";
 import type { Day, Trip } from "@/lib/types";
 import {
@@ -36,6 +39,8 @@ import {
   validDate,
 } from "@/lib/rules";
 import { fmt, makeDays } from "@/lib/trip";
+import { itineraryProgress, progressLabel, stayFills } from "@/lib/itinerary";
+import { activityLimit, definite, tidy } from "@/lib/itinerary-text";
 import { Manual } from "./Manual";
 
 export function useDirty(dirty: boolean) {
@@ -123,6 +128,22 @@ export default function Schedule({ app }: { app: App }) {
       : null;
   const [loading, setLoading] = useState("");
   const [exportError, setExportError] = useState("");
+  // A snapshot, so a background save cannot restart or redirect the preview.
+  const [embassy, setEmbassy] = useState<{ trip: Trip; days: Day[] } | null>(
+    null,
+  );
+  const [provider, setProvider] = useState("the configured AI provider");
+  useEffect(() => {
+    const request = new AbortController();
+    void fetch("/api/itinerary", { signal: request.signal })
+      .then((r) => r.json())
+      .then((info) => {
+        if (info?.provider === "bedrock") setProvider("Amazon Bedrock");
+        else if (info?.provider === "anthropic") setProvider("Anthropic");
+      })
+      .catch(() => {});
+    return () => request.abort();
+  }, []);
   const dirty =
     JSON.stringify(days) !== JSON.stringify(trip.days) ||
     JSON.stringify(working.hotelExceptions) !==
@@ -236,16 +257,53 @@ export default function Schedule({ app }: { app: App }) {
     focusField("schedule-" + first.field + "-" + first.i);
   };
   const template = makeDays(trip.facts, days, true, trip.additionalStays);
+  const progress = itineraryProgress(days, trip.facts.returnDate);
+  const wordy = days.filter(
+    (d) =>
+      !!tidy(d.activity) &&
+      (tidy(d.activity).length > activityLimit || !definite(d.activity)),
+  ).length;
+  const fillable = new Set(stayFills(working, days).map((c) => c.index)).size;
+  const hint = [
+    wordy
+      ? wordy + (wordy === 1 ? " day reads" : " days read") + " like notes"
+      : "",
+    fillable
+      ? fillable +
+        (fillable === 1
+          ? " night can take its hotel"
+          : " nights can take their hotel") +
+        " from your stays"
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <div className="stack">
       <section className="card pad stack" inert={app.busy || !!loading}>
-        <PanelTitle title="Schedule of Stay" />
+        {/* The VFS name first; MOFA's "Schedule of Stay" stays recognisable. */}
+        <div className="panel-heading">
+          <h2 className={styles.title}>
+            Japan visa itinerary <span>(Schedule&nbsp;of&nbsp;Stay)</span>
+          </h2>
+        </div>
         <div className="row split wrap schedule-tools">
           <div className="row wrap">
             {days.length > 1 && (
               <button className="link" onClick={() => setBulk(true)}>
                 <ClipboardPaste />
                 Paste daily plans
+              </button>
+            )}
+            {days.length > 0 && (
+              <button
+                className="link"
+                id="schedule-embassy-link"
+                disabled={app.busy || !!loading}
+                onClick={() => setEmbassy({ trip: working, days })}
+              >
+                <Stamp />
+                Make it embassy-ready
               </button>
             )}
             {template.length > 0 && (
@@ -294,8 +352,15 @@ export default function Schedule({ app }: { app: App }) {
         {!!days.length && (
           <div className="daytable">
             <div className="row split wrap schedule-progress">
-              <b>
-                {days.length - incomplete.length} of {days.length} days filled
+              <b className={styles.progress}>
+                {progressLabel(progress)
+                  .split(" · ")
+                  .map((part, i) => (
+                    <span key={i}>
+                      {i ? <i aria-hidden> · </i> : null}
+                      {part}
+                    </span>
+                  ))}
               </b>
               <button
                 className="border-btn"
@@ -538,9 +603,36 @@ export default function Schedule({ app }: { app: App }) {
               )
             }
           >
-            Downloads include the schedule only. Recording a submission is a
-            separate step in Filing.
+            Downloads include the schedule only. Applied at VFS?{" "}
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                if (!dirty || confirm("Leave without saving your edits?"))
+                  app.go("Filing");
+              }}
+            >
+              Record what you submitted
+            </button>
           </PanelTitle>
+          <div className={styles.ready}>
+            <h3>Make it embassy-ready</h3>
+            <p>
+              {hint ? <span className={styles.hint}>{hint}. </span> : null}
+              Rewrites each day as one or two definite lines with {provider},
+              and fills hotels and contacts from your confirmed stays, never
+              from AI. You review every change first.
+            </p>
+            <button
+              className={(hint ? "primary " : "border-btn ") + styles.action}
+              id="schedule-embassy"
+              disabled={app.busy || !!loading}
+              onClick={() => setEmbassy({ trip: working, days })}
+            >
+              <Stamp />
+              Make it embassy-ready
+            </button>
+          </div>
           <Changes before={trip.lastPrint} after={days} />
           {issues
             .filter(
@@ -750,6 +842,31 @@ export default function Schedule({ app }: { app: App }) {
             </button>
           </div>
         </Modal>
+      )}
+      {embassy && (
+        <EmbassyReady
+          trip={embassy.trip}
+          days={embassy.days}
+          provider={provider}
+          close={() => setEmbassy(null)}
+          apply={(next, count) => {
+            setEmbassy(null);
+            if (JSON.stringify(days) !== JSON.stringify(embassy.days)) {
+              app.error(
+                "Your schedule changed while the preview was open. Open Make it embassy-ready again to see the latest rows.",
+              );
+              return;
+            }
+            update(next, true);
+            app.notice(
+              count +
+                (count === 1 ? " change applied" : " changes applied") +
+                (automatic
+                  ? ". Review each day, then tick the review box."
+                  : ". Save to keep your edits."),
+            );
+          }}
+        />
       )}
       {bulk && days.length > 0 && (
         <QuickPlans

@@ -1,8 +1,15 @@
 import { useEffect, useState } from "react";
-import type { Trip } from "@/lib/types";
+import type { RetentionBasis, Trip } from "@/lib/types";
 import { fmt } from "@/lib/trip";
 import { validDate } from "@/lib/stays";
+import {
+  keptUntil,
+  retentionReason,
+  warningWindow,
+  day,
+} from "@/lib/retention";
 import { download, Notice, tripDates, type App } from "./shared";
+import styles from "./Retention.module.css";
 
 export function expiresOn(expiry: number) {
   return new Date(expiry).toLocaleString("en-GB", {
@@ -33,15 +40,7 @@ export function OpenCopy({ trip }: { trip: Trip }) {
     </Notice>
   );
 }
-export function Retention({
-  trip,
-  expiry,
-  app,
-}: {
-  trip: Trip;
-  expiry: number;
-  app: App;
-}) {
+function useNow() {
   const [now, tick] = useState(() => Date.now());
   useEffect(() => {
     const update = () => tick(Date.now());
@@ -52,24 +51,115 @@ export function Retention({
       window.removeEventListener("focus", update);
     };
   }, []);
-  const date = expiresOn(expiry);
+  return now;
+}
+// Calendar days in the traveler's own time zone: "today", "tomorrow" or
+// "in 5 days".
+function daysLeft(expiry: number, now: number) {
+  const midnight = (time: number) => {
+    const date = new Date(time);
+    return new Date(
+      date.getFullYear(),
+      date.getMonth(),
+      date.getDate(),
+    ).getTime();
+  };
+  const days = Math.round((midnight(expiry) - midnight(now)) / day);
+  return days <= 0 ? "today" : days === 1 ? "tomorrow" : "in " + days + " days";
+}
+// GL-042: the open trip states its deletion date and reason plainly. From
+// seven days before deletion it warns, with Keep longer one tap away.
+export function Retention({
+  trip,
+  expiry,
+  app,
+}: {
+  trip: Trip;
+  expiry: number;
+  app: App;
+}) {
+  const now = useNow();
+  const date = keptUntil(expiry);
+  const reason = retentionReason(app.workspace.retention?.[trip.id]);
+  if (expiry > now && expiry - now <= warningWindow)
+    return (
+      <div className="retention">
+        <Notice>
+          <span>
+            <strong>
+              This trip will be deleted on {expiresOn(expiry)} (
+              {daysLeft(expiry, now)}).
+            </strong>{" "}
+            Keep it longer or download a backup.
+          </span>
+          <span className={"row wrap " + styles.actions}>
+            <ExtendTrip trip={trip} expiry={expiry} app={app} quick />
+            <button className="link" onClick={() => exportTrip(trip)}>
+              Download JSON backup
+            </button>
+          </span>
+        </Notice>
+      </div>
+    );
   return (
     <div className="retention">
-      {expiry - now > 7 * 86400000 ? (
-        <small className="muted">Auto-deletes {date} unless edited</small>
+      {expiry > now ? (
+        <small className="muted">
+          Kept until {date}
+          {reason ? " (" + reason + ")" : ""}
+        </small>
       ) : (
         <Notice>
-          {expiry > now
-            ? "This trip is due for deletion on " +
-              date +
-              ". Save a private copy before then."
-            : "This trip has expired. Download your open copy before leaving."}{" "}
+          This trip has expired. Download your open copy before leaving.{" "}
           <button className="link" onClick={() => exportTrip(trip)}>
             Download JSON backup
           </button>
         </Notice>
       )}
       {expiry > now && <ExtendTrip trip={trip} expiry={expiry} app={app} />}
+    </div>
+  );
+}
+
+// My trips: the date inside each trip's button, and a warning row beside it.
+export function TripListRetention({
+  expiry,
+  basis,
+}: {
+  expiry: number;
+  basis?: RetentionBasis;
+}) {
+  const now = useNow();
+  if (expiry <= now)
+    return <small className={styles.warning}>Due for deletion</small>;
+  if (expiry - now <= warningWindow)
+    return (
+      <small className={styles.warning}>
+        Deletes {keptUntil(expiry)} ({daysLeft(expiry, now)})
+      </small>
+    );
+  const reason = retentionReason(basis);
+  return (
+    <small className="muted">
+      Kept until {keptUntil(expiry)}
+      {reason ? " · " + reason : ""}
+    </small>
+  );
+}
+export function TripListWarning({
+  trip,
+  expiry,
+  app,
+}: {
+  trip: Trip;
+  expiry: number;
+  app: App;
+}) {
+  const now = useNow();
+  if (expiry <= now || expiry - now > warningWindow) return null;
+  return (
+    <div className={"retention " + styles.row}>
+      <ExtendTrip trip={trip} expiry={expiry} app={app} quick />
     </div>
   );
 }
@@ -86,7 +176,7 @@ export function RestoreTrip({
   const [reading, setReading] = useState(false);
   return (
     <details>
-      <summary>Restore a JSON backup</summary>
+      <summary>Restore from a backup</summary>
       <div className="stack small">
         <p>
           Use a private backup you trust. This creates a separate trip with your
@@ -154,10 +244,12 @@ export function ExtendTrip({
   trip,
   expiry,
   app,
+  quick = false,
 }: {
   trip: Trip;
   expiry: number;
   app: App;
+  quick?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const next = new Date(expiry);
@@ -168,24 +260,26 @@ export function ExtendTrip({
   const departure = trip.facts.returnDate;
   const suggested =
     validDate(departure) && departure > fallback ? departure : fallback;
+  async function extend(end: string) {
+    if (!validDate(end) || end < min) return;
+    const expires = +new Date(end + "T23:59:59");
+    const result = await app.send({
+      action: "extend",
+      tripId: trip.id,
+      expires,
+      previous: expiry,
+    });
+    if (result) {
+      setOpen(false);
+      app.notice("Trip kept until " + fmt(end));
+    }
+  }
   return open ? (
     <form
       className="stack small"
       onSubmit={async (e) => {
         e.preventDefault();
-        const end = String(new FormData(e.currentTarget).get("end"));
-        if (!validDate(end) || end < min) return;
-        const expires = +new Date(end + "T23:59:59");
-        const result = await app.send({
-          action: "extend",
-          tripId: trip.id,
-          expires,
-          previous: expiry,
-        });
-        if (result) {
-          setOpen(false);
-          app.notice("Trip kept through " + fmt(end));
-        }
+        await extend(String(new FormData(e.currentTarget).get("end")));
       }}
     >
       <label>
@@ -207,6 +301,20 @@ export function ExtendTrip({
         </button>
       </div>
     </form>
+  ) : quick ? (
+    <>
+      <button
+        className="border-btn compact"
+        disabled={app.busy}
+        aria-label={"Keep " + trip.title + " until " + fmt(fallback)}
+        onClick={() => void extend(fallback)}
+      >
+        Keep until {fmt(fallback)}
+      </button>
+      <button className="link" onClick={() => setOpen(true)}>
+        Keep longer
+      </button>
+    </>
   ) : (
     <button className="link" onClick={() => setOpen(true)}>
       Keep longer

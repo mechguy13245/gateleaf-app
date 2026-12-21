@@ -6,7 +6,10 @@ for (const width of [1280, 390, 320]) {
   }) => {
     await page.setViewportSize({ width, height: 840 });
     await page.goto("/");
-    const notes = page.getByLabel(/Notes or document text/);
+    await page
+      .getByRole("button", { name: "I already have bookings", exact: true })
+      .click();
+    const notes = page.getByLabel(/Paste booking text/);
     await notes.fill("Arrive in Japan on 2 March 2027.");
     const writes: string[] = [];
     page.on("request", (request) => {
@@ -17,10 +20,14 @@ for (const width of [1280, 390, 320]) {
         writes.push(request.method());
       }
     });
+    // Narrow screens keep Pricing in the header menu.
+    const menu = page.getByRole("button", { name: "Menu", exact: true });
+    if (width <= 720) await menu.click();
     const pricing = page.getByRole("button", { name: "Pricing", exact: true });
     await pricing.click();
     const dialog = page.getByRole("dialog", { name: "Gateleaf pricing" });
     await expect(dialog).toBeVisible();
+    // The same monthly plans in US dollars as VidLash (GL-059).
     await expect(dialog).toContainText("Monthly plans · Prices in US dollars");
     for (const [name, price] of [
       ["Starter", "$99"],
@@ -31,14 +38,18 @@ for (const width of [1280, 390, 320]) {
       await expect(plan.getByText(price, { exact: true })).toBeVisible();
       await expect(plan).toContainText("/ month");
     }
-    await expect(dialog).not.toContainText("₹");
-    // Without Dodo settings the browser suite runs with checkout closed.
     await expect(
-      dialog.getByText("Checkout isn't available yet. No payment was taken."),
-    ).toBeVisible();
-    await expect(dialog.getByRole("button", { name: /Subscribe/ })).toHaveCount(
-      0,
+      dialog.getByRole("article", { name: "Business plan" }),
+    ).toContainText("Featured plan");
+    await expect(dialog).toContainText(
+      "Visa fees are separate: about $14 per person, paid at VFS.",
     );
+    await expect(dialog).not.toContainText("₹");
+    await expect(dialog).not.toContainText("per trip");
+    await expect(
+      dialog.getByText("Checkout isn't available yet."),
+    ).toBeVisible();
+    await expect(dialog).toContainText("No payment was taken.");
     expect(
       await dialog.evaluate(
         (element) => element.scrollWidth <= element.clientWidth,
@@ -49,7 +60,7 @@ for (const width of [1280, 390, 320]) {
     ).toBeLessThanOrEqual(width);
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
-    await expect(pricing).toBeFocused();
+    await expect(width <= 720 ? menu : pricing).toBeFocused();
     await expect(notes).toHaveValue("Arrive in Japan on 2 March 2027.");
     expect(writes).toEqual([]);
   });
@@ -75,11 +86,11 @@ for (const unavailable of [false, true]) {
     await dialog.getByRole("button", { name: "Continue to workspace" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(
-      page.getByRole("button", { name: "Enter manually", exact: true }),
+      page.getByRole("button", { name: "Plan my trip", exact: true }),
     ).toBeVisible();
     await page.reload();
     await expect(
-      page.getByRole("button", { name: "Enter manually", exact: true }),
+      page.getByRole("button", { name: "Plan my trip", exact: true }),
     ).toBeVisible();
     await expect(dialog).toHaveCount(0);
   });

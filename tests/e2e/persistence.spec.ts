@@ -18,6 +18,7 @@ async function create(page: Page) {
 }
 async function schedule(page: Page) {
   await create(page);
+  await btn(page, "I already have bookings").click();
   await btn(page, "Enter manually").click();
   for (const [key, value] of [
     ["Depart India", "2028-06-01"],
@@ -32,7 +33,10 @@ async function schedule(page: Page) {
   }
   await btn(page, "Check details").click();
   await btn(page, "Open schedule").click();
-  await expect(page.getByText(/Auto-deletes/)).toBeVisible();
+  // GL-042: a dated trip is kept until 30 days after it ends.
+  await expect(
+    page.getByText("Kept until 3 Jul 2028 (30 days after your trip)"),
+  ).toBeVisible();
 }
 test("an interrupted save keeps the latest edit and resumes the field after reconnect", async ({
   page,
@@ -102,7 +106,7 @@ test("a slow PDF export waits for the same reviewed draft and preserves its prin
   const file = page.waitForEvent("download", { timeout: 15000 });
   await btn(page, "Download PDF").click();
   expect((await file).suggestedFilename()).toMatch(
-    /^Gateleaf-Schedule-2028-06-02-2028-06-03-[a-z0-9]+\.pdf$/,
+    /^Gateleaf-Japan-visa-itinerary-2-to-3-Jun-2028-[a-z0-9]+\.pdf$/,
   );
   const trip = (await (await page.request.get("/api/workspace")).json())
     .trips[0];

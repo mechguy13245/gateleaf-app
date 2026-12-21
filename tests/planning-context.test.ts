@@ -27,6 +27,7 @@ import {
 import { POST } from "../src/app/api/plan/route";
 import { database } from "../src/lib/server/db";
 import { planningLimits } from "../src/lib/server/planning-admission";
+import { eSimTip } from "../src/lib/plan-check";
 
 const originalEnvironment = { ...process.env };
 const directory = mkdtempSync(join(tmpdir(), "gateleaf-planning-context-"));
@@ -64,7 +65,22 @@ const choices = (): PlanningContext => ({
   budget: "mid-range",
   pace: "relaxed",
 });
+// A complete current outline, which the engine returns unchanged.
 const outline = (): PlanningPlan => ({
+  title: "A relaxed Tokyo trip",
+  summary: "Three provisional days focused on food and gardens.",
+  assumptions: ["Arrival and departure times are unknown."],
+  days: Array.from({ length: 3 }, (_, index) => ({
+    day: index + 1,
+    place: "Tokyo",
+    activity: "Explore a neighborhood and take a garden walk.",
+    base: "Tokyo",
+  })),
+  questions: [],
+  tips: [eSimTip],
+});
+// An outline saved before bases, estimates and tips existed.
+const legacyOutline = (): PlanningPlan => ({
   title: "A relaxed Tokyo trip",
   summary: "Three provisional days focused on food and gardens.",
   assumptions: ["Arrival and departure times are unknown."],
@@ -239,7 +255,7 @@ test("Bedrock brief preserves supplied words with its configured model, small bu
   assert.equal(send.mock.callCount(), 1);
 });
 
-test("a brief cannot prefill guessed duration, companions or departure absent from the request", async (t) => {
+test("a brief drops guessed duration, companions or departure absent from the request, so the question is asked", async (t) => {
   const values = [
     { duration: "7 days" },
     { party: "Solo" },
@@ -249,27 +265,52 @@ test("a brief cannot prefill guessed duration, companions or departure absent fr
     response({ outcome: "brief", brief: { context: values.shift() } }),
   );
   for (let index = 0; index < 3; index++)
-    await assert.rejects(
-      preparePlanningBrief("Help me plan Japan"),
-      planningCode("planning_response"),
-    );
+    assert.deepEqual(await preparePlanningBrief("Help me plan Japan"), {
+      context: emptyContext(),
+    });
 });
 
-test("brief rejects malformed, contradictory, oversized and itinerary-bearing provider output", async (t) => {
+test("brief keeps exact excerpts, copies the traveler's own casing and spacing, and never keeps oversized or extra fields", async (t) => {
+  const prompt = "3 to 13 April 2027 with my  partner, from Pune";
+  t.mock.method(globalThis, "fetch", async () =>
+    response({
+      outcome: "brief",
+      brief: {
+        context: {
+          timing: "3 to 13 april 2027",
+          party: "with my partner",
+          departure: "x".repeat(241),
+          dates: "April",
+        },
+        plan: outline(),
+      },
+    }),
+  );
+  assert.deepEqual(await preparePlanningBrief(prompt), {
+    context: {
+      ...emptyContext(),
+      timing: "3 to 13 April 2027",
+      party: "with my  partner",
+    },
+  });
+});
+
+test("brief retries malformed or contradictory provider output once, then explains", async (t) => {
   const candidates: unknown[] = [
     null,
     { outcome: "brief", brief: null },
     { outcome: "outside_scope", brief: { context: {} } },
-    { outcome: "brief", brief: { context: {}, plan: outline() } },
-    { outcome: "brief", brief: { context: { timing: "x".repeat(241) } } },
-    { outcome: "brief", brief: { context: { dates: "April" } } },
+    { outcome: "unknown", brief: { context: {} } },
   ];
-  t.mock.method(globalThis, "fetch", async () => response(candidates.shift()));
-  for (let index = 0; index < 6; index++)
+  const fetch = t.mock.method(globalThis, "fetch", async () =>
+    response(candidates[Math.floor(fetch.mock.callCount() / 2)]),
+  );
+  for (let index = 0; index < candidates.length; index++)
     await assert.rejects(
       preparePlanningBrief("Japan"),
       planningCode("planning_response"),
     );
+  assert.equal(fetch.mock.callCount(), candidates.length * 2);
 });
 
 test("outside-scope brief returns useful Japan guidance without an itinerary", async (t) => {
@@ -379,7 +420,7 @@ test("explicit uncertainty permits planning while requiring the model to disclos
 });
 
 test("old saved outlines refine without new context even when plan mode is explicit", async (t) => {
-  const previousPlan = outline();
+  const previousPlan = legacyOutline();
   previousPlan.days[1].activity = "A manually chosen pottery lesson.";
   t.mock.method(
     globalThis,
@@ -402,7 +443,14 @@ test("old saved outlines refine without new context even when plan mode is expli
     request({ prompt: "Make day 3 quieter", mode: "plan", previousPlan }),
   );
   assert.equal(res.status, 200);
-  assert.deepEqual((await res.json()).plan, previousPlan);
+  const result = (await res.json()).plan as PlanningPlan;
+  // The traveler's days and edits survive; the overnight base is filled in.
+  assert.deepEqual(
+    result.days.map(({ day, place, activity }) => ({ day, place, activity })),
+    previousPlan.days,
+  );
+  assert.ok(result.days.every((day) => day.base === "Tokyo"));
+  assert.equal(result.title, previousPlan.title);
 });
 
 test("every raw context field is privacy-checked before provider admission for brief and plan modes", async (t) => {

@@ -45,9 +45,25 @@
   line-height: 1.5;
 }
 
+.after {
+  width: 100%;
+}
 .person[aria-pressed="true"]:hover:not(:disabled),
 .answers button[aria-pressed="true"]:hover:not(:disabled) {
   color: white;
   background: var(--green);
   border-color: var(--green);
+}
+/* GL-041: what the organizer's group sees, and the switch to stop it. */
+.shared {
+  display: grid;
+  gap: 6px;
+  padding: 13px 15px;
+  border-radius: 11px;
+  background: #f1f6ee;
+  font-size: 14px;
+}
+.shared p {
+  margin: 0;
+  color: #2c4a3d;
 }

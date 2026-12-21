@@ -98,6 +98,8 @@ export default function Guidance({
     !trip.days.length &&
     !trip.sources.length &&
     !Object.keys(trip.facts).length &&
+    // GL-041: while the organizer shares details, the shared panel explains.
+    !app.workspace.shared?.[trip.id] &&
     app.workspace.members[trip.id]?.some(
       (m) => !m.owner && m.username === app.workspace.user?.username,
     );

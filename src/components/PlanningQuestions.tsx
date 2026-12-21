@@ -13,7 +13,15 @@ import {
   Users,
 } from "lucide-react";
 import type { PlanningContext } from "@/lib/planning";
-import { calendarDays } from "@/lib/planning-dates";
+import { calendarDays, parseTripDates } from "@/lib/planning-dates";
+import { briefChips } from "@/lib/brief-format";
+import {
+  budgetOptions,
+  interestOptions,
+  joinInterests,
+  paceOptions,
+  splitInterests,
+} from "@/lib/planning-draft";
 import styles from "./PlanningQuestions.module.css";
 
 type CoreField = "timing" | "duration" | "party";
@@ -58,7 +66,10 @@ function dateRange(value: string) {
   const match = value.match(
     /^(\d{4}-\d{2}-\d{2})?\s*to\s*(\d{4}-\d{2}-\d{2})?$/i,
   );
-  return match ? { start: match[1] || "", end: match[2] || "" } : null;
+  if (match) return { start: match[1] || "", end: match[2] || "" };
+  // "3 to 13 april 2027" in the request is exact dates, not a season.
+  const dates = parseTripDates(value);
+  return dates ? { start: dates.start, end: dates.end } : null;
 }
 
 function dateNumber(value: string) {
@@ -144,7 +155,12 @@ export default function PlanningQuestions({
       /^-?\d+(?:\.\d+)?\s*days?$/i.test(context.duration) &&
       !durationOptions.some((days) => context.duration === `${days} days`),
   );
-  const [optionalOpen, setOptionalOpen] = useState(false);
+  // Interest chips and the traveler's own words are edited separately so
+  // typing never turns their text into a chip mid-word.
+  const [interests, setInterests] = useState(() =>
+    splitInterests(context.interests),
+  );
+  const [otherOpen, setOtherOpen] = useState(() => !!interests.other);
   const [error, setError] = useState("");
   const current = editing || questionOrder[step] || null;
   const range = dateRange(context.timing) || { start: "", end: "" };
@@ -159,6 +175,11 @@ export default function PlanningQuestions({
   function update(field: keyof PlanningContext, value: string) {
     setError("");
     onChange({ ...context, [field]: value });
+  }
+
+  function updateInterests(chosen: string[], other: string) {
+    setInterests({ chosen, other });
+    update("interests", joinInterests(chosen, other));
   }
 
   function chooseTiming(mode: Exclude<TimingMode, null>) {
@@ -346,6 +367,13 @@ export default function PlanningQuestions({
             {title}
           </h2>
           <p>{hint}</p>
+          {!current && briefChips(context).length > 0 && (
+            <ul className={styles.summary} aria-label="Your brief so far">
+              {briefChips(context).map((chip, index) => (
+                <li key={index}>{chip}</li>
+              ))}
+            </ul>
+          )}
         </div>
 
         {current === "timing" && (
@@ -626,33 +654,178 @@ export default function PlanningQuestions({
                 </div>
               ))}
             </dl>
-            <details
+            <section
               className={styles.personalize}
-              open={optionalOpen}
-              onToggle={(event) => setOptionalOpen(event.currentTarget.open)}
+              aria-labelledby={`${id}-personal`}
             >
-              <summary>
-                <SlidersHorizontal aria-hidden="true" />
-                <span>
-                  Make it more personal{" "}
-                  <small>
-                    {[
-                      context.departure ? `From ${context.departure}` : "",
-                      context.interests,
-                      context.budget,
-                      context.pace,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ") ||
-                      "Starting city, interests, budget and pace · optional"}
-                  </small>
-                </span>
-              </summary>
+              <div className={styles.personalHead}>
+                <h3 id={`${id}-personal`}>
+                  <SlidersHorizontal aria-hidden="true" />
+                  Make it more personal
+                </h3>
+                <span>Optional · tap any that fit</span>
+              </div>
               <fieldset disabled={disabled} className={styles.optionalFields}>
                 <legend className={styles.srOnly}>
                   Optional trip preferences
                 </legend>
-                <label htmlFor={`${id}-city`}>
+                <div
+                  className={styles.group}
+                  role="group"
+                  aria-labelledby={`${id}-interest-label`}
+                >
+                  <p className={styles.groupLabel} id={`${id}-interest-label`}>
+                    What are you into?{" "}
+                    <span className={styles.optional}>Choose any</span>
+                  </p>
+                  <div className={styles.chips}>
+                    {interestOptions.map((option) => {
+                      const chosen = interests.chosen.includes(option);
+                      return (
+                        <button
+                          key={option}
+                          type="button"
+                          className={styles.chip}
+                          aria-pressed={chosen}
+                          onClick={() =>
+                            updateInterests(
+                              chosen
+                                ? interests.chosen.filter(
+                                    (item) => item !== option,
+                                  )
+                                : [...interests.chosen, option],
+                              interests.other,
+                            )
+                          }
+                        >
+                          {chosen && <Check aria-hidden="true" />}
+                          {option}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      className={styles.chip}
+                      aria-pressed={otherOpen}
+                      aria-expanded={otherOpen}
+                      aria-controls={`${id}-interests`}
+                      onClick={() => {
+                        if (otherOpen) updateInterests(interests.chosen, "");
+                        setOtherOpen(!otherOpen);
+                        if (!otherOpen)
+                          requestAnimationFrame(() =>
+                            document.getElementById(`${id}-interests`)?.focus(),
+                          );
+                      }}
+                    >
+                      {otherOpen && <Check aria-hidden="true" />}
+                      Something else
+                    </button>
+                  </div>
+                  {otherOpen && (
+                    <label htmlFor={`${id}-interests`}>
+                      What are you looking forward to?
+                      <input
+                        id={`${id}-interests`}
+                        value={interests.other}
+                        maxLength={Math.max(
+                          20,
+                          238 - joinInterests(interests.chosen, "").length,
+                        )}
+                        onChange={(event) =>
+                          updateInterests(interests.chosen, event.target.value)
+                        }
+                        placeholder="Coffee, ramen, a ryokan night, sumo…"
+                        autoComplete="off"
+                      />
+                    </label>
+                  )}
+                </div>
+                <div
+                  className={styles.group}
+                  role="group"
+                  aria-labelledby={`${id}-budget-label`}
+                >
+                  <p className={styles.groupLabel} id={`${id}-budget-label`}>
+                    Budget per person{" "}
+                    <span className={styles.optional}>
+                      Rough total, including flights
+                    </span>
+                  </p>
+                  <div className={styles.chips}>
+                    {budgetOptions.map((option) => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        className={styles.chip}
+                        aria-pressed={context.budget === option.value}
+                        onClick={() =>
+                          update(
+                            "budget",
+                            context.budget === option.value ? "" : option.value,
+                          )
+                        }
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                    {context.budget &&
+                      !budgetOptions.some(
+                        (option) => option.value === context.budget,
+                      ) && (
+                        <button
+                          type="button"
+                          className={`${styles.chip} ${styles.ownWords}`}
+                          aria-pressed="true"
+                          title={context.budget}
+                          onClick={() => update("budget", "")}
+                        >
+                          <Check aria-hidden="true" />
+                          <span>“{context.budget}”</span>
+                        </button>
+                      )}
+                  </div>
+                </div>
+                <div
+                  className={styles.group}
+                  role="group"
+                  aria-labelledby={`${id}-pace-label`}
+                >
+                  <p className={styles.groupLabel} id={`${id}-pace-label`}>
+                    How do you like to travel?
+                  </p>
+                  <div className={styles.chips}>
+                    {paceOptions.map((option) => (
+                      <button
+                        key={option}
+                        type="button"
+                        className={styles.chip}
+                        aria-pressed={context.pace === option}
+                        onClick={() =>
+                          update("pace", context.pace === option ? "" : option)
+                        }
+                      >
+                        {option}
+                      </button>
+                    ))}
+                    {context.pace &&
+                      !(paceOptions as readonly string[]).includes(
+                        context.pace,
+                      ) && (
+                        <button
+                          type="button"
+                          className={`${styles.chip} ${styles.ownWords}`}
+                          aria-pressed="true"
+                          title={context.pace}
+                          onClick={() => update("pace", "")}
+                        >
+                          <Check aria-hidden="true" />
+                          <span>“{context.pace}”</span>
+                        </button>
+                      )}
+                  </div>
+                </div>
+                <label htmlFor={`${id}-city`} className={styles.cityField}>
                   Where are you starting from?
                   <input
                     id={`${id}-city`}
@@ -668,65 +841,8 @@ export default function PlanningQuestions({
                     Enter a city yourself. We don’t look up your location.
                   </span>
                 </label>
-                <label htmlFor={`${id}-interests`}>
-                  What are you looking forward to?
-                  <textarea
-                    id={`${id}-interests`}
-                    rows={2}
-                    value={context.interests}
-                    maxLength={240}
-                    onChange={(event) =>
-                      update("interests", event.target.value)
-                    }
-                    placeholder="Food, nature, anime, museums, or something else…"
-                  />
-                </label>
-                <label htmlFor={`${id}-budget`}>
-                  Budget or travel style
-                  <input
-                    id={`${id}-budget`}
-                    value={context.budget}
-                    maxLength={160}
-                    onChange={(event) => update("budget", event.target.value)}
-                    placeholder="Budget-friendly, comfortable, or a splurge"
-                    list={`${id}-budgets`}
-                    autoComplete="off"
-                  />
-                  <datalist id={`${id}-budgets`}>
-                    <option value="Budget-friendly" />
-                    <option value="Comfortable" />
-                    <option value="A splurge" />
-                    <option value="Not sure yet" />
-                  </datalist>
-                </label>
-                <label htmlFor={`${id}-pace`}>
-                  How do you like to travel?
-                  <select
-                    id={`${id}-pace`}
-                    value={context.pace}
-                    onChange={(event) => update("pace", event.target.value)}
-                  >
-                    <option value="">Choose a pace, if you know</option>
-                    {["Relaxed", "Balanced", "Packed", "Not sure yet"].map(
-                      (value) => (
-                        <option key={value} value={value}>
-                          {value}
-                        </option>
-                      ),
-                    )}
-                    {context.pace &&
-                      ![
-                        "Relaxed",
-                        "Balanced",
-                        "Packed",
-                        "Not sure yet",
-                      ].includes(context.pace) && (
-                        <option value={context.pace}>{context.pace}</option>
-                      )}
-                  </select>
-                </label>
               </fieldset>
-            </details>
+            </section>
             <p className={styles.reviewNote}>
               We’ll use this brief to create a suggested route. You can change
               it afterwards; no bookings or uploads are needed.
@@ -747,7 +863,9 @@ export default function PlanningQuestions({
             disabled={disabled}
           >
             <ArrowLeft aria-hidden="true" />
-            {editing ? "Back to brief" : step > 0 ? "Back" : "Edit request"}
+            <span className={styles.backLabel}>
+              {editing ? "Back to brief" : step > 0 ? "Back" : "Edit request"}
+            </span>
           </button>
           <button type="submit" className={styles.primary} disabled={disabled}>
             {current

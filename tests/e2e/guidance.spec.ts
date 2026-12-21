@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { confirmNewDelhiRoute, openMyTrips } from "./scope";
 
 function controls(page: Page) {
   return {
@@ -14,6 +15,7 @@ test("one tap fixes a second stay, advances to the missing activity, and preview
   await page.setViewportSize({ width: 360, height: 815 });
   const { button, field, next } = controls(page);
   await page.goto("/");
+  await button("I already have bookings").click();
   await button("Enter manually").click();
   await field("Arrive in Japan").fill("2028-02-28");
   await field("Depart Japan").fill("2028-03-02");
@@ -52,13 +54,16 @@ test("guided draft correction leaves the original filed copy intact and supports
 }) => {
   const { button, field, next } = controls(page);
   await page.goto("/");
-  await page.getByText("Explore an example").click();
+  await openMyTrips(page);
+  await page
+    .getByRole("button", { name: "Explore example trip", exact: true })
+    .click();
   await expect(next).toContainText("14 Jan 2027");
   await button("Preview fix").click();
   await page.getByLabel("Activity on 14 Jan 2027").fill("Visit the museum");
   await button("Apply to draft").click();
   await expect(field("Activity 3")).toHaveValue("Visit the museum");
-  await button("Filing").click();
+  await button("After VFS").click();
   const copy = page.getByRole("article").first();
   await copy.getByText("View submitted copy").click();
   await expect(
@@ -75,8 +80,10 @@ test("print lists are scoped to the selected traveler and changing answers chang
 }) => {
   const { button } = controls(page);
   await page.goto("/");
-  await button("Build my checklist").click();
+  await button("I already have bookings").click();
+  await button("Travelers").click();
   await expect(page.getByText(/See what to print for/)).toHaveCount(0);
+  await confirmNewDelhiRoute(page);
   await page.getByText("Student or graduate? Compare the two lists").click();
   await expect(
     page.getByRole("link", { name: "university requirements" }),
@@ -84,7 +91,6 @@ test("print lists are scoped to the selected traveler and changing answers chang
   await expect(
     page.getByRole("link", { name: "official student checklist" }),
   ).toHaveAttribute("href", /document-checklist-single-entry\.pdf/);
-  await page.getByLabel("Everyone on this checklist").check();
   await expect(
     page.getByText("Schedule missing", { exact: true }),
   ).toBeVisible();
@@ -111,6 +117,7 @@ test("a guest can save directly from the current schedule field without losing t
   const password = crypto.randomUUID();
   const username = "draft_" + crypto.randomUUID().slice(0, 12);
   await page.goto("/");
+  await button("I already have bookings").click();
   await button("Enter manually").click();
   await field("Arrive in Japan").fill("2028-03-01");
   await field("Depart Japan").fill("2028-03-03");
@@ -118,7 +125,9 @@ test("a guest can save directly from the current schedule field without losing t
   await button("Open schedule").click();
   await field("Activity 2").fill("Train to the lakes");
   await button("Save trip").click();
-  await button("New here? Create account").click();
+  await expect(
+    page.getByRole("dialog", { name: "Save your trip" }),
+  ).toBeVisible();
   await field("Username").fill(username);
   await field("Password").fill(password);
   await button("Create account").click();

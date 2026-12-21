@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openMyTrips } from "./scope";
 
 test("an organizer handles a first passport, a student and another filing office without mixing checklists", async ({
   page,
@@ -13,7 +14,10 @@ test("an organizer handles a first passport, a student and another filing office
     return (await download).suggestedFilename();
   };
   await page.goto("/");
-  await page.getByText("Explore an example").click();
+  await openMyTrips(page);
+  await page
+    .getByRole("button", { name: "Explore example trip", exact: true })
+    .click();
   await button("Travelers").click();
   await page.getByRole("combobox").selectOption("no");
   await expect(checkbox(/^Previous passports/)).toHaveCount(0);
@@ -27,11 +31,11 @@ test("an organizer handles a first passport, a student and another filing office
   await checkbox(/^Six months of bank statements/).check();
   await expect(page.getByText(/2 of [0-9]+ checked/)).toBeVisible();
   await expect(page.getByText("Shared hotel booking")).toBeVisible();
-  expect(await saveReport("Meera")).toBe("Gateleaf-traveler-01-checklist.pdf");
+  expect(await saveReport("Meera")).toBe("Gateleaf-checklist-Meera.pdf");
   await button("Review Dev’s checklist").click();
   const banner = page.getByRole("region", { name: "Next step" });
   await expect(banner).toContainText("whether Dev has had a previous passport");
-  await button("Filing").click();
+  await button("After VFS").click();
   await button("Travelers").click();
   await expect(button("Dev")).toHaveAttribute("aria-pressed", "true");
   await expect(banner).toContainText("whether Dev has had a previous passport");
@@ -43,7 +47,7 @@ test("an organizer handles a first passport, a student and another filing office
   await expect(checkbox(/^Income tax return/)).toBeVisible();
   await checkbox(/^A dependent is traveling/).check();
   await expect(checkbox(/^Proof of relationship/)).toBeVisible();
-  expect(await saveReport("Dev")).toBe("Gateleaf-traveler-02-checklist.pdf");
+  expect(await saveReport("Dev")).toBe("Gateleaf-checklist-Dev.pdf");
   await button("Add traveler").click();
   const alias = page.getByLabel("Traveler name or alias");
   await alias.fill(" MEERA ");
@@ -53,15 +57,24 @@ test("an organizer handles a first passport, a student and another filing office
   ).toBeVisible();
   await alias.fill("Pari");
   await button("Save traveler").click();
-  await expect(checkbox(/^Pari is a self-funded/)).not.toBeChecked();
-  await expect(
-    page.getByRole("link", { name: "consulate directory" }),
-  ).toHaveAttribute("href", /in.emb-japan.go.jp/);
+  // A new traveler starts with where they live, not a checklist.
+  const residence = page.getByRole("combobox", { name: /does Pari live in/ });
+  await expect(residence).toHaveValue("");
   await expect(
     page.getByRole("button", { name: /^Download .*checklist/ }),
   ).toHaveCount(0);
-  await checkbox(/^Pari is a self-funded/).check();
-  await checkbox(/^Pari is a self-funded/).uncheck();
+  await residence.fill("Bangalore");
+  await page.keyboard.press("Enter");
+  await expect(residence).toHaveValue("Karnataka");
+  await expect(page.locator("#scope-links")).toContainText(
+    "Pari applies through the Consulate-General of Japan in Bengaluru",
+  );
+  await expect(
+    page.getByRole("link", { name: /Bengaluru consulate visa page/ }),
+  ).toHaveAttribute("href", /bengaluru\.in\.emb-japan\.go\.jp/);
+  await expect(
+    page.getByRole("button", { name: /^Download .*checklist/ }),
+  ).toHaveCount(0);
   await button("Meera").click();
   await expect(checkbox(/^Student consent/)).toBeChecked();
   await expect(checkbox(/^Six months of bank statements/)).toBeChecked();

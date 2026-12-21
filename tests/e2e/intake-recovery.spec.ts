@@ -5,8 +5,8 @@ const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
 async function documents(page: Page) {
   await page.goto("/");
-  await button(page, "Review documents").click();
-  await expect(page.getByLabel(/Notes or document text/)).toBeVisible();
+  await button(page, "I already have bookings").click();
+  await expect(page.getByLabel(/Paste booking text/)).toBeVisible();
 }
 
 test("mixed uploads keep the usable file and explain each rejected filename", async ({
@@ -57,10 +57,9 @@ test("sign-in returns to a focused explicit review; failure and retry preserve t
   await documents(page);
   const prompt =
     "Arrive in Japan 12 January 2027. Depart Japan 13 January 2027.";
-  const notes = page.getByLabel(/Notes or document text/);
+  const notes = page.getByLabel(/Paste booking text/);
   await notes.fill(prompt);
   await button(page, "Sign in to review").click();
-  await button(page, "New here? Create account").click();
   await page
     .getByLabel("Username", { exact: true })
     .fill("intake_" + randomUUID().slice(0, 8));
@@ -111,7 +110,7 @@ test("unknown manual details offer planning with the original request and never 
   });
   await documents(page);
   const prompt = "Help me plan a journey to Japan. I don’t know my dates yet.";
-  await page.getByLabel(/Notes or document text/).fill(prompt);
+  await page.getByLabel(/Paste booking text/).fill(prompt);
   await button(page, "Enter manually").click();
   await expect(
     page.getByRole("dialog", { name: "Travel details" }),
@@ -141,7 +140,7 @@ test("a planning prompt in document notes routes away from extraction before sig
   });
   await documents(page);
   const prompt = "Can you help me plan a journey to Japan without bookings?";
-  await page.getByLabel(/Notes or document text/).fill(prompt);
+  await page.getByLabel(/Paste booking text/).fill(prompt);
   await button(page, "Start planning").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(
@@ -151,7 +150,10 @@ test("a planning prompt in document notes routes away from extraction before sig
 });
 
 async function createAccount(page: Page, recovery = false) {
-  await button(page, "New here? Create account").click();
+  // An explicit sign-in opens on the sign-in form; other prompts start with
+  // account creation (GL-043).
+  const signup = button(page, "New here? Create account");
+  if (await signup.isVisible()) await signup.click();
   await page
     .getByLabel("Username", { exact: true })
     .fill("draft_" + randomUUID().slice(0, 8));
@@ -184,7 +186,7 @@ test("signed-in unconfirmed notes reload from saved draft while raw files are ne
   await button(page, "Sign in").click();
   await createAccount(page);
   const note = "Arrive Tokyo 14 June 2027. Hotel not chosen yet.";
-  await page.getByLabel(/Notes or document text/).fill(note);
+  await page.getByLabel(/Paste booking text/).fill(note);
   await page.getByLabel("Travel documents").setInputFiles({
     name: "do-not-store-this.png",
     mimeType: "image/png",
@@ -203,7 +205,7 @@ test("signed-in unconfirmed notes reload from saved draft while raw files are ne
   expect(persisted).not.toContain("do-not-store-this.png");
   expect(persisted).not.toContain("raw-file-sentinel");
   await page.reload();
-  await expect(page.getByLabel(/Notes or document text/)).toHaveValue(note);
+  await expect(page.getByLabel(/Paste booking text/)).toHaveValue(note);
   await expect(button(page, "Remove do-not-store-this.png")).toHaveCount(0);
   await expect(
     page.getByText(/Selected files must be chosen again after reload/),

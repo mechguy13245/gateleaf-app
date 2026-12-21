@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openMyTrips } from "./scope";
 import { randomUUID } from "node:crypto";
 import { createCanvas } from "@napi-rs/canvas";
 import { readFile } from "node:fs/promises";
@@ -31,6 +32,9 @@ test("the landing links lead to intake guidance and optional signup recovery, th
   page,
 }, testInfo) => {
   await page.goto("/#start");
+  await page
+    .getByRole("button", { name: "I already have bookings", exact: true })
+    .click();
   await expect(
     page.getByText("Keep passports and bank records offline."),
   ).toBeVisible();
@@ -42,6 +46,7 @@ test("the landing links lead to intake guidance and optional signup recovery, th
   await page.goto("/");
   await page.reload();
   const { button, field } = await register(page, true);
+  await button("I already have bookings").click();
   await button("Enter manually").click();
   for (const [name, value] of [
     ["Depart India", "2028-06-01"],
@@ -116,18 +121,18 @@ test("the landing links lead to intake guidance and optional signup recovery, th
   await button("Keep longer").click();
   await field("Keep this private trip through").fill("2029-02-15");
   await button("Extend storage").click();
-  const expiry = page.getByText(/Auto-deletes 15 Feb 2029/);
+  const expiry = page.getByText("Kept until 15 Feb 2029 (the date you chose)");
   await expect(expiry).toBeVisible();
   await page.reload();
   await expect(expiry).toBeVisible();
-  await button("My trips").click();
+  await openMyTrips(page);
   page.once("dialog", (d) => d.accept());
   const backup = page.waitForEvent("download");
-  await button("Download Japan backup (JSON)").click();
+  await button("Download a backup of Japan").click();
   const buffer = await readFile(await (await backup).path());
   const original: Trip = JSON.parse(buffer.toString());
   expect(original.days[0].activity).toContain("京都駅");
-  await page.getByText("Restore a JSON backup").click();
+  await page.getByText("Restore from a backup").click();
   const input = field("Gateleaf backup (.json)");
   const file = { name: "trip.json", mimeType: "application/json", buffer };
   await input.setInputFiles({ ...file, buffer: Buffer.from("{}") });
@@ -154,6 +159,7 @@ test("a mixed note gives the traveler two stays, focuses the missing date and cl
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { button, field } = await register(page);
+  await button("I already have bookings").click();
   await page.route("**/api/analyze", (route) =>
     route.request().method() === "POST"
       ? route.fulfill({
@@ -183,7 +189,7 @@ test("a mixed note gives the traveler two stays, focuses the missing date and cl
       : route.continue(),
   );
   await page
-    .getByLabel(/Notes or document text/)
+    .getByLabel(/Paste booking text/)
     .fill(
       "Depart 1 June 2028. Arrive 2 June 2028. Nara Test Stay then Tokyo Test Stay. Depart Japan June 4.",
     );
@@ -209,7 +215,7 @@ test("a mixed note gives the traveler two stays, focuses the missing date and cl
   await expect(button("Remove Pasted notes")).toBeVisible();
   await expect(
     page.getByText(
-      /includes more than one hotel stay|Depart Japan could not be verified/,
+      /lists more than one stay|includes more than one hotel stay|Depart Japan could not be verified/,
     ),
   ).toHaveCount(0);
   expect(
@@ -222,6 +228,7 @@ test("a separate voucher in the same batch as a multi-hotel note stays attached 
   page,
 }) => {
   const { button, field } = await register(page);
+  await button("I already have bookings").click();
   await page.route("**/api/analyze", (route) => {
     const req = route.request();
     if (req.method() !== "POST") return route.continue();
@@ -256,7 +263,7 @@ test("a separate voucher in the same batch as a multi-hotel note stays attached 
       buffer: Buffer.from("Fictional first hotel voucher"),
     });
   await page
-    .getByLabel(/Notes or document text/)
+    .getByLabel(/Paste booking text/)
     .fill("June 2-5, 2028. Nara then Kyoto.");
   await button("Review with AI").click();
   await button("Review stays").click();

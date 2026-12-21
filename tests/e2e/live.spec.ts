@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { confirmNewDelhiRoute } from "./scope";
 import { randomUUID } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
 import { readFile } from "node:fs/promises";
@@ -93,11 +94,11 @@ test(
     const config = await (await page.request.get("/api/analyze")).json();
     expect(config.provider).toBe(process.env.AI_PROVIDER || "bedrock");
     if (live) expect(config.configured).toBe(true);
-    const notes = page.getByLabel(/Notes or document text/);
+    await btn("I already have bookings").click();
+    const notes = page.getByLabel(/Paste booking text/);
     await btn("Load sample files").click();
     await expect(notes).toHaveValue(/Schedule of Stay/);
     await btn("Sign in to review").click();
-    await btn("New here? Create account").click();
     await field("Username").fill(user);
     await field("Password").fill(pw);
     await btn("Create account").click();
@@ -163,7 +164,7 @@ test(
       "PK",
     );
     await btn("Travelers").click();
-    await page.getByLabel("Everyone on this checklist").check();
+    await confirmNewDelhiRoute(page);
     await page.locator("select").selectOption("yes");
     await expect(
       page.getByRole("checkbox", { name: /Previous passports/ }),
@@ -181,7 +182,8 @@ test(
         )
       ).getPageCount(),
     ).toBeGreaterThan(0);
-    await btn("Filing").click();
+    // Until something is recorded, After VFS is reached from Travelers.
+    await btn("Applied? Record what you submitted").click();
     await btn("Record a submission").click();
     await page.getByLabel("I submitted this version").check();
     await btn("Save submitted copy").click();
@@ -195,7 +197,7 @@ test(
       }),
     ).toBeVisible();
     await page.reload();
-    await btn("Filing").click();
+    await btn("After VFS").click();
     const t = await current();
     expect(t.sources).toHaveLength(3);
     expect(t.days[1].activity).toBe("Visit Ueno Park");

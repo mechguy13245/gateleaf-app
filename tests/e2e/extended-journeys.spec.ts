@@ -1,4 +1,5 @@
 import { expect, test, type Dialog, type Page } from "@playwright/test";
+import { confirmNewDelhiRoute, openMyTrips } from "./scope";
 
 // Each pair combines two different traveler decisions, in a fresh browser context.
 // Mobile and desktop sizes vary separately and do not contribute extra cases.
@@ -19,7 +20,7 @@ function journey(name: string, run: (page: Page) => Promise<void>) {
     await page.setViewportSize({ width, height: 840 });
     const start = Date.now();
     await page.goto("/");
-    await expect(controls(page).button("Enter manually")).toBeVisible();
+    await expect(controls(page).button("Plan my trip")).toBeVisible();
     await run(page);
     await page.evaluate(() => document.fonts.ready);
     expect(
@@ -68,9 +69,9 @@ for (const [profile, passport, tax, qualifier, item] of profiles)
   ]) {
     journey("Checklist / " + profile + " / " + next, async (page) => {
       const { button, box } = controls(page);
-      await button("Build my checklist").click();
-      const scope = box(/^Everyone on this checklist/);
-      await scope.check();
+      await button("I already have bookings").click();
+      await button("Travelers").click();
+      await confirmNewDelhiRoute(page);
       const history = page.getByRole("combobox", { name: /previous passport/ });
       await history.selectOption(passport);
       await button(tax).click();
@@ -89,19 +90,29 @@ for (const [profile, passport, tax, qualifier, item] of profiles)
         }
         await alias.fill("Isha");
         await button("Save traveler").click();
-        await expect(box(/^Isha is a self-funded/)).not.toBeChecked();
-        await box(/^Isha is a self-funded/).check();
+        await expect(
+          page.getByRole("combobox", { name: /does Isha live in/ }),
+        ).toHaveValue("");
+        await confirmNewDelhiRoute(page);
         await expect(box(/^Current passport/)).not.toBeChecked();
         await button("Traveler 1").click();
       } else if (next === "revisit scope") {
-        await scope.uncheck();
+        const holiday = (choice: "Yes" | "No") =>
+          page
+            .getByRole("group", { name: /for a holiday/ })
+            .getByRole("button", { name: choice, exact: true });
+        await button("Change answers").click();
+        await holiday("No").click();
         await expect(
           button("Download Traveler 1’s checklist (PDF)"),
         ).toHaveCount(0);
         await button("Documents").click();
         await button("Travelers").click();
-        await expect(scope).not.toBeChecked();
-        await scope.check();
+        await expect(holiday("No")).toHaveAttribute("aria-pressed", "true");
+        await holiday("Yes").click();
+        await expect(
+          page.getByText("Applying through VFS New Delhi"),
+        ).toBeVisible();
       } else if (next === "correct answer") {
         if (qualifier) {
           await box(qualifier).uncheck();
@@ -123,7 +134,7 @@ for (const [profile, passport, tax, qualifier, item] of profiles)
         await button("Download Traveler 1’s checklist (PDF)").click();
         const file = await download;
         expect(file.suggestedFilename()).toBe(
-          "Gateleaf-traveler-01-checklist.pdf",
+          "Gateleaf-checklist-Traveler-1.pdf",
         );
         expect(await file.failure()).toBeNull();
       }
@@ -152,6 +163,7 @@ for (const [period, first, move, last] of calendars)
   ]) {
     journey("Stays / " + period + " / " + shape, async (page) => {
       const { button, field } = controls(page);
+      await button("I already have bookings").click();
       await button("Enter manually").click();
       await field("Depart India").fill(offset(first, -1));
       await field("Arrive in Japan").fill(first);
@@ -250,7 +262,8 @@ for (const [purpose, lines] of plans)
   ]) {
     journey("Plans / " + purpose + " / " + choice, async (page) => {
       const { button, field, box } = controls(page);
-      await page.getByText("Explore an example").click();
+      await openMyTrips(page);
+      await button("Explore example trip").click();
       await button("Schedule").click();
       const activities = [1, 2, 3, 4].map((n) => field("Activity " + n));
       const old = await Promise.all(activities.map((f) => f.inputValue()));
@@ -286,7 +299,7 @@ for (const [purpose, lines] of plans)
         await apply.click();
       }
       await button("Save schedule").click();
-      await button("Filing").click();
+      await button("After VFS").click();
       await button("Schedule").click();
       for (const [i, f] of activities.entries())
         await expect(f).toHaveValue(
@@ -312,8 +325,9 @@ for (const [purpose, label, value] of amendments)
   ]) {
     journey("Filing / " + purpose + " / " + task, async (page) => {
       const { field, button } = controls(page);
-      await page.getByText("Explore an example").click();
-      await button("Filing").click();
+      await openMyTrips(page);
+      await button("Explore example trip").click();
+      await button("After VFS").click();
       const reply = page.getByLabel("Your response");
       await button("Follow up for Dev · Copy 1").click();
       await button("Prepare response draft").click();
@@ -324,7 +338,7 @@ for (const [purpose, label, value] of amendments)
       await button("Schedule").click();
       await field(label).fill(value);
       await button("Save schedule").click();
-      await button("Filing").click();
+      await button("After VFS").click();
       await expect(button("Download text")).toBeDisabled();
       await expect(page.getByLabel("I completed this follow-up")).toBeChecked();
       await expect(

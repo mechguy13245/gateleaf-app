@@ -137,8 +137,8 @@ function RequestHistory({ trip }: { trip: Trip }) {
   if (!trip.requestHistory?.length) return null;
   return (
     <section className="card pad stack">
-      <PanelTitle title="Request history">
-        A past completion stays on record when your bookings change.
+      <PanelTitle title="Earlier requests">
+        A finished request stays on record, even if your bookings change.
       </PanelTitle>
       {trip.requestHistory.toReversed().map((record, index) => (
         <details className={styles.history} key={index}>
@@ -633,6 +633,15 @@ export function Filing({ app }: { app: App }) {
   }
   const completed = !!entry?.done;
   const { request, deadline, cutoff } = requestFor(trip, selected);
+  // Before anyone has applied, keep the reply tools out of the way.
+  const followUp = !!(
+    trip.filings.length ||
+    request ||
+    deadline ||
+    saved ||
+    text ||
+    completed
+  );
   const note = draftNote?.copy === selected ? draftNote.value : "";
   useDirty(dirty);
   const discard = () => !dirty || confirm("Discard the unsaved response?");
@@ -655,9 +664,9 @@ export function Filing({ app }: { app: App }) {
       <div className="stack">
         <section className="card pad stack">
           <div id="filing-record" tabIndex={-1}>
-            <PanelTitle title="Filing record">
-              Keep a dated copy of what each person actually submitted. Nothing
-              is sent to an authority.
+            <PanelTitle title="What you submitted">
+              Keep a dated copy of what each person handed in at VFS. Gateleaf
+              never sends anything to VFS or the embassy.
             </PanelTitle>
           </div>
           {deadline && !completed && (
@@ -670,8 +679,12 @@ export function Filing({ app }: { app: App }) {
           {!trip.filings.length && (
             <div className="empty">
               <FileText />
-              <h3>No submissions recorded</h3>
-              <p>Printing a schedule doesn’t mark it submitted.</p>
+              <h3>Nothing recorded yet</h3>
+              <p>
+                After you apply, record what each person handed in. If the
+                embassy asks for more, you’ll have the exact copy to compare.
+                Printing your schedule doesn’t count as applying.
+              </p>
             </div>
           )}
           {trip.filings.map((f, i) => (
@@ -714,234 +727,270 @@ export function Filing({ app }: { app: App }) {
             </button>
           )}
         </section>
-        <section id="follow-up" tabIndex={-1} className="card pad stack">
-          <PanelTitle title="Follow-up request">
-            Select the copy that received this request. Each copy keeps its own
-            deadline and reply.
-          </PanelTitle>
-          {!!trip.filings.length && (
-            <label>
-              Related submission
-              <select
-                value={selected}
-                onChange={(e) => switchCopy(e.target.value)}
-              >
-                <option value="">No submission linked</option>
-                {trip.filings.map((f, i) => (
-                  <option key={f.id} value={f.id}>
-                    {f.name} · {fmt(f.submittedAt)} · Copy {i + 1}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {completed && (
-            <p className="subtle" role="status">
-              <strong>
-                {entry.completedAt
-                  ? "Completed " + fmt(entry.completedAt)
-                  : "Completed · date unknown"}
-              </strong>{" "}
-              · Recorded outside Gateleaf
-            </p>
-          )}
-          {(request || deadline) && (
-            <div className="subtle">
-              {deadline && (
-                <>
-                  <b>
-                    {completed
-                      ? "Due"
-                      : deadlineLabel(deadline, isoToday()) + " ·"}{" "}
-                    {fmt(deadline)} {cutoff}
-                  </b>
-                  <p className="fine">
-                    Check the exact time and time zone in the original message.
-                  </p>
-                </>
-              )}
-              {request && <p>{request}</p>}
-              {request && /schedule of stay|itinerary/i.test(request) && (
-                <button
-                  className="link"
-                  onClick={() => {
-                    if (discard()) app.go("Schedule");
-                  }}
-                >
-                  Review schedule for this request <ArrowRight />
-                </button>
-              )}
-              {!deadline && (
-                <p className="fine">
-                  No deadline recorded. Check the original message.
-                </p>
-              )}
-            </div>
-          )}
-          <div className="row wrap">
-            {(request || deadline || completed) && (
+        {!followUp ? (
+          <section id="follow-up" tabIndex={-1} className="card pad stack">
+            <PanelTitle title="If the embassy asks for more">
+              Sometimes the embassy asks for another document after you apply.
+              When that happens, note what they asked for and the due date here,
+              and prepare your reply.
+            </PanelTitle>
+            <div className="row wrap">
               <button
                 className="link"
                 onClick={() => {
-                  if (discard()) setManual("new");
+                  if (discard()) setManual("update");
                 }}
               >
-                New request
+                Note a request
               </button>
+              <button
+                className="link"
+                onClick={() => {
+                  if (discard()) {
+                    app.selectFiling(selected);
+                    app.go("Documents");
+                  }
+                }}
+              >
+                Add their message <ArrowRight />
+              </button>
+            </div>
+          </section>
+        ) : (
+          <section id="follow-up" tabIndex={-1} className="card pad stack">
+            <PanelTitle title="If the embassy asks for more">
+              Note what VFS or the embassy asked for and when it’s due, then
+              prepare your reply. Each submitted copy keeps its own request and
+              reply.
+            </PanelTitle>
+            {!!trip.filings.length && (
+              <label>
+                Related submission
+                <select
+                  value={selected}
+                  onChange={(e) => switchCopy(e.target.value)}
+                >
+                  <option value="">No submission linked</option>
+                  {trip.filings.map((f, i) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name} · {fmt(f.submittedAt)} · Copy {i + 1}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {completed && (
+              <p className="subtle" role="status">
+                <strong>
+                  {entry.completedAt
+                    ? "Completed " + fmt(entry.completedAt)
+                    : "Completed · date unknown"}
+                </strong>{" "}
+                · Recorded outside Gateleaf
+              </p>
+            )}
+            {(request || deadline) && (
+              <div className="subtle">
+                {deadline && (
+                  <>
+                    <b>
+                      {completed
+                        ? "Due"
+                        : deadlineLabel(deadline, isoToday()) + " ·"}{" "}
+                      {fmt(deadline)} {cutoff}
+                    </b>
+                    <p className="fine">
+                      Check the exact time and time zone in the original
+                      message.
+                    </p>
+                  </>
+                )}
+                {request && <p>{request}</p>}
+                {request && /schedule of stay|itinerary/i.test(request) && (
+                  <button
+                    className="link"
+                    onClick={() => {
+                      if (discard()) app.go("Schedule");
+                    }}
+                  >
+                    Review schedule for this request <ArrowRight />
+                  </button>
+                )}
+                {!deadline && (
+                  <p className="fine">
+                    No deadline recorded. Check the original message.
+                  </p>
+                )}
+              </div>
+            )}
+            <div className="row wrap">
+              {(request || deadline || completed) && (
+                <button
+                  className="link"
+                  onClick={() => {
+                    if (discard()) setManual("new");
+                  }}
+                >
+                  New request
+                </button>
+              )}
+              <button
+                className="link"
+                onClick={() => {
+                  if (discard()) setManual("update");
+                }}
+              >
+                Edit request
+              </button>
+              <button
+                className="link"
+                onClick={() => {
+                  if (discard()) {
+                    app.selectFiling(selected);
+                    app.go("Documents");
+                  }
+                }}
+              >
+                Import message <ArrowRight />
+              </button>
+            </div>
+            {stale && (
+              <Notice>
+                The paperwork changed.{" "}
+                {completed && "Your previous completion stays on record. "}
+                Review and edit the response or prepare a new draft before
+                downloading it.
+              </Notice>
+            )}
+            {ready && !digest.signature && (
+              <Notice>
+                Use a secure connection to verify the response against this
+                copy.
+              </Notice>
+            )}
+            {request && (
+              <label>
+                What are you providing? (optional)
+                <textarea
+                  rows={2}
+                  maxLength={1200}
+                  value={note}
+                  onChange={(e) =>
+                    setDraftNote({ copy: selected, value: e.target.value })
+                  }
+                  placeholder="Write a sentence to include in your draft. Omit account numbers and IDs."
+                />
+                <span className="fine">
+                  Your wording is included when you prepare a draft. Add any
+                  files separately when you send it.
+                </span>
+              </label>
             )}
             <button
-              className="link"
-              onClick={() => {
-                if (discard()) setManual("update");
-              }}
-            >
-              Edit request
-            </button>
-            <button
-              className="link"
-              onClick={() => {
-                if (discard()) {
-                  app.selectFiling(selected);
-                  app.go("Documents");
-                }
-              }}
-            >
-              Import message <ArrowRight />
-            </button>
-          </div>
-          {stale && (
-            <Notice>
-              The paperwork changed.{" "}
-              {completed && "Your previous completion stays on record. "}Review
-              and edit the response or prepare a new draft before downloading
-              it.
-            </Notice>
-          )}
-          {ready && !digest.signature && (
-            <Notice>
-              Use a secure connection to verify the response against this copy.
-            </Notice>
-          )}
-          {request && (
-            <label>
-              What are you providing? (optional)
-              <textarea
-                rows={2}
-                maxLength={1200}
-                value={note}
-                onChange={(e) =>
-                  setDraftNote({ copy: selected, value: e.target.value })
-                }
-                placeholder="Write a sentence to include in your draft. Omit account numbers and IDs."
-              />
-              <span className="fine">
-                Your wording is included when you prepare a draft. Add any files
-                separately when you send it.
-              </span>
-            </label>
-          )}
-          <button
-            className="border-btn"
-            disabled={busy || !ready}
-            onClick={() => {
-              if (
-                !text.trim() ||
-                (!automatic && !dirty) ||
-                confirm("Replace this response with a fresh draft?")
-              ) {
-                editReply(prepareReply(trip, linked, note, selected));
-                setDraftNote(null);
-              }
-            }}
-          >
-            Prepare response draft
-          </button>
-          <label>
-            Your response
-            <textarea
-              id="filing-response"
+              className="border-btn"
               disabled={busy || !ready}
-              value={text}
-              onChange={(e) => editReply(e.target.value)}
-              rows={text ? 10 : 3}
-              placeholder="Add your own wording or prepare a draft above."
-              maxLength={6000}
-            />
-          </label>
-          <p className="fine">
-            Check the recipient and exact request before sending. Names,
-            reference numbers and files aren’t added automatically.
-          </p>
-          <div className="row wrap">
-            <button
-              className="primary"
-              disabled={
-                busy ||
-                !ready ||
-                !digest.signature ||
-                stale ||
-                (!dirty && !(automatic && reply))
-              }
-              onClick={async () => {
-                if (!ready || !digest.signature || stale) return;
+              onClick={() => {
                 if (
-                  await save(
-                    saveReply(trip, selected, digest.signature, text, false),
-                  )
-                )
-                  changeReply(null);
+                  !text.trim() ||
+                  (!automatic && !dirty) ||
+                  confirm("Replace this response with a fresh draft?")
+                ) {
+                  editReply(prepareReply(trip, linked, note, selected));
+                  setDraftNote(null);
+                }
               }}
             >
-              Save response
+              Prepare response draft
             </button>
-            <button
-              className="link"
-              disabled={!ready || !digest.signature || !text.trim() || stale}
-              onClick={() =>
-                download(
-                  "Gateleaf-response" +
-                    (linked
-                      ? "-copy-" +
-                        (trip.filings.findIndex((f) => f.id === selected) + 1)
-                      : "") +
-                    ".txt",
-                  text,
-                )
-              }
-            >
-              <Download />
-              Download text
-            </button>
-          </div>
-          {(request || deadline || saved) && (
-            <label className="check">
-              <input
-                type="checkbox"
-                disabled={busy || dirty || stale || !ready || !digest.signature}
-                checked={completed}
-                onChange={(e) => {
-                  if (ready)
-                    save(
-                      saveReply(
-                        trip,
-                        selected,
-                        digest.signature,
-                        saved,
-                        e.target.checked,
-                      ),
-                    );
-                }}
+            <label>
+              Your response
+              <textarea
+                id="filing-response"
+                disabled={busy || !ready}
+                value={text}
+                onChange={(e) => editReply(e.target.value)}
+                rows={text ? 10 : 3}
+                placeholder="Add your own wording or prepare a draft above."
+                maxLength={6000}
               />
-              I completed this follow-up outside Gateleaf.
             </label>
-          )}
-        </section>
+            <p className="fine">
+              Check the recipient and exact request before sending. Names,
+              reference numbers and files aren’t added automatically.
+            </p>
+            <div className="row wrap">
+              <button
+                className="primary"
+                disabled={
+                  busy ||
+                  !ready ||
+                  !digest.signature ||
+                  stale ||
+                  (!dirty && !(automatic && reply))
+                }
+                onClick={async () => {
+                  if (!ready || !digest.signature || stale) return;
+                  if (
+                    await save(
+                      saveReply(trip, selected, digest.signature, text, false),
+                    )
+                  )
+                    changeReply(null);
+                }}
+              >
+                Save response
+              </button>
+              <button
+                className="link"
+                disabled={!ready || !digest.signature || !text.trim() || stale}
+                onClick={() =>
+                  download(
+                    "Gateleaf-response" +
+                      (linked
+                        ? "-copy-" +
+                          (trip.filings.findIndex((f) => f.id === selected) + 1)
+                        : "") +
+                      ".txt",
+                    text,
+                  )
+                }
+              >
+                <Download />
+                Download text
+              </button>
+            </div>
+            {(request || deadline || saved) && (
+              <label className="check">
+                <input
+                  type="checkbox"
+                  disabled={
+                    busy || dirty || stale || !ready || !digest.signature
+                  }
+                  checked={completed}
+                  onChange={(e) => {
+                    if (ready)
+                      save(
+                        saveReply(
+                          trip,
+                          selected,
+                          digest.signature,
+                          saved,
+                          e.target.checked,
+                        ),
+                      );
+                  }}
+                />
+                I completed this follow-up outside Gateleaf.
+              </label>
+            )}
+          </section>
+        )}
       </div>
       <aside className="stack">
         <RequestHistory trip={trip} />
         <section className="card pad stack">
-          <PanelTitle title="Print changes">
-            Compared with your last reviewed PDF.
+          <PanelTitle title="Changes since your last PDF">
+            Compared with the last schedule you reviewed and downloaded.
           </PanelTitle>
           {trip.lastPrint.length ? (
             <Changes before={trip.lastPrint} after={trip.days} />
@@ -959,8 +1008,8 @@ export function Filing({ app }: { app: App }) {
           </button>
         </section>
         <Notice>
-          Confirm amendment instructions with the filing office. Keep the
-          original records offline.{" "}
+          Need to change something you submitted? Ask VFS or the embassy how to
+          send it. Keep your original documents offline.{" "}
           <a href={sources.embassy} target="_blank" rel="noreferrer">
             Official contacts
           </a>

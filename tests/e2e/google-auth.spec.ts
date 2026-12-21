@@ -100,6 +100,7 @@ test("Google popup preserves a guest trip and unconfirmed notes through same-ori
   const state = await mockGoogle(context);
   const pendingNote = "Unconfirmed travel notes for this account";
   await page.goto("/");
+  await button(page, "I already have bookings").click();
   await button(page, "Enter manually").click();
   for (const [label, value] of [
     ["Depart India", "2028-06-01"],
@@ -113,8 +114,11 @@ test("Google popup preserves a guest trip and unconfirmed notes through same-ori
     await page.getByLabel(label, { exact: true }).fill(value);
   await button(page, "Check details").click();
   await button(page, "Documents").click();
-  await page.getByLabel(/Notes or document text/).fill(pendingNote);
+  await page.getByLabel(/Paste booking text/).fill(pendingNote);
   await button(page, "Save trip").click();
+  await expect(
+    page.getByRole("dialog", { name: "Save your trip" }),
+  ).toBeVisible();
   const popupPromise = page.waitForEvent("popup");
   await button(page, "Continue with Google").click();
   const popup = await popupPromise;
@@ -131,7 +135,7 @@ test("Google popup preserves a guest trip and unconfirmed notes through same-ori
   });
   await expect(page.locator(".account")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByLabel(/Notes or document text/)).toHaveValue(
+  await expect(page.getByLabel(/Paste booking text/)).toHaveValue(
     pendingNote,
   );
   expect(state.saves).toHaveLength(1);
@@ -159,6 +163,7 @@ test("an account change after Google completion preserves the pending guest save
 }) => {
   const state = await mockGoogle(context, false, true);
   await page.goto("/");
+  await button(page, "I already have bookings").click();
   await button(page, "Enter manually").click();
   await page
     .getByLabel("Accommodation", { exact: true })
@@ -191,7 +196,8 @@ test("cancelling Google rejects a late callback and leaves the guest notes avail
 }) => {
   const state = await mockGoogle(context);
   await page.goto("/");
-  await page.getByLabel(/Notes or document text/).fill("Unsaved travel notes");
+  await button(page, "I already have bookings").click();
+  await page.getByLabel(/Paste booking text/).fill("Unsaved travel notes");
   await button(page, "Sign in").click();
   const popupPromise = page.waitForEvent("popup");
   await button(page, "Continue with Google").click();
@@ -215,7 +221,7 @@ test("cancelling Google rejects a late callback and leaves the guest notes avail
   expect(state.completions).toEqual([false]);
   expect(state.saves).toHaveLength(0);
   await button(page, "Close").click();
-  await expect(page.getByLabel(/Notes or document text/)).toHaveValue(
+  await expect(page.getByLabel(/Paste booking text/)).toHaveValue(
     "Unsaved travel notes",
   );
   await late.close();
@@ -237,8 +243,9 @@ test("cancelling while Google starts revokes the flow returned after cancellatio
     });
   });
   await page.goto("/");
+  await button(page, "I already have bookings").click();
   await page
-    .getByLabel(/Notes or document text/)
+    .getByLabel(/Paste booking text/)
     .fill("Guest notes before the provider opens");
   await button(page, "Sign in").click();
   await button(page, "Continue with Google").click();
@@ -248,7 +255,7 @@ test("cancelling while Google starts revokes the flow returned after cancellatio
   await expect.poll(() => state.cancellations).toEqual([flow]);
   expect(state.completions).toHaveLength(0);
   await button(page, "Close").click();
-  await expect(page.getByLabel(/Notes or document text/)).toHaveValue(
+  await expect(page.getByLabel(/Paste booking text/)).toHaveValue(
     "Guest notes before the provider opens",
   );
   await expect(page.locator(".account")).toHaveCount(0);
@@ -299,4 +306,125 @@ test("an unavailable Google provider leaves local sign-in and recovery available
   await expect(page.getByLabel("Username", { exact: true })).toBeVisible();
   await button(page, "Forgot password?").click();
   await expect(page.getByLabel("Recovery code", { exact: true })).toBeVisible();
+});
+
+// GL-043: Google first, with Google's own mark; account creation by default.
+test("new visitors start with an account and see Continue with Google first", async ({
+  page,
+  context,
+}) => {
+  await mockGoogle(context);
+  await page.goto("/");
+  await button(page, "I already have bookings").click();
+  await page
+    .getByLabel(/Paste booking text/)
+    .fill("Arrive in Tokyo on 3 April 2027.");
+  await button(page, "Sign in to review").click();
+  const dialog = page.getByRole("dialog", { name: "Create your account" });
+  const google = dialog.getByRole("button", { name: "Continue with Google" });
+  await expect(google).toBeVisible();
+  for (const colour of ["#EA4335", "#4285F4", "#FBBC05", "#34A853"])
+    await expect(google.locator(`svg path[fill="${colour}"]`)).toHaveCount(1);
+  // Username sign-up stays one tap away.
+  await expect(dialog.getByLabel("Username")).toHaveCount(0);
+  await button(page, "Use a username and password instead").click();
+  await expect(dialog.getByLabel("Username")).toBeVisible();
+  await expect(dialog).toContainText(
+    "Save this code somewhere safe — it’s the only way to reset your password if you forget it.",
+  );
+  await expect(dialog).not.toContainText("losing your saved trips");
+  await button(page, "Already have an account? Sign in").click();
+  const signIn = page.getByRole("dialog", { name: "Welcome back" });
+  await expect(signIn.getByLabel("Username")).toBeVisible();
+  await expect(
+    signIn.getByRole("button", { name: "Continue with Google" }),
+  ).toBeVisible();
+});
+
+test("a blocked popup falls back to a same-tab Google redirect that brings the plan back", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const state = await mockGoogle(context);
+  await page.addInitScript(() => {
+    window.open = () => null;
+  });
+  const prompt = "Help me plan ten relaxed days in Japan in April";
+  await page.goto("/");
+  await page
+    .getByLabel("What would you like to do in Japan?", { exact: true })
+    .fill(prompt);
+  await button(page, "Sign in").click();
+  await button(page, "Continue with Google").click();
+  await page.waitForURL("https://accounts.google.invalid/**");
+  await expect(page.getByText("Fictional provider page")).toBeVisible();
+  await page.goto(String(baseURL) + "/?auth=google-ready&flow=" + flow);
+  await expect(page.locator(".account")).toBeVisible();
+  await expect.poll(() => state.saves.length).toBe(1);
+  expect(state.saves[0].planning?.prompt).toBe(prompt);
+  expect(state.headers).toContain(encodeURIComponent(googleUser.username));
+  await expect(
+    page.getByLabel("What would you like to do in Japan?", { exact: true }),
+  ).toHaveValue(prompt);
+  await expect(page.getByText(/close this window/)).toHaveCount(0);
+});
+
+test.describe("inside an in-app browser", () => {
+  test.use({
+    userAgent:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 361.0.0.35.82",
+  });
+  test("Google uses the same tab and first names work that would not come back", async ({
+    page,
+    context,
+  }) => {
+    let popups = 0;
+    context.on("page", () => popups++);
+    await mockGoogle(context);
+    await page.goto("/");
+    // Wait for the page before choosing: the Plan home offers the bookings
+    // link, while the Documents tab shows Enter manually directly.
+    const bookings = button(page, "I already have bookings");
+    const manual = button(page, "Enter manually");
+    await expect(bookings.or(manual).first()).toBeVisible();
+    if (await bookings.isVisible()) await bookings.click();
+    await manual.click();
+    await page
+      .getByLabel("Accommodation", { exact: true })
+      .fill("Fictional Kyoto Stay");
+    await button(page, "Check details").click();
+    await button(page, "Save trip").click();
+    const dialog = page.getByRole("dialog", { name: "Save your trip" });
+    await expect(dialog).toContainText("You’re in Instagram’s browser");
+    await button(page, "Continue with Google").click();
+    await expect(dialog.getByRole("alert")).toContainText(
+      "Google opens in this tab.",
+    );
+    await expect(dialog.getByRole("alert")).toContainText(
+      "the dates and hotels you entered",
+    );
+    await expect(dialog.getByLabel("Username")).toHaveCount(0);
+    await button(page, "Use a username instead").click();
+    await expect(dialog.getByLabel("Username")).toBeVisible();
+    await button(page, "Close").click();
+    // Notes the privacy check flags are not kept by tab recovery, so the
+    // choice names them too.
+    await button(page, "Documents").click();
+    await page
+      .getByLabel(/Paste booking text/)
+      .fill("Hotel booking PNR ABC1234 for 3 April");
+    await button(page, "Save trip").click();
+    await button(page, "Continue with Google").click();
+    await expect(dialog.getByRole("alert")).toContainText(
+      "Nothing in this tab is kept while you are away.",
+    );
+    await expect(dialog.getByRole("alert")).toContainText(
+      "your unfinished plan and notes",
+    );
+    await button(page, "Continue to Google").click();
+    await page.waitForURL("https://accounts.google.invalid/**");
+    // No popup window was opened; Google ran in the same tab.
+    expect(popups).toBe(0);
+  });
 });

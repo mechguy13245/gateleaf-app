@@ -11,6 +11,11 @@ import {
   reconcileDates,
   scheduleFilename,
 } from "../src/lib/schedule-review";
+import {
+  checklistFilename,
+  fileAlias,
+  fileDateRange,
+} from "../src/lib/packet/filenames";
 import { staysFor } from "../src/lib/stays";
 import {
   daysComplete,
@@ -205,11 +210,11 @@ test("schedule file names distinguish draft, reviewed, and updated copies withou
   const original = scheduleFilename(t.days, false, "pdf");
   assert.match(
     original,
-    /^Gateleaf-Schedule-2027-04-12-2027-04-16-[a-z0-9]+\.pdf$/,
+    /^Gateleaf-Japan-visa-itinerary-12-to-16-Apr-2027-[a-z0-9]{7}\.pdf$/,
   );
   assert.match(
     scheduleFilename(t.days, true, "docx"),
-    /^Gateleaf-Schedule-Draft-.*\.docx$/,
+    /^Gateleaf-Japan-visa-itinerary-12-to-16-Apr-2027-draft-[a-z0-9]{7}\.docx$/,
   );
   assert.equal(
     original,
@@ -219,4 +224,49 @@ test("schedule file names distinguish draft, reviewed, and updated copies withou
   assert.notEqual(scheduleFilename(t.days, false, "pdf"), original);
   t.days[0].date = "../secret";
   assert.ok(!scheduleFilename(t.days, true, "pdf").includes("secret"));
+  assert.match(
+    scheduleFilename(t.days, true, "pdf"),
+    /^Gateleaf-Japan-visa-itinerary-draft-[a-z0-9]{7}\.pdf$/,
+  );
+});
+
+test("readable itinerary date ranges cover months, years and single days", () => {
+  assert.equal(fileDateRange("2027-04-03", "2027-04-13"), "3-to-13-Apr-2027");
+  assert.equal(
+    fileDateRange("2027-03-28", "2027-04-06"),
+    "28-Mar-to-6-Apr-2027",
+  );
+  assert.equal(
+    fileDateRange("2027-12-28", "2028-01-06"),
+    "28-Dec-2027-to-6-Jan-2028",
+  );
+  assert.equal(fileDateRange("2027-04-03", "2027-04-03"), "3-Apr-2027");
+  assert.equal(fileDateRange("2027-04-13", "2027-04-03"), "");
+  assert.equal(fileDateRange("2027-02-30", "2027-03-01"), "");
+});
+
+test("checklist file names use the sanitized alias and stay distinct", () => {
+  const trip = newTrip("Japan", "Ishita");
+  trip.people.push(
+    { ...trip.people[0], id: "b", name: "Dev!" },
+    { ...trip.people[0], id: "c", name: "Dev?" },
+    { ...trip.people[0], id: "d", name: "  ../../" },
+    { ...trip.people[0], id: "e", name: "Ishita Sharma-Rao 🌸" },
+  );
+  const [ishita, dev1, dev2, slashes, full] = trip.people;
+  assert.equal(checklistFilename(trip, ishita), "Gateleaf-checklist-Ishita.pdf");
+  assert.equal(checklistFilename(trip, dev1), "Gateleaf-checklist-Dev-2.pdf");
+  assert.equal(checklistFilename(trip, dev2), "Gateleaf-checklist-Dev-3.pdf");
+  assert.equal(
+    checklistFilename(trip, slashes),
+    "Gateleaf-checklist-traveler-04.pdf",
+  );
+  assert.equal(
+    checklistFilename(trip, full),
+    "Gateleaf-checklist-Ishita-Sharma-Rao.pdf",
+  );
+  assert.equal(fileAlias("देव"), "देव");
+  assert.equal(fileAlias("a".repeat(80)).length, 40);
+  for (const person of trip.people)
+    assert.doesNotMatch(checklistFilename(trip, person), /[\\/:*?"<>|\s]/);
 });

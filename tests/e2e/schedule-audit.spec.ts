@@ -16,6 +16,7 @@ async function start(page: Page) {
   const review = page.getByLabel("I reviewed the dates");
   const checks = page.getByRole("button", { name: /^Checks/ });
   await page.goto("/");
+  await button("I already have bookings").click();
   await button("Enter manually").click();
   await field("Depart India").fill("2027-04-11");
   await field("Arrive in Japan").fill("2027-04-12");
@@ -46,7 +47,7 @@ test("a mismatched hotel blocks reviewed PDF until a traveler fixes or confirms 
   await button("Download PDF").click();
   const filename = (await download).suggestedFilename();
   expect(filename).toMatch(
-    /^Gateleaf-Schedule-2027-04-12-2027-04-16-[a-z0-9]+\.pdf$/,
+    /^Gateleaf-Japan-visa-itinerary-12-to-16-Apr-2027-[a-z0-9]+\.pdf$/,
   );
   const pdfStatus = page.getByRole("status", { name: "Last PDF status" });
   await expect(pdfStatus).toContainText("12 Apr 2027 – 16 Apr 2027 · 5 days");

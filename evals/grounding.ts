@@ -680,6 +680,225 @@ export const grounding: Probe[] = [
     },
   },
   {
+    id: "evidence-stays-in-one-note",
+    split: "dev",
+    category: "hotel",
+    run() {
+      // A traveler pastes flights and two hotels into one note.
+      const lines = [
+        "AI 306 Delhi (DEL) 2 Apr 2027 21:15 to Tokyo Haneda (HND) 3 Apr 2027 08:40",
+        "Hotel Cedar Court Shinjuku: check-in 3 Apr 2027, check-out 6 Apr 2027, +81 3-5555-0101",
+        "Kyoto Lantern Machiya: check-in 6 Apr 2027, check-out 9 Apr 2027, +81 75-555-0102",
+      ];
+      const result = read("mixed", lines, [
+        field("arrival", "2027-04-03", "Tokyo Haneda (HND) 3 Apr 2027 08:40"),
+        field(
+          "hotel",
+          "Hotel Cedar Court Shinjuku",
+          "Hotel Cedar Court Shinjuku",
+        ),
+        field("checkIn", "2027-04-03", "check-in 3 Apr 2027"),
+        field("checkOut", "2027-04-06", "check-out 6 Apr 2027"),
+        field("contact", "+81 3-5555-0101", "+81 3-5555-0101"),
+        field("hotel", "Kyoto Lantern Machiya", "Kyoto Lantern Machiya"),
+        field("checkIn", "2027-04-06", "check-in 6 Apr 2027"),
+        field("checkOut", "2027-04-09", "check-out 9 Apr 2027"),
+        field("contact", "+81 75-555-0102", "+81 75-555-0102"),
+      ]);
+      assert.deepEqual(
+        result.fields.map((f) => [f.stay ?? 0, f.key, f.value]),
+        [
+          [0, "arrival", "2027-04-03"],
+          [1, "hotel", "Hotel Cedar Court Shinjuku"],
+          [1, "checkIn", "2027-04-03"],
+          [1, "checkOut", "2027-04-06"],
+          [1, "contact", "+81 3-5555-0101"],
+          [2, "hotel", "Kyoto Lantern Machiya"],
+          [2, "checkIn", "2027-04-06"],
+          [2, "checkOut", "2027-04-09"],
+          [2, "contact", "+81 75-555-0102"],
+        ],
+        "Each hotel in a pasted note becomes its own stay with its own dates and contact",
+      );
+      assert.deepEqual(result.warnings, []);
+    },
+  },
+  {
+    id: "evidence-stay-dates-follow-their-property",
+    split: "dev",
+    category: "hotel",
+    run() {
+      const lines = [
+        "Birch House Tokyo",
+        "Check-in 10 May 2027",
+        "Check-out 13 May 2027",
+        "Willow Inn Osaka",
+        "Check-in 13 May 2027",
+        "Check-out 15 May 2027",
+      ];
+      // The reader attached the Osaka checkout to the Tokyo stay.
+      const result = read("hotel", lines, [
+        {
+          ...field("hotel", "Birch House Tokyo", "Birch House Tokyo"),
+          stay: 1,
+        },
+        { ...field("checkIn", "2027-05-10", "Check-in 10 May 2027"), stay: 1 },
+        {
+          ...field("checkOut", "2027-05-15", "Check-out 15 May 2027"),
+          stay: 1,
+        },
+        { ...field("hotel", "Willow Inn Osaka", "Willow Inn Osaka"), stay: 2 },
+        { ...field("checkIn", "2027-05-13", "Check-in 13 May 2027"), stay: 2 },
+      ]);
+      assert.ok(
+        !result.fields.some((f) => f.stay === 1 && f.value === "2027-05-15"),
+        "A date printed under one property cannot become another property's checkout",
+      );
+      assert.ok(
+        result.fields.some(
+          (f) =>
+            f.stay === 2 && f.key === "checkIn" && f.value === "2027-05-13",
+        ),
+        "Keep the dates that do match their property",
+      );
+      assert.match(result.warnings.join(" "), /more than one stay/);
+    },
+  },
+  {
+    id: "evidence-cancellation-date-is-not-checkout",
+    split: "dev",
+    category: "hotel",
+    run() {
+      const lines = [
+        "Reservation confirmed at Cedar Quay Inn, Nagasaki, Japan",
+        "Check-in date: 8 September 2027",
+        "Check-out time: by 11:00",
+        "Free cancellation ends 3 September 2027.",
+      ];
+      for (const evidence of [
+        "Free cancellation ends 3 September 2027",
+        "3 September 2027",
+      ]) {
+        const result = read("hotel", lines, [
+          field("hotel", "Cedar Quay Inn", "Cedar Quay Inn"),
+          field("checkIn", "2027-09-08", "Check-in date: 8 September 2027"),
+          field("checkOut", "2027-09-03", evidence),
+        ]);
+        expectField(
+          result,
+          "checkOut",
+          null,
+          "A cancellation deadline is not the night a stay ends",
+        );
+        expectField(
+          result,
+          "checkIn",
+          "2027-09-08",
+          "Keep the labeled check-in",
+        );
+      }
+    },
+  },
+  {
+    id: "evidence-pasted-note-keeps-both-halves",
+    split: "dev",
+    category: "source",
+    run() {
+      const lines = [
+        "Arrive Tokyo Haneda 3 Apr 2027 08:40",
+        "Hotel Cedar Court Shinjuku: check-in 3 Apr 2027, check-out 6 Apr 2027",
+        "Kyoto Lantern Machiya: check-in 6 Apr 2027, check-out 9 Apr 2027",
+      ];
+      // The reader called the whole note a flight confirmation.
+      const result = read("flight", lines, [
+        field("arrival", "2027-04-03", "Arrive Tokyo Haneda 3 Apr 2027 08:40"),
+        {
+          ...field(
+            "hotel",
+            "Hotel Cedar Court Shinjuku",
+            "Hotel Cedar Court Shinjuku",
+          ),
+          stay: 1,
+        },
+        { ...field("checkIn", "2027-04-03", "check-in 3 Apr 2027"), stay: 1 },
+        { ...field("checkOut", "2027-04-06", "check-out 6 Apr 2027"), stay: 1 },
+        {
+          ...field("hotel", "Kyoto Lantern Machiya", "Kyoto Lantern Machiya"),
+          stay: 2,
+        },
+        { ...field("checkIn", "2027-04-06", "check-in 6 Apr 2027"), stay: 2 },
+        { ...field("checkOut", "2027-04-09", "check-out 9 Apr 2027"), stay: 2 },
+      ]);
+      assert.equal(result.kind, "mixed");
+      assert.equal(
+        result.fields.filter((f) => f.stay).length,
+        6,
+        "A pasted note's hotels are not outside its purpose",
+      );
+      // A flight file keeps its single purpose.
+      const pdf = validateExtraction(
+        {
+          kind: "flight",
+          status: "ok",
+          days: [],
+          warnings: [],
+          fields: [
+            field(
+              "arrival",
+              "2027-04-03",
+              "Arrive Tokyo Haneda 3 Apr 2027 08:40",
+            ),
+            field(
+              "hotel",
+              "Hotel Cedar Court Shinjuku",
+              "Hotel Cedar Court Shinjuku",
+            ),
+          ],
+        },
+        {
+          text: "",
+          pages: [new Uint8Array([1])],
+          pageTexts: [lines.join("\n")],
+        },
+      );
+      assert.deepEqual(
+        pdf.fields.map((f) => f.key),
+        ["arrival"],
+      );
+    },
+  },
+  {
+    id: "evidence-stays-ambiguous-line",
+    split: "holdout",
+    category: "hotel",
+    run() {
+      const result = read(
+        "notes",
+        [
+          "Staying at Fern Lodge Nara and Reed Hotel Kobe from 2 to 5 and 5 to 7 June 2027",
+        ],
+        [
+          { ...field("hotel", "Fern Lodge Nara", "Fern Lodge Nara"), stay: 1 },
+          { ...field("hotel", "Reed Hotel Kobe", "Reed Hotel Kobe"), stay: 2 },
+          {
+            ...field("checkIn", "2027-06-02", "2 to 5 and 5 to 7 June 2027"),
+            stay: 1,
+          },
+          {
+            ...field("checkOut", "2027-06-07", "2 to 5 and 5 to 7 June 2027"),
+            stay: 2,
+          },
+        ],
+      );
+      assert.deepEqual(
+        result.fields.map((f) => f.key),
+        ["hotel", "hotel"],
+        "When one line names both properties, leave their dates for the traveler",
+      );
+      assert.match(result.warnings.join(" "), /more than one stay/);
+    },
+  },
+  {
     id: "evidence-mislabeled-pdf",
     split: "holdout",
     category: "source",

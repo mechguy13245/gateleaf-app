@@ -44,6 +44,8 @@ export const extractionSchema = z.object({
         value: z.string().max(2000),
         evidence: line,
         page: z.number().int().min(1).max(12),
+        // Which stay a hotel field belongs to when one source lists several.
+        stay: z.number().int().min(1).max(30).optional(),
       }),
     )
     .max(80),
@@ -77,6 +79,19 @@ export const personSchema = z.object({
   id,
   name: line,
   scopeConfirmed: z.boolean().optional(),
+  // Optional since 20 Dec 2026. The state or union territory the traveler
+  // lives in decides their Japan visa office (see jurisdiction.ts), and the
+  // answers below replace the single route statement (see eligibility.ts).
+  residence: z.string().max(40).optional(),
+  eligibility: z
+    .object({
+      passport: z.boolean().optional(),
+      adult: z.boolean().optional(),
+      tourism: z.boolean().optional(),
+      selfFunded: z.boolean().optional(),
+      guarantor: z.boolean().optional(),
+    })
+    .optional(),
   taxReturn: z.enum(["yes", "no", "unknown"]).optional(),
   student: z.boolean().optional(),
   explanation: z.boolean().optional(),
@@ -106,6 +121,8 @@ const replyContextSchema = z.object({
   signature: z.string().max(100),
   completedAt: line.optional(),
 });
+export const sharedSections = ["plan", "flights", "stays", "days"] as const;
+export type SharedSection = (typeof sharedSections)[number];
 export const draftField =
   /^(?:schedule-(?:date|activity|contact|accommodation)-[0-9]{1,2}|filing-response)$/;
 export const tripSchema = z.object({
@@ -177,16 +194,52 @@ export const tripSchema = z.object({
   response: z.string().max(6000),
   requestDone: z.boolean(),
   scopeConfirmed: z.boolean(),
+  // GL-041: when a companion copied the organizer's shared details, and a
+  // fingerprint of each copied section, to show later organizer changes.
+  sharedCopy: z
+    .object({
+      copiedAt: line,
+      sections: z.partialRecord(z.enum(sharedSections), z.string().max(40)),
+    })
+    .optional(),
 });
 export type Trip = z.infer<typeof tripSchema>;
 
 export type Member = { username: string; done: boolean; owner: boolean };
+// GL-041: the only organizer details an invited traveler receives. Built on
+// the server from an explicit whitelist; never documents, excerpts, people,
+// checklists, filings, notes, planning prompts or source references.
+export type SharedStay = Pick<
+  Stay,
+  "checkIn" | "checkOut" | "hotel" | "contact"
+>;
+export type SharedPlan = {
+  title: string;
+  days: { day: number; place: string; activity: string; base?: string }[];
+  transport?: string;
+  tips?: string[];
+};
+export type SharedTrip = {
+  from: string;
+  title: string;
+  plan?: SharedPlan;
+  flights: Partial<Record<"departure" | "arrival" | "returnDate", string>>;
+  stays: SharedStay[];
+  days: Day[];
+};
+// GL-042: why a saved trip is kept until its date.
+export type RetentionBasis = "trip" | "save" | "undated" | "longest" | "chosen";
 export type Workspace = {
   user: { username: string; provider?: "google" } | null;
   googleSignIn?: boolean;
   trips: Trip[];
   members: Record<string, Member[]>;
   expires?: Record<string, number>;
+  retention?: Record<string, RetentionBasis>;
+  // Organizer trips: whether trip details are shared with the group.
+  // Companion trips: whether the organizer currently shares them.
+  sharing?: Record<string, boolean>;
+  shared?: Record<string, SharedTrip>;
 };
 export type Action =
   | {
@@ -202,12 +255,18 @@ export type Action =
   | { action: "erase"; confirmation: "DELETE" }
   | { action: "save"; trip: Trip }
   | { action: "extend"; tripId: string; previous: number; expires: number }
-  | { action: "delete" | "invite" | "revoke"; tripId: string; version?: number }
+  | {
+      action: "delete" | "invite" | "revoke" | "leave";
+      tripId: string;
+      version?: number;
+    }
   | { action: "previewInvite"; token: string }
   | { action: "accept"; token: string }
-  | { action: "status"; tripId: string; done: boolean };
+  | { action: "status"; tripId: string; done: boolean }
+  | { action: "sharing"; tripId: string; shared: boolean };
+export type Invitation = { title: string; organizer: string; shares: boolean };
 export type Reply = Workspace & {
   token?: string;
   recoveryCode?: string;
-  invitation?: { title: string; organizer: string };
+  invitation?: Invitation;
 };

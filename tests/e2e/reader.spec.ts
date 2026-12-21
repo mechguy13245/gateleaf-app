@@ -12,6 +12,7 @@ async function start(page: Page) {
   await page.getByLabel("Password", { exact: true }).fill(randomUUID());
   await button("Create account").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await button("I already have bookings").click();
   return button;
 }
 
@@ -31,7 +32,7 @@ test("masking notes and a photo sends only the edited copies after review", asyn
     await route.fulfill({ status: 422, json: { error: "Check the date." } });
   });
   const notes = "Passport number: Z0000000\nCheck-in 14 June 2027";
-  const field = page.getByLabel(/Notes or document text/);
+  const field = page.getByLabel(/Paste booking text/);
   await field.fill(notes);
   await button("Review with AI").click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText(
@@ -163,7 +164,7 @@ test("expired reader pauses the queue, keeps files through manual entry and retr
   await button("Check details").click();
   await expect(button("Open schedule")).toBeVisible();
   await button("Documents").click();
-  await expect(page.getByLabel(/Notes or document text/)).toHaveValue(
+  await expect(page.getByLabel(/Paste booking text/)).toHaveValue(
     /Draft visa/,
   );
   await expect(button("Remove Example stay.png")).toBeVisible();
@@ -184,7 +185,7 @@ test("expired reader pauses the queue, keeps files through manual entry and retr
   await button("Confirm & continue").click();
   await expect(button("Open schedule")).toBeVisible();
   await button("Documents").click();
-  await expect(page.getByLabel(/Notes or document text/)).toHaveValue("");
+  await expect(page.getByLabel(/Paste booking text/)).toHaveValue("");
   const trip = (await (await page.request.get("/api/workspace")).json())
     .trips[0];
   expect(trip.facts.departure).toBe("2027-01-11");
