@@ -5,6 +5,10 @@
 export const GATEWAY_IDS = ["dodo", "razorpay", "cashfree"] as const;
 export type GatewayId = (typeof GATEWAY_IDS)[number];
 
+/** A failed delivery may retry immediately. A crashed worker's claim expires. */
+export const WEBHOOK_CLAIM_MS = 5 * 60_000;
+export type WebhookClaim = number | "busy" | "processed";
+
 /** The three monthly plans every app sells. */
 export type PlanKey = "starter" | "business" | "enterprise";
 export const PLAN_KEYS: readonly PlanKey[] = ["starter", "business", "enterprise"];
@@ -234,7 +238,8 @@ export interface BillingStore {
     live: boolean,
     customerId: string,
   ): Promise<void>;
-  /** Records a webhook delivery. Returns false when it was already processed. */
-  claimEvent(gateway: GatewayId, eventId: string, type: string, at: string): Promise<boolean>;
-  finishEvent(gateway: GatewayId, eventId: string, outcome: string, at: string): Promise<void>;
+  /** Claims a delivery and returns the attempt number for guarded completion. */
+  claimEvent(gateway: GatewayId, eventId: string, type: string, at: string): Promise<WebhookClaim>;
+  releaseEvent(gateway: GatewayId, eventId: string, attempt: number): Promise<void>;
+  finishEvent(gateway: GatewayId, eventId: string, attempt: number, outcome: string, at: string): Promise<void>;
 }

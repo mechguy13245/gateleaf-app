@@ -89,8 +89,10 @@ CREATE TABLE IF NOT EXISTS gateleaf.billing_events (
   processed_at timestamptz,
   outcome text,
   attempts integer NOT NULL DEFAULT 1,
+  claim_until timestamptz,
   PRIMARY KEY (gateway, event_id)
 );
+ALTER TABLE gateleaf.billing_events ADD COLUMN IF NOT EXISTS claim_until timestamptz;
 
 ALTER TABLE gateleaf.billing_checkouts ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE gateleaf.billing_checkouts FROM PUBLIC;

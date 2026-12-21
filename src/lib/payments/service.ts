@@ -428,9 +428,9 @@ export class BillingService {
     if (gateway.brandId && event.brandId && event.brandId !== gateway.brandId) {
       return { status: 200, outcome: "ignored: another brand" };
     }
-    if (!(await this.store.claimEvent(gateway.id, event.id, event.type, this.at()))) {
-      return { status: 200, outcome: "duplicate" };
-    }
+    const attempt = await this.store.claimEvent(gateway.id, event.id, event.type, this.at());
+    if (attempt === "processed") return { status: 200, outcome: "duplicate" };
+    if (attempt === "busy") return { status: 503, outcome: "retry" };
     let outcome: string;
     try {
       outcome = await this.dispatch(gateway, event);
@@ -441,9 +441,12 @@ export class BillingService {
         type: event.type,
         error: error instanceof Error ? error.message : String(error),
       });
+      await this.store.releaseEvent(gateway.id, event.id, attempt).catch(() => {
+        // If the database is still unavailable, the lease will expire.
+      });
       return { status: 500, outcome: "retry" };
     }
-    await this.store.finishEvent(gateway.id, event.id, outcome, this.at());
+    await this.store.finishEvent(gateway.id, event.id, attempt, outcome, this.at());
     this.log("info", "Webhook processed", {
       gateway: gateway.id,
       event: event.id,

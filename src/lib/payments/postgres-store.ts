@@ -1,6 +1,8 @@
 import {
   BillingConflict,
   GATEWAY_IDS,
+  WEBHOOK_CLAIM_MS,
+  type WebhookClaim,
   type BillingStore,
   type CheckoutRecord,
   type CheckoutStatus,
@@ -129,8 +131,10 @@ CREATE TABLE IF NOT EXISTS ${s}.billing_events (
   processed_at timestamptz,
   outcome text,
   attempts integer NOT NULL DEFAULT 1,
+  claim_until timestamptz,
   PRIMARY KEY (gateway, event_id)
 );
+ALTER TABLE ${s}.billing_events ADD COLUMN IF NOT EXISTS claim_until timestamptz;
 
 ${tables
   .map(
@@ -441,23 +445,40 @@ export class PostgresBillingStore implements BillingStore {
     );
   }
 
-  async claimEvent(gateway: GatewayId, eventId: string, type: string, at: string) {
+  async claimEvent(gateway: GatewayId, eventId: string, type: string, at: string): Promise<WebhookClaim> {
+    const events = this.t("billing_events");
+    const claimUntil = new Date(Date.parse(at) + WEBHOOK_CLAIM_MS).toISOString();
     const rows = await this.sql.query(
-      `INSERT INTO ${this.t("billing_events")} (gateway, event_id, type, received_at)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO ${events} AS receipt (gateway, event_id, type, received_at, claim_until)
+       VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT (gateway, event_id) DO UPDATE
-         SET attempts = ${this.t("billing_events")}.attempts + 1
-       RETURNING processed_at`,
-      [gateway, eventId, type, at],
+         SET attempts = receipt.attempts + 1, claim_until = excluded.claim_until
+       WHERE receipt.processed_at IS NULL
+         AND (receipt.claim_until IS NULL OR receipt.claim_until <= excluded.received_at)
+       RETURNING attempts`,
+      [gateway, eventId, type, at, claimUntil],
     );
-    return !rows[0] || rows[0].processed_at === null;
+    if (rows.length) return Number(rows[0].attempts);
+    const existing = await this.sql.query(
+      `SELECT processed_at FROM ${events} WHERE gateway = $1 AND event_id = $2`,
+      [gateway, eventId],
+    );
+    return existing[0]?.processed_at ? "processed" : "busy";
   }
 
-  async finishEvent(gateway: GatewayId, eventId: string, outcome: string, at: string) {
+  async releaseEvent(gateway: GatewayId, eventId: string, attempt: number) {
     await this.sql.query(
-      `UPDATE ${this.t("billing_events")} SET processed_at = $3, outcome = $4
-       WHERE gateway = $1 AND event_id = $2`,
-      [gateway, eventId, at, outcome.slice(0, 500)],
+      `UPDATE ${this.t("billing_events")} SET claim_until = NULL
+       WHERE gateway = $1 AND event_id = $2 AND attempts = $3 AND processed_at IS NULL`,
+      [gateway, eventId, attempt],
+    );
+  }
+
+  async finishEvent(gateway: GatewayId, eventId: string, attempt: number, outcome: string, at: string) {
+    await this.sql.query(
+      `UPDATE ${this.t("billing_events")} SET processed_at = $4, outcome = $5, claim_until = NULL
+       WHERE gateway = $1 AND event_id = $2 AND attempts = $3 AND processed_at IS NULL`,
+      [gateway, eventId, attempt, at, outcome.slice(0, 500)],
     );
   }
 }

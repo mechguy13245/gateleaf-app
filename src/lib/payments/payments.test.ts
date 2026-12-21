@@ -239,6 +239,26 @@ async function subscribe(
 
 function contract(name: string, makeStore: () => Promise<BillingStore>) {
   describe(`billing flows (${name})`, () => {
+    it("claims a webhook once, releases a failed claim and recovers an expired claim", async () => {
+      const store = await makeStore();
+      const id = "msg_lease";
+      const at = "2026-12-20T00:00:00.000Z";
+      const later = "2026-12-20T00:05:01.000Z";
+      const parallel = await Promise.all(
+        Array.from({ length: 5 }, () => store.claimEvent("dodo", id, "payment.succeeded", at)),
+      );
+      assert.equal(parallel.filter((claim) => claim === 1).length, 1);
+      assert.equal(parallel.filter((claim) => claim === "busy").length, 4);
+      await store.releaseEvent("dodo", id, 1);
+      assert.equal(await store.claimEvent("dodo", id, "payment.succeeded", at), 2);
+      assert.equal(await store.claimEvent("dodo", id, "payment.succeeded", later), 3);
+      await store.releaseEvent("dodo", id, 2);
+      await store.finishEvent("dodo", id, 2, "stale worker", later);
+      assert.equal(await store.claimEvent("dodo", id, "payment.succeeded", later), "busy");
+      await store.finishEvent("dodo", id, 3, "recorded", later);
+      assert.equal(await store.claimEvent("dodo", id, "payment.succeeded", later), "processed");
+    });
+
     it("creates a USD-only hosted checkout with app metadata", async () => {
       const h = await harness(makeStore);
       try {

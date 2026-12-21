@@ -1,5 +1,7 @@
 import {
   BillingConflict,
+  WEBHOOK_CLAIM_MS,
+  type WebhookClaim,
   type BillingStore,
   type CheckoutRecord,
   type CheckoutStatus,
@@ -34,6 +36,7 @@ export class MemoryBillingStore implements BillingStore {
       processedAt: string | null;
       outcome: string | null;
       attempts: number;
+      claimUntil: number;
     }
   >();
   private queue: Promise<unknown> = Promise.resolve();
@@ -160,19 +163,30 @@ export class MemoryBillingStore implements BillingStore {
     this.customers.set(`${userId}:${gateway}:${live}`, customerId);
   }
 
-  async claimEvent(gateway: GatewayId, eventId: string, type: string, at: string) {
+  async claimEvent(gateway: GatewayId, eventId: string, type: string, at: string): Promise<WebhookClaim> {
     const key = `${gateway}:${eventId}`;
+    const now = Date.parse(at);
+    const claimUntil = now + WEBHOOK_CLAIM_MS;
     const event = this.events.get(key);
     if (event) {
-      event.attempts += 1;
-      return event.processedAt === null;
+      if (event.processedAt) return "processed";
+      if (event.claimUntil > now) return "busy";
+      event.claimUntil = claimUntil;
+      return ++event.attempts;
     }
-    this.events.set(key, { type, receivedAt: at, processedAt: null, outcome: null, attempts: 1 });
-    return true;
+    this.events.set(key, { type, receivedAt: at, processedAt: null, outcome: null, attempts: 1, claimUntil });
+    return 1;
   }
 
-  async finishEvent(gateway: GatewayId, eventId: string, outcome: string, at: string) {
+  async releaseEvent(gateway: GatewayId, eventId: string, attempt: number) {
     const event = this.events.get(`${gateway}:${eventId}`);
-    if (event) Object.assign(event, { processedAt: at, outcome });
+    if (event?.attempts === attempt && !event.processedAt) event.claimUntil = 0;
+  }
+
+  async finishEvent(gateway: GatewayId, eventId: string, attempt: number, outcome: string, at: string) {
+    const event = this.events.get(`${gateway}:${eventId}`);
+    if (event?.attempts === attempt && !event.processedAt) {
+      Object.assign(event, { processedAt: at, outcome, claimUntil: 0 });
+    }
   }
 }
