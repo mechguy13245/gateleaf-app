@@ -345,7 +345,7 @@ function contract(name: string, makeStore: () => Promise<BillingStore>) {
       const h = await harness(makeStore, { webhooks: false });
       try {
         const { checkoutId } = await subscribe(h, "user-2", "enterprise");
-        assert.equal((await h.service.status("user-2")).current, null);
+        assert.equal(await h.store.activePeriod("user-2", new Date().toISOString(), false), null);
         const outcome = await h.service.confirmCheckout("user-2", checkoutId);
         assert.equal(outcome.status, "paid");
         assert.equal(outcome.planName, "Enterprise");
@@ -382,7 +382,7 @@ function contract(name: string, makeStore: () => Promise<BillingStore>) {
       try {
         await subscribe(h, "user-4");
         const subscription = [...h.fake.subscriptions.values()][0];
-        const renewal = h.fake.renew(subscription.subscription_id, { now: true });
+        const renewal = h.fake.renew(subscription.subscription_id);
         await h.fake.settle();
         const renewed = await h.store.findPeriod("dodo", renewal.payment_id);
         assert.equal(renewed?.planId, "starter");
@@ -514,31 +514,150 @@ function contract(name: string, makeStore: () => Promise<BillingStore>) {
       }
     });
 
-    it("refuses a second overlapping subscription", async () => {
+    const request = (id: string, planId = "starter") => ({
+      user: user(id), planId,
+      returnUrl: (checkoutId: string) => `https://app.example/r?checkout=${checkoutId}`,
+      cancelUrl: "https://app.example/",
+    });
+
+    function deliver(h: Harness, paymentId: string, id: string, type = "payment.succeeded") {
+      const body = JSON.stringify({ type, timestamp: new Date().toISOString(), data: { payment_id: paymentId } });
+      const timestamp = Math.floor(Date.now() / 1000);
+      return h.service.handleWebhook("dodo", new Headers({
+        "webhook-id": id, "webhook-timestamp": String(timestamp),
+        "webhook-signature": signWebhook(h.config.webhookKey, id, timestamp, body),
+      }), body);
+    }
+
+    it("coordinates independent servers and resumes the same link after losing a response", async () => {
       const h = await harness(makeStore);
       try {
-        const first = await h.service.startCheckout({
-          user: user("user-8"),
-          planId: "starter",
-          returnUrl: (id) => `https://app.example/r?checkout=${id}`,
-          cancelUrl: "https://app.example/",
-        });
-        const second = await h.service.startCheckout({
-          user: user("user-8"),
-          planId: "business",
-          returnUrl: (id) => `https://app.example/r?checkout=${id}`,
-          cancelUrl: "https://app.example/",
-        });
+        const peer = new BillingService({ app: "testapp", plans, store: h.store, gateways: [h.gateway] });
+        const attempts = await Promise.allSettled(Array.from({length:12}, (_,i) =>
+          (i%2 ? h.service : peer).startCheckout(request("tabs"))));
+        const first = await peer.startCheckout(request("tabs"));
+        for (const result of attempts) {
+          if (result.status === "fulfilled") assert.deepEqual(result.value, first);
+          else assert.equal(result.reason.code, "checkout_pending");
+        }
+        assert.ok(attempts.some(a => a.status === "fulfilled"));
+        await assert.rejects(peer.startCheckout(request("tabs", "business")), {code: "other_checkout"});
+        assert.equal(h.fake.sessions.size, 1);
+        const second = await peer.startCheckout(request("someone-else"));
+        assert.notEqual(second.checkoutId, first.checkoutId);
+        assert.notEqual(second.url, first.url);
         await h.fake.pay(new URL(first.url).pathname.split("/").pop()!);
-        await h.fake.pay(new URL(second.url).pathname.split("/").pop()!);
         await h.fake.settle();
-        const status = await h.service.status("user-8");
-        assert.equal(status.current?.planId, "starter");
-        assert.equal(status.subscription?.planId, "starter");
-        assert.equal((await h.store.getCheckout(second.checkoutId))?.status, "open");
-      } finally {
-        await h.close();
-      }
+        await assert.rejects(peer.startCheckout(request("tabs")), {code: "already_subscribed"});
+      } finally { await h.close(); }
+    });
+
+    it("fences a crashed creator and replaces an expired unused link only after lookup", async () => {
+      const h = await harness(makeStore);
+      try {
+        let clock = Date.now();
+        const peer = new BillingService({app:"testapp", plans, store:h.store, gateways:[h.gateway], now:()=>new Date(clock)});
+        const at = new Date(clock).toISOString();
+        const abandoned = {id:crypto.randomUUID(), userId:"crashed", planId:"starter", gateway:"dodo" as const,
+          live:false, sessionId:null, paymentId:null, launch:null, status:"open" as const, createdAt:at, updatedAt:at};
+        await h.store.reserveCheckout(abandoned);
+        await assert.rejects(peer.startCheckout(request("crashed")), {code:"checkout_pending"});
+        clock += 61000;
+        const fresh = await peer.startCheckout(request("crashed"));
+        assert.equal(await h.store.setCheckoutSession(abandoned.id, "late", {url:"https://late.example"}, at),false);
+        clock += 86401000;
+        const next = await peer.startCheckout(request("crashed"));
+        assert.notEqual(fresh.checkoutId, next.checkoutId);
+        assert.equal((await h.store.getCheckout(fresh.checkoutId))?.status,"failed");
+      } finally { await h.close(); }
+    });
+
+    it("recovers on sign-in when both the browser return and the webhook were lost", async () => {
+      const h = await harness(makeStore, {webhooks:false});
+      try {
+        const {checkoutId} = await subscribe(h, "disconnected");
+        assert.equal((await h.service.status("disconnected")).current?.planId,"starter");
+        const payment = [...h.fake.payments.values()][0];
+        h.fake.refund(payment.payment_id);
+        await deliver(h,payment.payment_id,"msg_refund","refund.succeeded");
+        assert.equal((await h.service.confirmCheckout("disconnected", checkoutId)).status,"inactive");
+        assert.equal((await h.service.status("disconnected")).current,null);
+      } finally { await h.close(); }
+    });
+
+    it("retries early success and reversal deliveries, even with an intervening database failure", async () => {
+      const h = await harness(makeStore, {webhooks:false});
+      try {
+        const {checkoutId} = await subscribe(h,"eventual");
+        const payment = [...h.fake.payments.values()][0];
+        const id = payment.payment_id;
+        payment.status = "processing";
+        assert.equal((await deliver(h,id,"msg_lag")).status,500);
+        assert.equal((await h.store.getCheckout(checkoutId))?.status,"open");
+        payment.status = "succeeded";
+        const save = h.store.saveCustomer.bind(h.store);
+        h.store.saveCustomer = async () => { throw new Error("connection dropped after commit"); };
+        assert.equal((await deliver(h,id,"msg_lag")).status,500);
+        h.store.saveCustomer = save;
+        assert.equal((await deliver(h,id,"msg_lag")).status,200);
+        assert.equal((await h.service.confirmCheckout("eventual",checkoutId)).status,"paid");
+        assert.equal((await deliver(h,id,"msg_lag")).outcome,"duplicate");
+        assert.equal((await deliver(h,id,"msg_reverse","refund.succeeded")).status,500);
+        h.fake.refund(id);
+        assert.equal((await deliver(h,id,"msg_reverse","refund.succeeded")).outcome,"revoked: refunded");
+        assert.equal((await h.service.status("eventual")).current,null);
+      } finally { await h.close(); }
+    });
+
+    it("blocks stale success after a full reversal arrives before the grant", async () => {
+      const h = await harness(makeStore, {webhooks:false});
+      try {
+        const {checkoutId} = await subscribe(h,"out-of-order");
+        const id = [...h.fake.payments.keys()][0];
+        const stale = await h.gateway.getPayment(id);
+        h.fake.refund(id);
+        assert.equal((await deliver(h,id,"msg_first","refund.succeeded")).status,200);
+        assert.match(await h.service.applyPayment(h.gateway,stale),/already reversed/);
+        assert.equal(await h.store.findPeriod("dodo",id),null);
+        assert.equal((await h.service.confirmCheckout("out-of-order",checkoutId)).status,"inactive");
+      } finally { await h.close(); }
+    });
+
+    it("grants once for different event IDs racing the browser and rejects overlapping charges", async () => {
+      const h = await harness(makeStore, {webhooks:false});
+      try {
+        const {checkoutId} = await subscribe(h,"race");
+        const id = [...h.fake.payments.keys()][0];
+        const [events] = await Promise.all([
+          Promise.all(Array.from({length:6},(_,index)=>deliver(h,id,"msg_"+index))),
+          h.service.confirmCheckout("race",checkoutId),
+        ]);
+        assert.ok(events.every(e=>e.status===200));
+        const original = (await h.store.findPeriod("dodo",id))!;
+        assert.ok(original);
+        await assert.rejects(h.store.recordPeriod({...original,paymentId:"another"}),/overlapping/);
+        await assert.rejects(h.store.recordPeriod({...original,paymentId:"third",subscriptionId:"second"}),/overlapping/);
+        await deliver(h,id,"msg_failed","payment.failed");
+        assert.equal((await h.service.confirmCheckout("race",checkoutId)).status,"paid");
+      } finally { await h.close(); }
+    });
+
+    it("checks the product before checkout and refuses wrong settlement, tax and ownership", async () => {
+      const h = await harness(makeStore, {webhooks:false});
+      try {
+        const product = h.fake.products.get(h.config.products.starter)!;
+        product.price.currency="INR";
+        await assert.rejects(h.service.startCheckout(request("guard")), {code:"checkout_failed"});
+        assert.equal(h.fake.sessions.size,0);
+        product.price.currency="USD";
+        await subscribe(h,"guard");
+        const id = [...h.fake.payments.keys()][0];
+        const pay = await h.gateway.getPayment(id);
+        for (const override of [{settlementCurrency:"INR"},{settlementCurrency:null},{taxCents:10},{customerId:"another"},{metadata:{...pay.metadata,user_id:"other"}}]) {
+          await h.service.applyPayment(h.gateway,{...pay,...override});
+          assert.equal(await h.store.findPeriod("dodo",id),null);
+        }
+      } finally { await h.close(); }
     });
 
     it("keeps test-mode payments out of live access", async () => {

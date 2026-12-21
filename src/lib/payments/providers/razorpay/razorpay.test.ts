@@ -219,6 +219,14 @@ describe("Razorpay USD subscriptions", () => {
       await h.event("subscription.charged", h.payPayload(id));
       assert.equal(await h.store.findPeriod("razorpay", id), null);
     }
+    const stale = h.addCharge("Stale", { status: "failed" });
+    assert.equal((await (await h.event("payment.failed",h.payPayload(stale))).json()).outcome,"ignored: superseded payment attempt");
+    assert.equal((await h.store.getCheckout(checkoutId))?.status,"open");
+  });
+
+  it("marks a decline on a fresh subscription and grants nothing", async () => {
+    const h = fixture();
+    const { checkoutId } = await (await h.checkout()).json();
     const declined = h.addCharge("Declined", { status: "failed" });
     const result = await h.event("payment.failed", h.payPayload(declined));
     assert.equal((await result.json()).outcome, "checkout failed");

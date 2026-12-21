@@ -84,7 +84,7 @@ export type BillingStatus = {
 
 export type CheckoutOutcome = {
   checkoutId: string;
-  status: "paid" | "processing" | "open" | "failed";
+  status: "paid" | "processing" | "open" | "failed" | "inactive";
   planId: string;
   planName: string;
   period: { startsAt: string; endsAt: string } | null;
@@ -162,6 +162,13 @@ export class BillingService {
     };
     if (!userId) {
       return { ...base, current: null, subscription: null, canManage: false };
+    }
+    // A browser may close before returning and the delivery may be delayed.
+    const latest = await this.store.latestCheckout(userId, this.live);
+    if (latest?.sessionId && latest.status === "open") {
+      await this.confirmCheckout(userId, latest.id).catch(() => {
+        this.log("warn", "Checkout reconciliation deferred", { checkout: latest.id });
+      });
     }
     const period = await this.store.activePeriod(userId, this.at(), this.live);
     // Show the subscription behind the paid month, not a duplicate awaiting refund.
@@ -246,11 +253,49 @@ export class BillingService {
       gateway: gateway.id,
       live: gateway.live,
       sessionId: null,
+      launch: null,
+      paymentId: null,
       status: "open",
       createdAt: at,
       updatedAt: at,
     };
-    await this.store.createCheckout(record);
+    const busy = new BillingError(409, "checkout_pending",
+      "An existing checkout is being confirmed. Check your plan again before paying.");
+    // Never hold a database transaction across the network. Only the owner of
+    // an unpublished reservation may return its link to a browser.
+    for (let tries = 0; ; tries++) {
+      const previous = await this.store.reserveCheckout(record);
+      if (!previous) throw new BillingError(409, "already_subscribed", "You already have a plan. Manage it from billing.");
+      if (previous.id === record.id) break;
+      if (tries > 1) throw busy;
+      const age = this.now().getTime() - Date.parse(previous.updatedAt);
+      if (!previous.sessionId) {
+        if (age < 60_000) throw busy;
+        await this.store.abandonCheckout(previous.id, this.at());
+        continue;
+      }
+      const provider = this.gateway(previous.gateway);
+      if (!provider) throw busy;
+      const outcome = await this.confirmCheckout(input.user.id, previous.id, true);
+      if (outcome.status === "failed") continue;
+      if (outcome.status !== "open") throw busy;
+      if (age >= DAY_MS) {
+        // Razorpay can be authorized without a paid invoice. Only replace it
+        // when the provider confirms the authorization window has closed.
+        if (provider.id === "razorpay") {
+          const sub = await provider.getSubscription(previous.sessionId);
+          if (!["cancelled", "expired", "failed"].includes(sub.status)) throw busy;
+        }
+        await this.store.setCheckoutStatus(previous.id, "failed", this.at());
+        continue;
+      }
+      if (previous.planId !== plan.id) {
+        throw new BillingError(409, "other_checkout",
+          `You have an open ${this.plan(previous.planId)?.name ?? ""} checkout. Resume it or wait for it to expire before choosing another plan.`);
+      }
+      if (!previous.launch?.url || (this.weights.get(previous.gateway) ?? 0) === 0) throw busy;
+      return { ...previous.launch, checkoutId: previous.id };
+    }
     const customerId = await this.store.getCustomer(input.user.id, gateway.id, gateway.live);
     const request = {
       checkoutId: record.id,
@@ -269,15 +314,9 @@ export class BillingService {
     };
     let session: CheckoutLaunch & { sessionId: string };
     try {
-      session = await gateway.createCheckout(request).catch((error: unknown) => {
-        // A saved customer can disappear, for example after switching modes.
-        if (customerId && error instanceof GatewayError && error.status < 500) {
-          return gateway.createCheckout({ ...request, customerId: null });
-        }
-        throw error;
-      });
+      session = await gateway.createCheckout(request);
     } catch (error) {
-      await this.store.setCheckoutStatus(record.id, "failed", this.at());
+      await this.store.abandonCheckout(record.id, this.at());
       this.log("error", "Checkout could not start", {
         gateway: gateway.id,
         checkout: record.id,
@@ -289,60 +328,64 @@ export class BillingService {
         "Checkout could not start. No payment was taken. Try again shortly.",
       );
     }
-    await this.store.setCheckoutSession(record.id, session.sessionId, this.at());
+    const launch = { url: session.url, ...(session.razorpay ? { razorpay: session.razorpay } : {}) };
+    if (!await this.store.setCheckoutSession(record.id, session.sessionId, launch, this.at())) throw busy;
     this.log("info", "Checkout started", {
       gateway: gateway.id,
       checkout: record.id,
       plan: plan.id,
       live: gateway.live,
     });
-    return {
-      checkoutId: record.id, url: session.url,
-      ...(session.razorpay ? { razorpay: session.razorpay } : {}),
-    };
+    return { checkoutId: record.id, ...launch };
   }
 
   /**
    * Called by the return page. Reads the checkout back from the gateway and
    * applies a succeeded payment, so access does not wait for the webhook.
    */
-  async confirmCheckout(userId: string, checkoutId: string): Promise<CheckoutOutcome> {
+  async confirmCheckout(userId: string, checkoutId: string, force = false): Promise<CheckoutOutcome> {
     let checkout = await this.store.getCheckout(checkoutId);
-    if (!checkout || checkout.userId !== userId) {
+    if (!checkout || checkout.userId !== userId || checkout.live !== this.live) {
       throw new BillingError(404, "checkout_not_found", "This checkout was not found.");
     }
     const plan = this.plan(checkout.planId);
-    let status: CheckoutOutcome["status"] =
-      checkout.status === "paid" ? "paid" : checkout.status === "failed" ? "failed" : "open";
     const gateway = this.gateway(checkout.gateway);
-    const last = this.confirmedAt.get(checkoutId) ?? 0;
-    const due = this.now().getTime() - last >= 1_500;
-    if (status !== "paid" && checkout.sessionId && gateway?.live === checkout.live && due) {
+    const last = this.confirmedAt.get(checkoutId);
+    const due = force || last === undefined || this.now().getTime() - last >= 1_500;
+    let status: CheckoutOutcome["status"] = checkout.status;
+    if (status !== "paid" && checkout.sessionId && gateway && due) {
       this.confirmedAt.set(checkoutId, this.now().getTime());
       if (this.confirmedAt.size > 1_000) this.confirmedAt.clear();
       const paymentId = await gateway.checkoutPaymentId(checkout.sessionId);
       if (paymentId) {
         const payment = await gateway.getPayment(paymentId);
+        if (payment.checkoutSessionId !== checkout.sessionId) {
+          throw new GatewayError("Payment does not belong to this checkout.", 502);
+        }
+        status = "processing";
         if (payment.status === "succeeded") {
           await this.applyPayment(gateway, payment);
+          if (payment.disputeLost || payment.refundedCents >= payment.totalCents) status = "inactive";
+        } else if (payment.status === "failed" || payment.status === "cancelled") {
+          await this.store.setCheckoutStatus(checkoutId, "failed", this.at());
+          status = "failed";
         }
         checkout = (await this.store.getCheckout(checkoutId)) ?? checkout;
-        status =
-          checkout.status === "paid"
-            ? "paid"
-            : payment.status === "failed" || payment.status === "cancelled"
-              ? "failed"
-              : "processing";
       }
     }
-    const period =
-      status === "paid" ? await this.store.activePeriod(userId, this.at(), checkout.live) : null;
+    let period: PaidPeriod | null = null;
+    if (checkout.status === "paid") {
+      // A different purchase by the same user cannot validate an old receipt.
+      period = checkout.paymentId ? await this.store.findPeriod(checkout.gateway, checkout.paymentId) : null;
+      const now = this.now().getTime();
+      status = !period || period.revokedAt || period.userId !== userId || period.live !== this.live ||
+        period.planId !== checkout.planId || Date.parse(period.endsAt) <= now
+        ? "inactive" : Date.parse(period.startsAt) > now ? "processing" : "paid";
+    }
     return {
-      checkoutId,
-      status,
-      planId: checkout.planId,
+      checkoutId, status, planId: checkout.planId,
       planName: plan?.name ?? checkout.planId,
-      period: period ? { startsAt: period.startsAt, endsAt: period.endsAt } : null,
+      period: status === "paid" && period ? { startsAt: period.startsAt, endsAt: period.endsAt } : null,
     };
   }
 
@@ -459,8 +502,10 @@ export class BillingService {
   private async dispatch(gateway: PaymentGateway, event: GatewayEvent) {
     switch (event.type) {
       case "payment.succeeded": {
-        const payment = event.paymentId ? await this.readPayment(gateway, event.paymentId) : null;
-        return payment ? this.applyPayment(gateway, payment) : "ignored: unknown payment";
+        if (!event.paymentId) throw new GatewayError("Success event lacks a payment ID.", 502);
+        const payment = await gateway.getPayment(event.paymentId);
+        if (payment.status !== "succeeded") throw new GatewayError("Payment is not confirmed yet.", 502);
+        return this.applyPayment(gateway, payment);
       }
       case "payment.failed":
       case "payment.cancelled":
@@ -479,22 +524,18 @@ export class BillingService {
     }
   }
 
-  /** Reads a payment, or null when the gateway does not know it (another mode or account). */
-  private async readPayment(gateway: PaymentGateway, paymentId: string) {
-    return gateway.getPayment(paymentId).catch((error: unknown) => {
-      if (error instanceof GatewayError && error.status === 404) return null;
-      throw error;
-    });
-  }
-
   /** Finds which of this app's accounts a gateway payment belongs to. */
   private async owner(gateway: PaymentGateway, payment: GatewayPayment) {
     const checkout = payment.checkoutSessionId
       ? await this.store.findCheckoutBySession(gateway.id, payment.checkoutSessionId)
       : null;
     // A test-mode checkout never becomes a live paid month, or the reverse.
-    if (checkout)
+    if (payment.metadata.app && payment.metadata.app !== this.app) return null;
+    if (checkout) {
+      if (payment.metadata.checkout_id && payment.metadata.checkout_id !== checkout.id) return null;
+      if (payment.metadata.user_id && payment.metadata.user_id !== checkout.userId) return null;
       return checkout.live === gateway.live ? { userId: checkout.userId, checkout } : null;
+    }
     if (payment.subscriptionId) {
       const known = await this.store.getSubscription(gateway.id, payment.subscriptionId);
       if (known)
@@ -506,6 +547,7 @@ export class BillingService {
         tagged &&
         tagged.gateway === gateway.id &&
         tagged.live === gateway.live &&
+        (!tagged.sessionId || !payment.checkoutSessionId || tagged.sessionId === payment.checkoutSessionId) &&
         tagged.userId === payment.metadata.user_id
       ) {
         return { userId: tagged.userId, checkout: tagged };
@@ -523,10 +565,13 @@ export class BillingService {
     if (payment.status !== "succeeded") return `ignored: payment ${payment.status}`;
     if (!payment.subscriptionId) return "ignored: not a subscription payment";
     if (payment.refundedCents >= payment.totalCents || payment.disputeLost) {
+      await this.reverseVerified(gateway, payment, payment.disputeLost);
       return "ignored: payment already refunded or disputed";
     }
     const existing = await this.store.findPeriod(gateway.id, payment.paymentId);
     if (existing) {
+      if (existing.live !== gateway.live || existing.subscriptionId !== payment.subscriptionId ||
+          existing.customerId !== payment.customerId || existing.revokedAt) return "ignored: inconsistent or reversed payment";
       // A retry after a partial failure still links the subscription to its account.
       if (!(await this.store.getSubscription(gateway.id, existing.subscriptionId))) {
         await this.store.saveCustomer(
@@ -535,15 +580,24 @@ export class BillingService {
           gateway.live,
           existing.customerId,
         );
+        const syncedAt = this.at();
         const current = await gateway.getSubscription(existing.subscriptionId);
-        await this.saveSubscriptionState(gateway, current, existing.userId, existing.planId);
+        await this.saveSubscriptionState(gateway, current, existing.userId, existing.planId, syncedAt);
       }
       await this.markCheckoutPaid(gateway, payment);
       return "duplicate payment";
     }
     const owner = await this.owner(gateway, payment);
     if (!owner) return "ignored: not this app's payment";
+    const syncedAt = this.at();
     const subscription = await gateway.getSubscription(payment.subscriptionId);
+    const linked = await this.store.getSubscription(gateway.id, payment.subscriptionId);
+    if (!payment.customerId || subscription.customerId !== payment.customerId ||
+        (linked && (linked.userId !== owner.userId || linked.live !== gateway.live)) ||
+        (subscription.metadata.app && subscription.metadata.app !== this.app) ||
+        (subscription.metadata.user_id && subscription.metadata.user_id !== owner.userId)) {
+      return "rejected: inconsistent payment owner";
+    }
     const key = gateway.planKeyForProduct(subscription.productId);
     const plan = key ? this.plans.find((candidate) => candidate.key === key) : null;
     if (!plan) return "ignored: not this app's product";
@@ -559,8 +613,9 @@ export class BillingService {
     if (payment.currency !== CURRENCY) {
       return reject(`charged in ${payment.currency}, expected ${CURRENCY}`);
     }
+    if (payment.settlementCurrency !== CURRENCY) return reject("USD settlement not confirmed");
     const preTax = payment.totalCents - payment.taxCents;
-    if (preTax !== plan.priceCents && payment.totalCents !== plan.priceCents) {
+    if (preTax !== plan.priceCents) {
       return reject(
         `amount ${payment.totalCents} (tax ${payment.taxCents}) does not match ${plan.priceCents}`,
       );
@@ -568,17 +623,8 @@ export class BillingService {
     if (payment.chargeType && payment.chargeType !== "new" && payment.chargeType !== "renewal") {
       return reject(`unsupported ${payment.chargeType} charge`);
     }
-    const service =
-      payment.servicePeriods.find((item) => item.subscriptionId === payment.subscriptionId) ??
-      (payment.chargeType !== "renewal" &&
-      subscription.previousBillingDate &&
-      subscription.nextBillingDate
-        ? {
-            startsAt: subscription.previousBillingDate,
-            endsAt: subscription.nextBillingDate,
-          }
-        : null);
-    if (!service) return reject("no service period");
+    const service = payment.servicePeriods.find(item => item.subscriptionId === payment.subscriptionId);
+    if (!service) throw new GatewayError("The payment has no confirmed service period yet.", 502);
     const days = (Date.parse(service.endsAt) - Date.parse(service.startsAt)) / DAY_MS;
     if (!(days >= 27 && days <= 32)) {
       return reject(`service period of ${days.toFixed(1)} days is not one month`);
@@ -605,14 +651,14 @@ export class BillingService {
       recorded = await this.store.recordPeriod(period);
     } catch (error) {
       if (error instanceof BillingConflict) {
-        return reject(`${error.message}; refund the duplicate subscription`);
+        return reject(error.message);
       }
       throw error;
     }
     await this.store.saveCustomer(owner.userId, gateway.id, gateway.live, payment.customerId);
-    await this.saveSubscriptionState(gateway, subscription, owner.userId, plan.id);
-    if (owner.checkout) {
-      await this.store.setCheckoutStatus(owner.checkout.id, "paid", this.at());
+    await this.saveSubscriptionState(gateway, subscription, owner.userId, plan.id, syncedAt);
+    if (owner.checkout && payment.chargeType !== "renewal") {
+      await this.store.setCheckoutStatus(owner.checkout.id, "paid", this.at(), payment.paymentId);
     } else {
       await this.markCheckoutPaid(gateway, payment);
     }
@@ -623,16 +669,19 @@ export class BillingService {
     if (!payment.checkoutSessionId) return;
     const checkout = await this.store.findCheckoutBySession(gateway.id, payment.checkoutSessionId);
     if (checkout && checkout.status !== "paid") {
-      await this.store.setCheckoutStatus(checkout.id, "paid", this.at());
+      await this.store.setCheckoutStatus(checkout.id, "paid", this.at(), payment.paymentId);
     }
   }
 
   private async markFailed(gateway: PaymentGateway, paymentId: string) {
-    const payment = await this.readPayment(gateway, paymentId);
+    const payment = await gateway.getPayment(paymentId);
     if (!payment?.checkoutSessionId) return "ignored: no checkout";
     const checkout = await this.store.findCheckoutBySession(gateway.id, payment.checkoutSessionId);
-    if (!checkout) return "ignored: not this app's payment";
-    if (checkout.status === "open" && payment.status !== "succeeded") {
+    if (!checkout || checkout.live !== gateway.live) return "ignored: not this app's payment";
+    if (payment.status === "processing" || payment.status === "other") throw new GatewayError("Failure not confirmed.", 502);
+    if (checkout.status === "open" && (payment.status === "failed" || payment.status === "cancelled")) {
+      const current = await gateway.checkoutPaymentId(payment.checkoutSessionId);
+      if (current && current !== paymentId) return "ignored: superseded payment attempt";
       await this.store.setCheckoutStatus(checkout.id, "failed", this.at());
       return "checkout failed";
     }
@@ -641,25 +690,33 @@ export class BillingService {
 
   /** Full refunds and lost disputes end the paid month they paid for. */
   private async applyReversal(gateway: PaymentGateway, paymentId: string, type: string, disputeId?: string) {
-    const period = await this.store.findPeriod(gateway.id, paymentId);
-    if (!period) return "ignored: no paid period for this payment";
-    if (period.revokedAt) return "already revoked";
-    const payment = await this.readPayment(gateway, paymentId);
-    if (!payment) return "ignored: unknown payment";
-    const full = payment.refundedCents >= payment.totalCents;
-    const disputeLost = payment.disputeLost || !!(disputeId && await gateway.isLostDispute?.(disputeId, paymentId));
-    if (!full && !disputeLost) {
+    const payment = await gateway.getPayment(paymentId);
+    const lost = payment.disputeLost || !!(disputeId && await gateway.isLostDispute?.(disputeId, paymentId));
+    if (!lost && payment.refundedCents < payment.totalCents) {
+      if (type !== "refund.succeeded" || !payment.refundedCents) {
+        throw new GatewayError("Reversal is not visible at the gateway yet.", 502);
+      }
       return "partial refund; access kept";
     }
-    const reason = disputeLost ? "dispute lost" : "refunded";
-    const revoked = await this.store.revokePeriod(gateway.id, paymentId, reason, this.at());
-    this.log("warn", "Paid period revoked", {
-      gateway: gateway.id,
-      payment: paymentId,
-      type,
-      reason,
-    });
-    return revoked ? `revoked: ${reason}` : "already revoked";
+    return this.reverseVerified(gateway, payment, lost);
+  }
+
+  private async reverseVerified(gateway: PaymentGateway, payment: GatewayPayment, lost: boolean) {
+    const period = await this.store.findPeriod(gateway.id, payment.paymentId);
+    if (period ? period.live !== gateway.live : !await this.owner(gateway, payment)) {
+      return "ignored: not this app's payment";
+    }
+    if (period?.revokedAt) return "already revoked";
+    const reason = lost ? "dispute lost" : "refunded";
+    // A reversal may arrive before the success worker commits its grant.
+    const revoked = await this.store.revokePeriod(gateway.id, payment.paymentId, reason, this.at());
+    if (!period && payment.checkoutSessionId) {
+      const checkout = await this.store.findCheckoutBySession(gateway.id, payment.checkoutSessionId);
+      if (checkout && checkout.live === gateway.live) {
+        await this.store.setCheckoutStatus(checkout.id, "paid", this.at(), payment.paymentId);
+      }
+    }
+    return revoked ? `revoked: ${reason}` : "reversal recorded";
   }
 
   private async saveSubscriptionState(
@@ -687,11 +744,8 @@ export class BillingService {
 
   /** Mirrors the gateway's subscription state. Access still comes only from paid periods. */
   async syncSubscription(gateway: PaymentGateway, subscriptionId: string) {
-    const subscription = await gateway.getSubscription(subscriptionId).catch((error: unknown) => {
-      if (error instanceof GatewayError && error.status === 404) return null;
-      throw error;
-    });
-    if (!subscription) return "ignored: unknown subscription";
+    const syncedAt = this.at();
+    const subscription = await gateway.getSubscription(subscriptionId);
     const key = gateway.planKeyForProduct(subscription.productId);
     const plan = key ? this.plans.find((candidate) => candidate.key === key) : null;
     if (!plan) return "ignored: not this app's product";
@@ -704,6 +758,7 @@ export class BillingService {
         checkout &&
         checkout.gateway === gateway.id &&
         checkout.live === gateway.live &&
+        checkout.planId === plan.id &&
         checkout.userId === subscription.metadata.user_id
       ) {
         userId = checkout.userId;
@@ -712,7 +767,7 @@ export class BillingService {
     // The first payment links the subscription to its checkout and account.
     if (!userId) return "deferred: waiting for the first payment";
     if (subscription.customerId) await this.store.saveCustomer(userId, gateway.id, gateway.live, subscription.customerId);
-    await this.saveSubscriptionState(gateway, subscription, userId, plan.id);
+    await this.saveSubscriptionState(gateway, subscription, userId, plan.id, syncedAt);
     return `subscription ${subscription.status}${subscription.cancelAtPeriodEnd ? " (cancels at period end)" : ""}`;
   }
 }

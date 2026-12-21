@@ -4,6 +4,7 @@ import {
   type WebhookClaim,
   type BillingStore,
   type CheckoutRecord,
+  type CheckoutLaunch,
   type CheckoutStatus,
   type GatewayId,
   type PaidPeriod,
@@ -25,6 +26,7 @@ const HOLDS_PLAN = new Set(["active", "on_hold", "past_due", "paused"]);
  */
 export class MemoryBillingStore implements BillingStore {
   readonly checkouts = new Map<string, CheckoutRecord>();
+  private readonly reversals = new Set<string>();
   readonly periods = new Map<string, PaidPeriod>();
   readonly subscriptions = new Map<string, SubscriptionRecord>();
   readonly customers = new Map<string, string>();
@@ -50,21 +52,46 @@ export class MemoryBillingStore implements BillingStore {
     return run;
   }
 
-  async createCheckout(record: CheckoutRecord) {
-    if (this.checkouts.has(record.id)) throw new Error("Duplicate checkout ID");
-    this.checkouts.set(record.id, { ...record });
+  private accountCheckouts(userId: string, live: boolean) {
+    return [...this.checkouts.values()].reverse().filter(c => c.userId === userId && c.live === live);
   }
 
-  async setCheckoutSession(id: string, sessionId: string, at: string) {
-    const checkout = this.checkouts.get(id);
-    if (checkout) Object.assign(checkout, { sessionId, updatedAt: at });
+  async latestCheckout(userId: string, live: boolean) {
+    const latest = this.accountCheckouts(userId, live)[0];
+    return latest ? { ...latest } : null;
   }
 
-  async setCheckoutStatus(id: string, status: CheckoutStatus, at: string) {
+  reserveCheckout(record: CheckoutRecord) {
+    return this.exclusive(async () => {
+      const current = await this.latestSubscription(record.userId, record.live);
+      if ((current && HOLDS_PLAN.has(current.status)) ||
+          await this.activePeriod(record.userId, record.createdAt, record.live)) return null;
+      const open = this.accountCheckouts(record.userId, record.live).find(c => c.status === "open");
+      if (open) return { ...open };
+      if (this.checkouts.has(record.id)) throw new Error("Duplicate checkout ID");
+      this.checkouts.set(record.id, { ...record });
+      return record;
+    });
+  }
+
+  async setCheckoutSession(id: string, sessionId: string, launch: CheckoutLaunch, at: string) {
     const checkout = this.checkouts.get(id);
-    // A paid checkout never goes back to open or failed.
+    if (!checkout || checkout.status !== "open" || checkout.sessionId) return false;
+    Object.assign(checkout, { sessionId, launch, updatedAt: at });
+    return true;
+  }
+
+  async abandonCheckout(id: string, at: string) {
+    const checkout = this.checkouts.get(id);
+    if (checkout && !checkout.sessionId && checkout.status === "open") {
+      Object.assign(checkout, { status: "failed", updatedAt: at });
+    }
+  }
+
+  async setCheckoutStatus(id: string, status: CheckoutStatus, at: string, paymentId?: string) {
+    const checkout = this.checkouts.get(id);
     if (checkout && checkout.status !== "paid") {
-      Object.assign(checkout, { status, updatedAt: at });
+      Object.assign(checkout, { status, paymentId: paymentId ?? null, launch: null, updatedAt: at });
     }
   }
 
@@ -86,12 +113,12 @@ export class MemoryBillingStore implements BillingStore {
     return this.exclusive(async () => {
       const key = `${period.gateway}:${period.paymentId}`;
       if (this.periods.has(key)) return false;
+      if (this.reversals.has(key)) throw new BillingConflict("Payment already reversed");
       for (const other of this.periods.values()) {
         if (
           other.userId === period.userId &&
           other.live === period.live &&
           !other.revokedAt &&
-          other.subscriptionId !== period.subscriptionId &&
           other.startsAt < period.endsAt &&
           other.endsAt > period.startsAt
         ) {
@@ -107,6 +134,7 @@ export class MemoryBillingStore implements BillingStore {
   revokePeriod(gateway: GatewayId, paymentId: string, reason: string, at: string) {
     return this.exclusive(async () => {
       const period = this.periods.get(`${gateway}:${paymentId}`);
+      if (!period) this.reversals.add(`${gateway}:${paymentId}`);
       if (!period || period.revokedAt) return null;
       const revoked = { ...period, revokedAt: at, revokedReason: reason };
       await this.hooks.periodRevoked?.({ ...revoked });

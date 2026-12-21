@@ -5,6 +5,7 @@ import {
   type WebhookClaim,
   type BillingStore,
   type CheckoutRecord,
+  type CheckoutLaunch,
   type CheckoutStatus,
   type GatewayId,
   type PaidPeriod,
@@ -47,6 +48,7 @@ export function billingTablesSql(schema: string, role: string) {
     "billing_subscriptions",
     "billing_periods",
     "billing_events",
+    "billing_reversals",
   ];
   const list = tables.map((table) => `${s}.${table}`).join(", ");
   return `-- The billing role starts without a login. The operator enables it with a
@@ -73,6 +75,8 @@ CREATE TABLE IF NOT EXISTS ${s}.billing_checkouts (
   updated_at timestamptz NOT NULL,
   UNIQUE (gateway, session_id)
 );
+ALTER TABLE ${s}.billing_checkouts ADD COLUMN IF NOT EXISTS launch jsonb;
+ALTER TABLE ${s}.billing_checkouts ADD COLUMN IF NOT EXISTS payment_id text;
 CREATE INDEX IF NOT EXISTS billing_checkouts_user
   ON ${s}.billing_checkouts (user_id, created_at DESC);
 
@@ -122,6 +126,14 @@ CREATE TABLE IF NOT EXISTS ${s}.billing_periods (
 );
 CREATE INDEX IF NOT EXISTS billing_periods_user
   ON ${s}.billing_periods (user_id, livemode, ends_at DESC);
+
+CREATE TABLE IF NOT EXISTS ${s}.billing_reversals (
+  gateway text NOT NULL,
+  payment_id text NOT NULL,
+  reason text NOT NULL,
+  reversed_at timestamptz NOT NULL,
+  PRIMARY KEY (gateway, payment_id)
+);
 
 CREATE TABLE IF NOT EXISTS ${s}.billing_events (
   gateway text NOT NULL,
@@ -192,6 +204,8 @@ function checkout(row: SqlRow): CheckoutRecord {
     gateway: gatewayId(row.gateway),
     live: bool(row.livemode),
     sessionId: row.session_id === null ? null : str(row.session_id),
+    launch: (typeof row.launch === "string" ? JSON.parse(row.launch) : row.launch ?? null) as CheckoutLaunch | null,
+    paymentId: row.payment_id == null ? null : str(row.payment_id),
     status: str(row.status) as CheckoutStatus,
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
@@ -245,37 +259,62 @@ export class PostgresBillingStore implements BillingStore {
     this.t = (table) => `${s}.${table}`;
   }
 
-  async createCheckout(r: CheckoutRecord) {
-    await this.sql.query(
-      `INSERT INTO ${this.t("billing_checkouts")}
-        (id, user_id, plan_id, gateway, livemode, session_id, status, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [
-        r.id,
-        r.userId,
-        r.planId,
-        r.gateway,
-        r.live,
-        r.sessionId,
-        r.status,
-        r.createdAt,
-        r.updatedAt,
-      ],
-    );
+  private lockAccount(tx: SqlClient, userId: string) {
+    return tx.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
+      `${this.t("billing_periods")}:${userId}`,
+    ]);
   }
 
-  async setCheckoutSession(id: string, sessionId: string, at: string) {
-    await this.sql.query(
-      `UPDATE ${this.t("billing_checkouts")} SET session_id = $2, updated_at = $3 WHERE id = $1`,
-      [id, sessionId, at],
-    );
+  async latestCheckout(userId: string, live: boolean) {
+    const rows = await this.sql.query(
+      `SELECT * FROM ${this.t("billing_checkouts")} WHERE user_id = $1 AND livemode = $2
+       ORDER BY created_at DESC, updated_at DESC LIMIT 1`, [userId, live]);
+    return rows[0] ? checkout(rows[0]) : null;
   }
 
-  async setCheckoutStatus(id: string, status: CheckoutStatus, at: string) {
+  reserveCheckout(r: CheckoutRecord) {
+    return this.sql.transaction(async tx => {
+      await this.lockAccount(tx, r.userId);
+      const held = await tx.query(
+        `SELECT 1 FROM ${this.t("billing_periods")}
+         WHERE user_id = $1 AND livemode = $2 AND revoked_at IS NULL AND ends_at > $3
+         UNION ALL SELECT 1 FROM ${this.t("billing_subscriptions")}
+         WHERE user_id = $1 AND livemode = $2 AND status IN ('active','on_hold','past_due','paused')
+         LIMIT 1`, [r.userId, r.live, r.createdAt]);
+      if (held.length) return null;
+      const open = await tx.query(
+        `SELECT * FROM ${this.t("billing_checkouts")} WHERE user_id = $1 AND livemode = $2
+         AND status = 'open' ORDER BY created_at DESC LIMIT 1`, [r.userId, r.live]);
+      if (open.length) return checkout(open[0]);
+      await tx.query(
+        `INSERT INTO ${this.t("billing_checkouts")}
+          (id, user_id, plan_id, gateway, livemode, status, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, 'open', $6, $6)`,
+        [r.id, r.userId, r.planId, r.gateway, r.live, r.createdAt]);
+      return r;
+    });
+  }
+
+  async setCheckoutSession(id: string, sessionId: string, launch: CheckoutLaunch, at: string) {
+    const rows = await this.sql.query(
+      `UPDATE ${this.t("billing_checkouts")} SET session_id = $2, launch = $3::text::jsonb, updated_at = $4
+       WHERE id = $1 AND session_id IS NULL AND status = 'open' RETURNING id`,
+      [id, sessionId, JSON.stringify(launch), at],
+    );
+    return rows.length === 1;
+  }
+
+  async abandonCheckout(id: string, at: string) {
     await this.sql.query(
-      `UPDATE ${this.t("billing_checkouts")} SET status = $2, updated_at = $3
+      `UPDATE ${this.t("billing_checkouts")} SET status = 'failed', updated_at = $2
+       WHERE id = $1 AND status = 'open' AND session_id IS NULL`, [id, at]);
+  }
+
+  async setCheckoutStatus(id: string, status: CheckoutStatus, at: string, paymentId?: string) {
+    await this.sql.query(
+      `UPDATE ${this.t("billing_checkouts")} SET status = $2, updated_at = $3, launch = NULL, payment_id = $4
        WHERE id = $1 AND status <> 'paid'`,
-      [id, status, at],
+      [id, status, at, paymentId ?? null],
     );
   }
 
@@ -298,21 +337,23 @@ export class PostgresBillingStore implements BillingStore {
 
   recordPeriod(p: PaidPeriod) {
     return this.sql.transaction(async (tx) => {
-      // One writer per account at a time, so overlap checks cannot race.
-      await tx.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
-        `${this.t("billing_periods")}:${p.userId}`,
-      ]);
+      await this.lockAccount(tx, p.userId);
+      await this.lockPayment(tx, p.gateway, p.paymentId);
       const existing = await tx.query(
         `SELECT 1 FROM ${this.t("billing_periods")} WHERE gateway = $1 AND payment_id = $2`,
         [p.gateway, p.paymentId],
       );
       if (existing.length) return false;
+      const reversed = await tx.query(
+        `SELECT 1 FROM ${this.t("billing_reversals")} WHERE gateway = $1 AND payment_id = $2`,
+        [p.gateway, p.paymentId]);
+      if (reversed.length) throw new BillingConflict("Payment already reversed");
       const overlap = await tx.query(
         `SELECT 1 FROM ${this.t("billing_periods")}
          WHERE user_id = $1 AND livemode = $2 AND revoked_at IS NULL
-           AND subscription_id <> $3 AND starts_at < $5 AND ends_at > $4
+           AND starts_at < $4 AND ends_at > $3
          LIMIT 1`,
-        [p.userId, p.live, p.subscriptionId, p.startsAt, p.endsAt],
+        [p.userId, p.live, p.startsAt, p.endsAt],
       );
       if (overlap.length) {
         throw new BillingConflict("This account already has an overlapping paid month");
@@ -343,8 +384,18 @@ export class PostgresBillingStore implements BillingStore {
     });
   }
 
+  private lockPayment(tx: SqlClient, gateway: GatewayId, paymentId: string) {
+    return tx.query("SELECT pg_advisory_xact_lock(1, hashtext($1))", [
+      `${this.t("billing_reversals")}:${gateway}:${paymentId}`,
+    ]);
+  }
+
   revokePeriod(gateway: GatewayId, paymentId: string, reason: string, at: string) {
     return this.sql.transaction(async (tx) => {
+      await this.lockPayment(tx, gateway, paymentId);
+      await tx.query(
+        `INSERT INTO ${this.t("billing_reversals")} (gateway, payment_id, reason, reversed_at)
+         VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`, [gateway, paymentId, reason, at]);
       const rows = await tx.query(
         `UPDATE ${this.t("billing_periods")} SET revoked_at = $3, revoked_reason = $4
          WHERE gateway = $1 AND payment_id = $2 AND revoked_at IS NULL
@@ -390,7 +441,9 @@ export class PostgresBillingStore implements BillingStore {
          cancel_at_period_end = excluded.cancel_at_period_end,
          current_period_end = excluded.current_period_end,
          synced_at = excluded.synced_at
-       WHERE ${this.t("billing_subscriptions")}.synced_at <= excluded.synced_at`,
+       WHERE ${this.t("billing_subscriptions")}.synced_at <= excluded.synced_at
+         AND ${this.t("billing_subscriptions")}.user_id = excluded.user_id
+         AND ${this.t("billing_subscriptions")}.livemode = excluded.livemode`,
       [
         r.gateway,
         r.subscriptionId,

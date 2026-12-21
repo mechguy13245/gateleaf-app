@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { verifyWebhook, WebhookSignatureError } from "../../standard-webhooks";
+import DodoPayments from "dodopayments";
+import { WebhookSignatureError } from "../../standard-webhooks";
 import {
   CURRENCY,
   GatewayError,
@@ -90,6 +91,7 @@ export function dodoConfigFromEnv(
     if (!id) missing.push(DODO_ENV.product(key));
     products[key] = id;
   }
+  if (!missing.length && new Set(Object.values(products)).size !== PLAN_KEYS.length) missing.push("distinct Dodo product IDs");
   if (missing.length) return { config: null, missing };
   return {
     config: {
@@ -135,8 +137,10 @@ const paymentSchema = z.object({
   subscription_id: optionalText,
   customer: z.object({ customer_id: text }),
   currency: text,
-  total_amount: z.number().int(),
-  tax: z.number().int().nullish(),
+  settlement_currency: optionalText,
+  payout_currency: optionalText,
+  total_amount: z.number().int().nonnegative(),
+  tax: z.number().int().nonnegative().nullish(),
   charge_type: optionalText,
   service_periods: z
     .array(
@@ -153,7 +157,7 @@ const paymentSchema = z.object({
     .array(
       z.object({
         status: optionalText,
-        amount: z.number().int().nullish(),
+        amount: z.number().int().nonnegative().nullish(),
         is_partial: z.boolean().nullish(),
       }),
     )
@@ -229,6 +233,7 @@ function normalizePayment(raw: z.infer<typeof paymentSchema>): GatewayPayment {
     subscriptionId: raw.subscription_id ?? null,
     customerId: raw.customer.customer_id,
     currency: raw.currency.toUpperCase(),
+    settlementCurrency: raw.payout_currency && raw.payout_currency !== CURRENCY ? raw.payout_currency : raw.settlement_currency ?? null,
     totalCents: raw.total_amount,
     taxCents: raw.tax ?? 0,
     chargeType: CHARGE_TYPES.find((type) => type === raw.charge_type) ?? null,
@@ -265,14 +270,21 @@ export class DodoGateway implements PaymentGateway {
   readonly live: boolean;
   readonly brandId: string | null;
   readonly webhookEvents = DODO_WEBHOOK_EVENTS;
-  private readonly base: string;
-  private readonly fetcher: typeof fetch;
+  private readonly sdk: DodoPayments;
 
   constructor(private readonly config: DodoConfig) {
     this.live = config.environment === "live_mode";
     this.brandId = config.brandId;
-    this.base = apiBase(config);
-    this.fetcher = config.fetch ?? fetch;
+    this.sdk = new DodoPayments({
+      bearerToken: config.apiKey,
+      webhookKey: config.webhookKey,
+      baseURL: apiBase(config),
+      fetch: config.fetch ?? fetch,
+      fetchOptions: { cache: "no-store", redirect: "error" },
+      timeout: config.timeoutMs ?? 10_000,
+      maxRetries: 2,
+      logLevel: "off",
+    });
   }
 
   productId(plan: Plan) {
@@ -283,84 +295,43 @@ export class DodoGateway implements PaymentGateway {
     return PLAN_KEYS.find((key) => this.config.products[key] === productId) ?? null;
   }
 
-  private async call<S extends z.ZodType>(
-    method: "GET" | "POST",
-    path: string,
-    label: string,
-    schema: S,
-    body?: unknown,
-    idempotencyKey?: string,
-  ): Promise<z.infer<S>> {
-    const headers: Record<string, string> = {
-      Authorization: `Bearer ${this.config.apiKey}`,
-      Accept: "application/json",
-    };
-    if (body !== undefined) headers["Content-Type"] = "application/json";
-    if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
-    // Reads and keyed writes are safe to repeat after a network or 5xx failure.
-    const attempts = method === "GET" || idempotencyKey ? 3 : 1;
-    let lastError: GatewayError | null = null;
-    for (let attempt = 1; attempt <= attempts; attempt++) {
-      if (attempt > 1) {
-        await new Promise((resolve) => setTimeout(resolve, 300 * attempt));
-      }
-      let response: Response;
-      try {
-        response = await this.fetcher(this.base + path, {
-          method,
-          headers,
-          body: body === undefined ? undefined : JSON.stringify(body),
-          signal: AbortSignal.timeout(this.config.timeoutMs ?? 15_000),
-          cache: "no-store",
-        });
-      } catch {
-        lastError = new GatewayError(`Dodo Payments did not respond to ${label}.`, 503);
-        continue;
-      }
-      const payload = await response.text();
-      if (response.status >= 500) {
-        lastError = new GatewayError(`Dodo Payments failed ${label} (${response.status}).`, 502);
-        continue;
-      }
-      let parsed: unknown = null;
-      try {
-        parsed = payload ? JSON.parse(payload) : null;
-      } catch {
-        throw new GatewayError(`Dodo Payments sent unreadable ${label} data.`, 502);
-      }
-      if (!response.ok) {
-        const detail = z
-          .object({ code: z.string().nullish(), message: z.string().nullish() })
-          .safeParse(parsed);
-        const code = detail.success ? (detail.data.code ?? null) : null;
-        const message = detail.success ? detail.data.message : null;
-        throw new GatewayError(
-          `Dodo Payments rejected ${label} (${response.status}${code ? " " + code : ""})${message ? ": " + message.slice(0, 200) : ""}.`,
-          response.status === 404 ? 404 : 502,
-          code,
-        );
-      }
-      const result = schema.safeParse(parsed);
-      if (!result.success) {
-        throw new GatewayError(`Dodo Payments sent unexpected ${label} data.`, 502);
-      }
-      return result.data;
-    }
-    throw lastError ?? new GatewayError(`Dodo Payments failed ${label}.`, 502);
+  // Keep runtime validation at the gateway boundary even with SDK types.
+  private async read<S extends z.ZodType>(request: Promise<unknown>, schema: S): Promise<z.infer<S>> {
+    const payload = await request.catch((error: unknown) => {
+      const status = error instanceof DodoPayments.APIError ? error.status : undefined;
+      throw new GatewayError("Dodo Payments request failed.", status ?? 502);
+    });
+    const parsed = schema.safeParse(payload);
+    if (!parsed.success) throw new GatewayError("Unexpected Dodo Payments response.", 502);
+    return parsed.data;
   }
 
   async createCheckout(input: GatewayCheckoutInput) {
+    const product = await this.read(this.sdk.products.retrieve(input.productId), z.object({
+      product_id: z.literal(input.productId),
+      brand_id: optionalText,
+      is_recurring: z.literal(true),
+      metadata,
+      price: z.object({
+        type: z.literal("recurring_price"), currency: z.literal(CURRENCY),
+        price: z.literal(input.plan.priceCents), tax_inclusive: z.literal(false),
+        purchasing_power_parity: z.literal(false), discount: z.literal(0), discount_bps: z.literal(0).optional(),
+        payment_frequency_count: z.literal(1), payment_frequency_interval: z.literal("Month"),
+        subscription_period_count: z.literal(20), subscription_period_interval: z.literal("Year"),
+        trial_period_days: z.literal(0),
+      }),
+    }));
+    if ((this.brandId && product.brand_id !== this.brandId) ||
+        (product.metadata?.app && product.metadata.app !== input.metadata.app) ||
+        (product.metadata?.plan_key && product.metadata.plan_key !== input.plan.key)) {
+      throw new GatewayError("Dodo product does not match this app and plan.", 502);
+    }
     const customer = input.customerId
       ? { customer_id: input.customerId }
       : input.user.email
         ? { email: input.user.email }
         : undefined;
-    const session = await this.call(
-      "POST",
-      "/checkouts",
-      "checkout creation",
-      sessionCreated,
-      {
+    const session = await this.read(this.sdk.checkoutSessions.create({
         product_cart: [{ product_id: input.productId, quantity: 1 }],
         ...(customer ? { customer } : {}),
         return_url: input.returnUrl,
@@ -376,8 +347,8 @@ export class DodoGateway implements PaymentGateway {
           redirect_immediately: true,
         },
       },
-      `checkout:${input.checkoutId}`,
-    );
+      { idempotencyKey: `checkout:${input.checkoutId}` },
+    ), sessionCreated);
     if (!session.checkout_url) {
       throw new GatewayError("Dodo Payments returned no checkout link.", 502);
     }
@@ -385,62 +356,52 @@ export class DodoGateway implements PaymentGateway {
   }
 
   async checkoutPaymentId(sessionId: string) {
-    const session = await this.call(
-      "GET",
-      `/checkouts/${encodeURIComponent(sessionId)}`,
-      "checkout lookup",
-      sessionStatus,
-    );
+    const session = await this.read(this.sdk.checkoutSessions.retrieve(sessionId), sessionStatus);
+    if (session.id !== sessionId) throw new GatewayError("Dodo checkout mismatch.", 502);
     return session.payment_id || null;
   }
 
   async getPayment(paymentId: string) {
-    return normalizePayment(
-      await this.call(
-        "GET",
-        `/payments/${encodeURIComponent(paymentId)}`,
-        "payment lookup",
-        paymentSchema,
-      ),
-    );
+    const payment = await this.read(this.sdk.payments.retrieve(paymentId), paymentSchema);
+    if (payment.payment_id !== paymentId) throw new GatewayError("Dodo payment mismatch.", 502);
+    return normalizePayment(payment);
   }
 
   async getSubscription(subscriptionId: string) {
-    return normalizeSubscription(
-      await this.call(
-        "GET",
-        `/subscriptions/${encodeURIComponent(subscriptionId)}`,
-        "subscription lookup",
-        subscriptionSchema,
-      ),
-    );
+    const sub = await this.read(this.sdk.subscriptions.retrieve(subscriptionId), subscriptionSchema);
+    if (sub.subscription_id !== subscriptionId) throw new GatewayError("Dodo subscription mismatch.", 502);
+    return normalizeSubscription(sub);
   }
 
   async portalUrl(customerId: string, returnUrl: string) {
-    const query = new URLSearchParams({ return_url: returnUrl });
-    const portal = await this.call(
-      "POST",
-      `/customers/${encodeURIComponent(customerId)}/customer-portal/session?${query}`,
-      "billing portal",
-      portalSchema,
-    );
+    const portal = await this.read(this.sdk.customers.customerPortal.create(customerId, {
+      return_url: returnUrl, send_email: false,
+    }), portalSchema);
     return portal.link;
   }
 
-  verifyWebhook(headers: Headers, rawBody: string, now?: Date): GatewayEvent {
-    const delivery = verifyWebhook(this.config.webhookKey, headers, rawBody, now);
+  verifyWebhook(headers: Headers, rawBody: string): GatewayEvent {
+    const id = headers.get("webhook-id") ?? "";
+    const stamp = headers.get("webhook-timestamp") ?? "";
+    if (!/^[!-~]{1,255}$/.test(id) || !/^\d{1,12}$/.test(stamp)) {
+      throw new WebhookSignatureError("Invalid Dodo webhook headers.");
+    }
     let body: unknown;
     try {
-      body = JSON.parse(rawBody);
+      body = this.sdk.webhooks.unwrap(rawBody, { headers: {
+        "webhook-id": id,
+        "webhook-timestamp": stamp,
+        "webhook-signature": headers.get("webhook-signature") ?? "",
+      } });
     } catch {
-      throw new WebhookSignatureError("The webhook body is not JSON.");
+      throw new WebhookSignatureError("Invalid Dodo webhook.");
     }
     const event = webhookSchema.safeParse(body);
     if (!event.success) {
       throw new WebhookSignatureError("The webhook body has an unexpected shape.");
     }
     return {
-      id: delivery.id,
+      id,
       type: event.data.type,
       occurredAt: iso(event.data.timestamp),
       paymentId: event.data.data.payment_id ?? null,

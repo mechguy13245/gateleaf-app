@@ -44,6 +44,8 @@ export type CheckoutRecord = {
   live: boolean;
   /** The gateway's checkout session ID, set once the session exists. */
   sessionId: string | null;
+  launch: CheckoutLaunch | null;
+  paymentId: string | null;
   status: CheckoutStatus;
   createdAt: string;
   updatedAt: string;
@@ -119,6 +121,7 @@ export type GatewayPayment = {
   subscriptionId: string | null;
   customerId: string;
   currency: string;
+  settlementCurrency: string | null;
   totalCents: number;
   taxCents: number;
   chargeType: ChargeType | null;
@@ -205,15 +208,19 @@ export class BillingConflict extends Error {
 }
 
 export interface BillingStore {
-  createCheckout(record: CheckoutRecord): Promise<void>;
-  setCheckoutSession(id: string, sessionId: string, at: string): Promise<void>;
-  setCheckoutStatus(id: string, status: CheckoutStatus, at: string): Promise<void>;
+  /** Return the existing open checkout or reserve the new one, atomically with the plan check. */
+  reserveCheckout(record: CheckoutRecord): Promise<CheckoutRecord | null>;
+  latestCheckout(userId: string, live: boolean): Promise<CheckoutRecord | null>;
+  setCheckoutSession(id: string, sessionId: string, launch: CheckoutLaunch, at: string): Promise<boolean>;
+  /** Abandon an unpublished attempt only if a concurrent writer has not published it. */
+  abandonCheckout(id: string, at: string): Promise<void>;
+  setCheckoutStatus(id: string, status: CheckoutStatus, at: string, paymentId?: string): Promise<void>;
   getCheckout(id: string): Promise<CheckoutRecord | null>;
   findCheckoutBySession(gateway: GatewayId, sessionId: string): Promise<CheckoutRecord | null>;
   /**
    * Records a paid month once per gateway payment. Returns false when the
    * payment was already recorded. Throws BillingConflict when the period
-   * overlaps an active period of a different subscription.
+   * overlaps an existing paid month or a reversal has already arrived.
    */
   recordPeriod(period: PaidPeriod): Promise<boolean>;
   /** Revokes a recorded period. Returns the period when this call revoked it. */

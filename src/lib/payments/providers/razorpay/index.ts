@@ -147,6 +147,7 @@ export class RazorpayGateway implements PaymentGateway {
     }
     const created = await this.request("/subscriptions", subscription, {
       plan_id: product.id, total_count: 120, quantity: 1, customer_notify: false,
+      expire_by: Math.floor(Date.now() / 1000) + 86400,
       notes: input.metadata,
     });
     if (created.plan_id !== product.id) throw new GatewayError("Razorpay returned a different plan.", 502);
@@ -195,6 +196,7 @@ export class RazorpayGateway implements PaymentGateway {
       subscriptionId: sub,
       customerId: bill?.customer_id ?? raw.customer_id ?? "",
       currency: raw.currency,
+      settlementCurrency: raw.base_currency ?? null,
       totalCents: raw.amount,
       taxCents: bill?.tax_amount ?? 0,
       chargeType: null,

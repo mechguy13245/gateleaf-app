@@ -689,7 +689,7 @@ export class FakeDodo {
         return this.send(response, 400, { code: "INVALID_JSON", message: "Body is not JSON" });
       }
     }
-    const key = request.headers["idempotency-key"];
+    const key = request.headers["x-idempotency-key"] ?? request.headers["idempotency-key"];
     const idempotencyKey = typeof key === "string" ? key : null;
     this.requests.push({ method, path: url.pathname, body, idempotencyKey });
     if (idempotencyKey && method !== "GET") {

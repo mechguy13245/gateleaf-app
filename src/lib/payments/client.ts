@@ -33,15 +33,16 @@ export type BillingSnapshot = {
 };
 
 export type ReturnState =
-  "checking" | "paid" | "processing" | "open" | "failed" | "signed_out" | "missing" | "error";
+  "checking" | "paid" | "processing" | "open" | "inactive" | "failed" | "signed_out" | "missing" | "error";
 
 /** One set of words for every app, so customers see the same flow everywhere. */
 export const BILLING_COPY = {
   checking: "Checking your payment…",
   paid: (plan: string) => `Your ${plan} plan is active.`,
-  processing: "Payment received. Turning on your plan…",
+  inactive: "This payment no longer provides access. Check your current plan in billing.",
+  processing: "Your payment is still being confirmed.",
   processingDetail:
-    "This usually takes a few seconds. You can leave this page; your plan turns on by itself.",
+    "Check your plan before trying another payment. You can safely return here later.",
   slow: "Your payment is still being confirmed. Check again in a minute.",
   open: "We haven't received a payment for this checkout yet.",
   failed: "Your payment didn't go through, so you weren't charged.",
@@ -72,6 +73,7 @@ export async function startCheckout(
 ): Promise<{ message: string; code: string | null } | null> {
   try {
     const response = await fetch("/api/billing/checkout", {
+      signal: AbortSignal.timeout(45_000),
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ planId }),
@@ -83,7 +85,7 @@ export async function startCheckout(
     else window.location.assign(launch.url);
     return null;
   } catch {
-    return { message: "Check your connection and try again. No payment was taken.", code: null };
+    return { message: "Connection lost. Check your plan, then retry to resume checkout.", code: null };
   }
 }
 
@@ -140,7 +142,7 @@ export function useBillingStatus(enabled = true) {
 }
 
 type Outcome = {
-  status: "paid" | "processing" | "open" | "failed";
+  status: "paid" | "processing" | "open" | "inactive" | "failed";
   planName: string;
   period: { startsAt: string; endsAt: string } | null;
 };
@@ -149,7 +151,7 @@ type Outcome = {
  * Polls the app until the checkout's payment is confirmed: every 2 seconds for
  * half a minute, then every 5 seconds for up to 3 minutes.
  */
-export function useCheckoutReturn(checkoutId: string | null, gatewayStatus: string | null) {
+export function useCheckoutReturn(checkoutId: string | null, _gatewayStatus: string | null) {
   const [state, setState] = useState<ReturnState>("checking");
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [slow, setSlow] = useState(false);
@@ -166,16 +168,17 @@ export function useCheckoutReturn(checkoutId: string | null, gatewayStatus: stri
       let next: ReturnState = "error";
       try {
         const response = await fetch(`/api/billing/checkout?id=${encodeURIComponent(checkoutId)}`, {
+          signal: AbortSignal.timeout(15_000),
           cache: "no-store",
         });
         if (response.status === 401) next = "signed_out";
         else if (response.status === 404 || response.status === 400) next = "missing";
         else if (response.ok) {
           const body = (await response.json()) as Outcome;
+          if (stopped) return;
           setOutcome(body);
           next = body.status;
-          // The gateway already said the payment failed; don't wait on it.
-          if (next === "open" && gatewayStatus === "failed") next = "failed";
+          // Only the authenticated server response determines the payment state.
         }
       } catch {
         next = "error";
@@ -195,7 +198,7 @@ export function useCheckoutReturn(checkoutId: string | null, gatewayStatus: stri
       stopped = true;
       window.clearTimeout(timer);
     };
-  }, [checkoutId, gatewayStatus, round]);
+  }, [checkoutId, round]);
   const retry = useCallback(() => {
     setSlow(false);
     setState("checking");
