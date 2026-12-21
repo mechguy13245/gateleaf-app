@@ -16,7 +16,7 @@ import { billingTablesSql, PostgresBillingStore, type SqlClient } from "./postgr
 import { parseRouting, pickGateway } from "./router";
 import { BillingService } from "./service";
 import { pgliteClient } from "./sql-clients";
-import { signWebhook, verifyWebhook, WebhookSignatureError } from "./standard-webhooks";
+import { signWebhook, WebhookSignatureError } from "./standard-webhooks";
 import { FakeDodo, FAKE_CARDS, startFakeDodo } from "./testing/fake-dodo";
 import type { BillingStore, PaymentGateway } from "./types";
 
@@ -24,47 +24,64 @@ const plans = definePlans({ starter: "starter", business: "business", enterprise
 const SECRET = `whsec_${Buffer.from("0123456789abcdef0123456789abcdef").toString("base64")}`;
 
 describe("standard webhooks", () => {
-  const body = JSON.stringify({ type: "payment.succeeded" });
-  const now = new Date("2026-12-19T12:00:00Z");
-  const seconds = Math.floor(now.getTime() / 1000);
-  const headers = (signature: string, timestamp = seconds, id = "msg_1") =>
-    new Headers({
-      "webhook-id": id,
-      "webhook-timestamp": String(timestamp),
-      "webhook-signature": signature,
-    });
-
-  it("accepts a valid signature among several", () => {
-    const valid = signWebhook(SECRET, "msg_1", seconds, body);
-    assert.deepEqual(verifyWebhook(SECRET, headers(`v1,AAAA ${valid}`), body, now), {
-      id: "msg_1",
-      timestamp: seconds,
-    });
+  const gateway = new DodoGateway({
+    environment: "test_mode",
+    apiKey: "fixture",
+    webhookKey: SECRET,
+    brandId: null,
+    products: { starter: "s", business: "b", enterprise: "e" },
   });
-
+  const body = JSON.stringify({
+    type: "payment.succeeded",
+    timestamp: new Date().toISOString(),
+    data: { payment_id: "pay_1" },
+  });
+  const seconds = Math.floor(Date.now() / 1000);
+  function headers(time = seconds, key = SECRET) {
+    return new Headers({
+      "webhook-id": "msg_1",
+      "webhook-timestamp": String(time),
+      "webhook-signature": "v1,AAAA " + signWebhook(key, "msg_1", time, body),
+    });
+  }
+  it("accepts a valid signature among several using the Dodo SDK", () => {
+    assert.equal(gateway.verifyWebhook(headers(), body).paymentId, "pay_1");
+  });
   it("rejects tampering, other secrets, stale timestamps and missing headers", () => {
-    const valid = signWebhook(SECRET, "msg_1", seconds, body);
-    const other = `whsec_${Buffer.from("fedcba9876543210fedcba9876543210").toString("base64")}`;
-    assert.throws(
-      () => verifyWebhook(SECRET, headers(valid), body + " ", now),
-      WebhookSignatureError,
-    );
-    assert.throws(() => verifyWebhook(other, headers(valid), body, now), WebhookSignatureError);
-    assert.throws(
-      () =>
-        verifyWebhook(
-          SECRET,
-          headers(signWebhook(SECRET, "msg_1", seconds - 301, body), seconds - 301),
-          body,
-          now,
-        ),
-      /outside the allowed window/,
-    );
-    assert.throws(() => verifyWebhook(SECRET, new Headers(), body, now), /Missing webhook headers/);
-    assert.throws(
-      () => verifyWebhook(SECRET, headers(valid, seconds, "msg_2"), body, now),
-      WebhookSignatureError,
-    );
+    const other = "whsec_" + Buffer.from("another-secret-key").toString("base64");
+    for (const h of [
+      headers(seconds - 310),
+      headers(seconds + 310),
+      headers(seconds, other),
+      new Headers(),
+    ]) {
+      assert.throws(() => gateway.verifyWebhook(h, body), WebhookSignatureError);
+    }
+    assert.throws(() => gateway.verifyWebhook(headers(), body + " "), WebhookSignatureError);
+    const changed = headers();
+    changed.set("webhook-id", "msg_2");
+    assert.throws(() => gateway.verifyWebhook(changed, body), WebhookSignatureError);
+  });
+  it("requires an approved checkout host on the matching live brand", async () => {
+    const gateway = new DodoGateway({
+      environment: "live_mode",
+      apiKey: "fixture",
+      webhookKey: SECRET,
+      brandId: "my_brand",
+      products: { starter: "s", business: "b", enterprise: "e" },
+      fetch: async () =>
+        Response.json({
+          items: [{ brand_id: "my_brand", enabled: true, verification_status: "Success" }],
+          website_domains: [
+            { brand_id: "my_brand", domain_name: "example.com", status: "approved" },
+            { brand_id: "other", domain_name: "app.example.com", status: "approved" },
+            { brand_id: "my_brand", domain_name: "review.example.com", status: "under_review" },
+          ],
+        }),
+    });
+    assert.equal(await gateway.approvedForCheckout("app.example.com"), false);
+    assert.equal(await gateway.approvedForCheckout("review.example.com"), false);
+    assert.equal(await gateway.approvedForCheckout("example.com"), true);
   });
 });
 
@@ -72,7 +89,13 @@ describe("routing and catalog", () => {
   const gateway = (id: string) => ({ id }) as unknown as PaymentGateway;
 
   it("defaults to Dodo and validates the routing setting", () => {
-    assert.deepEqual([...parseRouting(undefined)], [["dodo", 1], ["razorpay", 1]]);
+    assert.deepEqual(
+      [...parseRouting(undefined)],
+      [
+        ["dodo", 1],
+        ["razorpay", 1],
+      ],
+    );
     assert.deepEqual([...parseRouting(" dodo : 3 ")], [["dodo", 3]]);
     assert.throws(() => parseRouting("stripe:50"), /unknown gateway/);
     assert.throws(() => parseRouting("dodo:-1"), /invalid weight/);
@@ -358,7 +381,11 @@ function contract(name: string, makeStore: () => Promise<BillingStore>) {
     it("waits while the first payment is processing", async () => {
       const h = await harness(makeStore);
       try {
-        h.fake.firstPaymentDelayMs = 150;
+        // Control settlement explicitly. A wall-clock delay races slow CI workers.
+        let release!: () => void;
+        h.fake.settlementGate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
         const started = await h.service.startCheckout({
           user: user("user-3"),
           planId: "starter",
@@ -366,10 +393,14 @@ function contract(name: string, makeStore: () => Promise<BillingStore>) {
           cancelUrl: "https://app.example/",
         });
         await h.fake.pay(new URL(started.url).pathname.split("/").pop()!);
-        assert.equal(
-          (await h.service.confirmCheckout("user-3", started.checkoutId)).status,
-          "processing",
-        );
+        try {
+          assert.equal(
+            (await h.service.confirmCheckout("user-3", started.checkoutId)).status,
+            "processing",
+          );
+        } finally {
+          release();
+        }
         await h.fake.settle();
         assert.equal((await h.service.status("user-3")).current?.planId, "starter");
       } finally {
@@ -515,149 +546,260 @@ function contract(name: string, makeStore: () => Promise<BillingStore>) {
     });
 
     const request = (id: string, planId = "starter") => ({
-      user: user(id), planId,
+      user: user(id),
+      planId,
       returnUrl: (checkoutId: string) => `https://app.example/r?checkout=${checkoutId}`,
       cancelUrl: "https://app.example/",
     });
 
     function deliver(h: Harness, paymentId: string, id: string, type = "payment.succeeded") {
-      const body = JSON.stringify({ type, timestamp: new Date().toISOString(), data: { payment_id: paymentId } });
+      const body = JSON.stringify({
+        type,
+        timestamp: new Date().toISOString(),
+        data: { payment_id: paymentId },
+      });
       const timestamp = Math.floor(Date.now() / 1000);
-      return h.service.handleWebhook("dodo", new Headers({
-        "webhook-id": id, "webhook-timestamp": String(timestamp),
-        "webhook-signature": signWebhook(h.config.webhookKey, id, timestamp, body),
-      }), body);
+      return h.service.handleWebhook(
+        "dodo",
+        new Headers({
+          "webhook-id": id,
+          "webhook-timestamp": String(timestamp),
+          "webhook-signature": signWebhook(h.config.webhookKey, id, timestamp, body),
+        }),
+        body,
+      );
     }
 
     it("coordinates independent servers and resumes the same link after losing a response", async () => {
       const h = await harness(makeStore);
       try {
-        const peer = new BillingService({ app: "testapp", plans, store: h.store, gateways: [h.gateway] });
-        const attempts = await Promise.allSettled(Array.from({length:12}, (_,i) =>
-          (i%2 ? h.service : peer).startCheckout(request("tabs"))));
+        const peer = new BillingService({
+          app: "testapp",
+          plans,
+          store: h.store,
+          gateways: [h.gateway],
+        });
+        const attempts = await Promise.allSettled(
+          Array.from({ length: 12 }, (_, i) =>
+            (i % 2 ? h.service : peer).startCheckout(request("tabs")),
+          ),
+        );
         const first = await peer.startCheckout(request("tabs"));
         for (const result of attempts) {
           if (result.status === "fulfilled") assert.deepEqual(result.value, first);
           else assert.equal(result.reason.code, "checkout_pending");
         }
-        assert.ok(attempts.some(a => a.status === "fulfilled"));
-        await assert.rejects(peer.startCheckout(request("tabs", "business")), {code: "other_checkout"});
+        assert.ok(attempts.some((a) => a.status === "fulfilled"));
+        await assert.rejects(peer.startCheckout(request("tabs", "business")), {
+          code: "other_checkout",
+        });
         assert.equal(h.fake.sessions.size, 1);
         const second = await peer.startCheckout(request("someone-else"));
         assert.notEqual(second.checkoutId, first.checkoutId);
         assert.notEqual(second.url, first.url);
         await h.fake.pay(new URL(first.url).pathname.split("/").pop()!);
         await h.fake.settle();
-        await assert.rejects(peer.startCheckout(request("tabs")), {code: "already_subscribed"});
-      } finally { await h.close(); }
+        await assert.rejects(peer.startCheckout(request("tabs")), { code: "already_subscribed" });
+      } finally {
+        await h.close();
+      }
     });
 
     it("fences a crashed creator and replaces an expired unused link only after lookup", async () => {
       const h = await harness(makeStore);
       try {
         let clock = Date.now();
-        const peer = new BillingService({app:"testapp", plans, store:h.store, gateways:[h.gateway], now:()=>new Date(clock)});
+        const peer = new BillingService({
+          app: "testapp",
+          plans,
+          store: h.store,
+          gateways: [h.gateway],
+          now: () => new Date(clock),
+        });
         const at = new Date(clock).toISOString();
-        const abandoned = {id:crypto.randomUUID(), userId:"crashed", planId:"starter", gateway:"dodo" as const,
-          live:false, sessionId:null, paymentId:null, launch:null, status:"open" as const, createdAt:at, updatedAt:at};
+        const abandoned = {
+          id: crypto.randomUUID(),
+          userId: "crashed",
+          planId: "starter",
+          gateway: "dodo" as const,
+          live: false,
+          sessionId: null,
+          paymentId: null,
+          launch: null,
+          status: "open" as const,
+          createdAt: at,
+          updatedAt: at,
+        };
         await h.store.reserveCheckout(abandoned);
-        await assert.rejects(peer.startCheckout(request("crashed")), {code:"checkout_pending"});
+        await assert.rejects(peer.startCheckout(request("crashed")), { code: "checkout_pending" });
         clock += 61000;
         const fresh = await peer.startCheckout(request("crashed"));
-        assert.equal(await h.store.setCheckoutSession(abandoned.id, "late", {url:"https://late.example"}, at),false);
+        assert.equal(
+          await h.store.setCheckoutSession(
+            abandoned.id,
+            "late",
+            { url: "https://late.example" },
+            at,
+          ),
+          false,
+        );
         clock += 86401000;
         const next = await peer.startCheckout(request("crashed"));
         assert.notEqual(fresh.checkoutId, next.checkoutId);
-        assert.equal((await h.store.getCheckout(fresh.checkoutId))?.status,"failed");
-      } finally { await h.close(); }
+        assert.equal((await h.store.getCheckout(fresh.checkoutId))?.status, "failed");
+      } finally {
+        await h.close();
+      }
     });
 
     it("recovers on sign-in when both the browser return and the webhook were lost", async () => {
-      const h = await harness(makeStore, {webhooks:false});
+      const h = await harness(makeStore, { webhooks: false });
       try {
-        const {checkoutId} = await subscribe(h, "disconnected");
-        assert.equal((await h.service.status("disconnected")).current?.planId,"starter");
+        const { checkoutId } = await subscribe(h, "disconnected");
+        assert.equal((await h.service.status("disconnected")).current?.planId, "starter");
         const payment = [...h.fake.payments.values()][0];
         h.fake.refund(payment.payment_id);
-        await deliver(h,payment.payment_id,"msg_refund","refund.succeeded");
-        assert.equal((await h.service.confirmCheckout("disconnected", checkoutId)).status,"inactive");
-        assert.equal((await h.service.status("disconnected")).current,null);
-      } finally { await h.close(); }
+        await deliver(h, payment.payment_id, "msg_refund", "refund.succeeded");
+        assert.equal(
+          (await h.service.confirmCheckout("disconnected", checkoutId)).status,
+          "inactive",
+        );
+        assert.equal((await h.service.status("disconnected")).current, null);
+      } finally {
+        await h.close();
+      }
     });
 
     it("retries early success and reversal deliveries, even with an intervening database failure", async () => {
-      const h = await harness(makeStore, {webhooks:false});
+      const h = await harness(makeStore, { webhooks: false });
       try {
-        const {checkoutId} = await subscribe(h,"eventual");
+        const { checkoutId } = await subscribe(h, "eventual");
         const payment = [...h.fake.payments.values()][0];
         const id = payment.payment_id;
         payment.status = "processing";
-        assert.equal((await deliver(h,id,"msg_lag")).status,500);
-        assert.equal((await h.store.getCheckout(checkoutId))?.status,"open");
+        assert.equal((await deliver(h, id, "msg_lag")).status, 500);
+        assert.equal((await h.store.getCheckout(checkoutId))?.status, "open");
         payment.status = "succeeded";
         const save = h.store.saveCustomer.bind(h.store);
-        h.store.saveCustomer = async () => { throw new Error("connection dropped after commit"); };
-        assert.equal((await deliver(h,id,"msg_lag")).status,500);
+        h.store.saveCustomer = async () => {
+          throw new Error("connection dropped after commit");
+        };
+        assert.equal((await deliver(h, id, "msg_lag")).status, 500);
         h.store.saveCustomer = save;
-        assert.equal((await deliver(h,id,"msg_lag")).status,200);
-        assert.equal((await h.service.confirmCheckout("eventual",checkoutId)).status,"paid");
-        assert.equal((await deliver(h,id,"msg_lag")).outcome,"duplicate");
-        assert.equal((await deliver(h,id,"msg_reverse","refund.succeeded")).status,500);
+        assert.equal((await deliver(h, id, "msg_lag")).status, 200);
+        assert.equal((await h.service.confirmCheckout("eventual", checkoutId)).status, "paid");
+        assert.equal((await deliver(h, id, "msg_lag")).outcome, "duplicate");
+        assert.equal((await deliver(h, id, "msg_reverse", "refund.succeeded")).status, 500);
         h.fake.refund(id);
-        assert.equal((await deliver(h,id,"msg_reverse","refund.succeeded")).outcome,"revoked: refunded");
-        assert.equal((await h.service.status("eventual")).current,null);
-      } finally { await h.close(); }
+        assert.equal(
+          (await deliver(h, id, "msg_reverse", "refund.succeeded")).outcome,
+          "revoked: refunded",
+        );
+        assert.equal((await h.service.status("eventual")).current, null);
+      } finally {
+        await h.close();
+      }
+    });
+
+    it("repairs a missed renewal followed by a missed refund on a later visit", async () => {
+      const h = await harness(makeStore, { webhooks: false });
+      try {
+        const started = await subscribe(h, "missed");
+        await h.service.confirmCheckout("missed", started.checkoutId);
+        const sub = [...h.fake.subscriptions.keys()][0];
+        const renewal = h.fake.renew(sub);
+        const now = Date.parse([...h.fake.subscriptions.values()][0].previous_billing_date) + 1000;
+        const visit = () =>
+          new BillingService({
+            app: "testapp",
+            gateways: [h.gateway],
+            store: h.store,
+            plans,
+            now: () => new Date(now),
+          });
+        assert.equal((await visit().status("missed")).current?.planId, "starter");
+        h.fake.refund(renewal.payment_id);
+        assert.equal((await visit().status("missed")).current, null);
+      } finally {
+        await h.close();
+      }
     });
 
     it("blocks stale success after a full reversal arrives before the grant", async () => {
-      const h = await harness(makeStore, {webhooks:false});
+      const h = await harness(makeStore, { webhooks: false });
       try {
-        const {checkoutId} = await subscribe(h,"out-of-order");
+        const { checkoutId } = await subscribe(h, "out-of-order");
         const id = [...h.fake.payments.keys()][0];
         const stale = await h.gateway.getPayment(id);
         h.fake.refund(id);
-        assert.equal((await deliver(h,id,"msg_first","refund.succeeded")).status,200);
-        assert.match(await h.service.applyPayment(h.gateway,stale),/already reversed/);
-        assert.equal(await h.store.findPeriod("dodo",id),null);
-        assert.equal((await h.service.confirmCheckout("out-of-order",checkoutId)).status,"inactive");
-      } finally { await h.close(); }
+        assert.equal((await deliver(h, id, "msg_first", "refund.succeeded")).status, 200);
+        assert.match(await h.service.applyPayment(h.gateway, stale), /already reversed/);
+        assert.equal(await h.store.findPeriod("dodo", id), null);
+        assert.equal(
+          (await h.service.confirmCheckout("out-of-order", checkoutId)).status,
+          "inactive",
+        );
+      } finally {
+        await h.close();
+      }
     });
 
     it("grants once for different event IDs racing the browser and rejects overlapping charges", async () => {
-      const h = await harness(makeStore, {webhooks:false});
+      const h = await harness(makeStore, { webhooks: false });
       try {
-        const {checkoutId} = await subscribe(h,"race");
+        const { checkoutId } = await subscribe(h, "race");
         const id = [...h.fake.payments.keys()][0];
         const [events] = await Promise.all([
-          Promise.all(Array.from({length:6},(_,index)=>deliver(h,id,"msg_"+index))),
-          h.service.confirmCheckout("race",checkoutId),
+          Promise.all(Array.from({ length: 6 }, (_, index) => deliver(h, id, "msg_" + index))),
+          h.service.confirmCheckout("race", checkoutId),
         ]);
-        assert.ok(events.every(e=>e.status===200));
-        const original = (await h.store.findPeriod("dodo",id))!;
+        assert.ok(events.every((e) => e.status === 200));
+        const original = (await h.store.findPeriod("dodo", id))!;
         assert.ok(original);
-        await assert.rejects(h.store.recordPeriod({...original,paymentId:"another"}),/overlapping/);
-        await assert.rejects(h.store.recordPeriod({...original,paymentId:"third",subscriptionId:"second"}),/overlapping/);
-        await deliver(h,id,"msg_failed","payment.failed");
-        assert.equal((await h.service.confirmCheckout("race",checkoutId)).status,"paid");
-      } finally { await h.close(); }
+        await assert.rejects(
+          h.store.recordPeriod({ ...original, paymentId: "another" }),
+          /overlapping/,
+        );
+        await assert.rejects(
+          h.store.recordPeriod({ ...original, paymentId: "third", subscriptionId: "second" }),
+          /overlapping/,
+        );
+        await deliver(h, id, "msg_failed", "payment.failed");
+        assert.equal((await h.service.confirmCheckout("race", checkoutId)).status, "paid");
+      } finally {
+        await h.close();
+      }
     });
 
     it("checks the product before checkout and refuses wrong settlement, tax and ownership", async () => {
-      const h = await harness(makeStore, {webhooks:false});
+      const h = await harness(makeStore, { webhooks: false });
       try {
         const product = h.fake.products.get(h.config.products.starter)!;
-        product.price.currency="INR";
-        await assert.rejects(h.service.startCheckout(request("guard")), {code:"checkout_failed"});
-        assert.equal(h.fake.sessions.size,0);
-        product.price.currency="USD";
-        await subscribe(h,"guard");
+        product.price.currency = "INR";
+        await assert.rejects(h.service.startCheckout(request("guard")), {
+          code: "checkout_failed",
+        });
+        assert.equal(h.fake.sessions.size, 0);
+        product.price.currency = "USD";
+        await subscribe(h, "guard");
         const id = [...h.fake.payments.keys()][0];
         const pay = await h.gateway.getPayment(id);
-        for (const override of [{settlementCurrency:"INR"},{settlementCurrency:null},{taxCents:10},{customerId:"another"},{metadata:{...pay.metadata,user_id:"other"}}]) {
-          await h.service.applyPayment(h.gateway,{...pay,...override});
-          assert.equal(await h.store.findPeriod("dodo",id),null);
+        await assert.rejects(
+          h.service.applyPayment(h.gateway, { ...pay, settlementCurrency: null }),
+          /Settlement currency/,
+        );
+        for (const override of [
+          { settlementCurrency: "INR" },
+          { taxCents: 10 },
+          { customerId: "another" },
+          { metadata: { ...pay.metadata, user_id: "other" } },
+        ]) {
+          await h.service.applyPayment(h.gateway, { ...pay, ...override });
+          assert.equal(await h.store.findPeriod("dodo", id), null);
         }
-      } finally { await h.close(); }
+      } finally {
+        await h.close();
+      }
     });
 
     it("keeps test-mode payments out of live access", async () => {

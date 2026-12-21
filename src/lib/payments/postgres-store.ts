@@ -204,7 +204,9 @@ function checkout(row: SqlRow): CheckoutRecord {
     gateway: gatewayId(row.gateway),
     live: bool(row.livemode),
     sessionId: row.session_id === null ? null : str(row.session_id),
-    launch: (typeof row.launch === "string" ? JSON.parse(row.launch) : row.launch ?? null) as CheckoutLaunch | null,
+    launch: (typeof row.launch === "string"
+      ? JSON.parse(row.launch)
+      : (row.launch ?? null)) as CheckoutLaunch | null,
     paymentId: row.payment_id == null ? null : str(row.payment_id),
     status: str(row.status) as CheckoutStatus,
     createdAt: iso(row.created_at),
@@ -268,29 +270,36 @@ export class PostgresBillingStore implements BillingStore {
   async latestCheckout(userId: string, live: boolean) {
     const rows = await this.sql.query(
       `SELECT * FROM ${this.t("billing_checkouts")} WHERE user_id = $1 AND livemode = $2
-       ORDER BY created_at DESC, updated_at DESC LIMIT 1`, [userId, live]);
+       ORDER BY created_at DESC, updated_at DESC LIMIT 1`,
+      [userId, live],
+    );
     return rows[0] ? checkout(rows[0]) : null;
   }
 
   reserveCheckout(r: CheckoutRecord) {
-    return this.sql.transaction(async tx => {
+    return this.sql.transaction(async (tx) => {
       await this.lockAccount(tx, r.userId);
       const held = await tx.query(
         `SELECT 1 FROM ${this.t("billing_periods")}
          WHERE user_id = $1 AND livemode = $2 AND revoked_at IS NULL AND ends_at > $3
          UNION ALL SELECT 1 FROM ${this.t("billing_subscriptions")}
          WHERE user_id = $1 AND livemode = $2 AND status IN ('active','on_hold','past_due','paused')
-         LIMIT 1`, [r.userId, r.live, r.createdAt]);
+         LIMIT 1`,
+        [r.userId, r.live, r.createdAt],
+      );
       if (held.length) return null;
       const open = await tx.query(
         `SELECT * FROM ${this.t("billing_checkouts")} WHERE user_id = $1 AND livemode = $2
-         AND status = 'open' ORDER BY created_at DESC LIMIT 1`, [r.userId, r.live]);
+         AND status = 'open' ORDER BY created_at DESC LIMIT 1`,
+        [r.userId, r.live],
+      );
       if (open.length) return checkout(open[0]);
       await tx.query(
         `INSERT INTO ${this.t("billing_checkouts")}
           (id, user_id, plan_id, gateway, livemode, status, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, 'open', $6, $6)`,
-        [r.id, r.userId, r.planId, r.gateway, r.live, r.createdAt]);
+        [r.id, r.userId, r.planId, r.gateway, r.live, r.createdAt],
+      );
       return r;
     });
   }
@@ -307,7 +316,9 @@ export class PostgresBillingStore implements BillingStore {
   async abandonCheckout(id: string, at: string) {
     await this.sql.query(
       `UPDATE ${this.t("billing_checkouts")} SET status = 'failed', updated_at = $2
-       WHERE id = $1 AND status = 'open' AND session_id IS NULL`, [id, at]);
+       WHERE id = $1 AND status = 'open' AND session_id IS NULL`,
+      [id, at],
+    );
   }
 
   async setCheckoutStatus(id: string, status: CheckoutStatus, at: string, paymentId?: string) {
@@ -346,7 +357,8 @@ export class PostgresBillingStore implements BillingStore {
       if (existing.length) return false;
       const reversed = await tx.query(
         `SELECT 1 FROM ${this.t("billing_reversals")} WHERE gateway = $1 AND payment_id = $2`,
-        [p.gateway, p.paymentId]);
+        [p.gateway, p.paymentId],
+      );
       if (reversed.length) throw new BillingConflict("Payment already reversed");
       const overlap = await tx.query(
         `SELECT 1 FROM ${this.t("billing_periods")}
@@ -395,7 +407,9 @@ export class PostgresBillingStore implements BillingStore {
       await this.lockPayment(tx, gateway, paymentId);
       await tx.query(
         `INSERT INTO ${this.t("billing_reversals")} (gateway, payment_id, reason, reversed_at)
-         VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`, [gateway, paymentId, reason, at]);
+         VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
+        [gateway, paymentId, reason, at],
+      );
       const rows = await tx.query(
         `UPDATE ${this.t("billing_periods")} SET revoked_at = $3, revoked_reason = $4
          WHERE gateway = $1 AND payment_id = $2 AND revoked_at IS NULL
@@ -498,7 +512,12 @@ export class PostgresBillingStore implements BillingStore {
     );
   }
 
-  async claimEvent(gateway: GatewayId, eventId: string, type: string, at: string): Promise<WebhookClaim> {
+  async claimEvent(
+    gateway: GatewayId,
+    eventId: string,
+    type: string,
+    at: string,
+  ): Promise<WebhookClaim> {
     const events = this.t("billing_events");
     const claimUntil = new Date(Date.parse(at) + WEBHOOK_CLAIM_MS).toISOString();
     const rows = await this.sql.query(
@@ -527,7 +546,13 @@ export class PostgresBillingStore implements BillingStore {
     );
   }
 
-  async finishEvent(gateway: GatewayId, eventId: string, attempt: number, outcome: string, at: string) {
+  async finishEvent(
+    gateway: GatewayId,
+    eventId: string,
+    attempt: number,
+    outcome: string,
+    at: string,
+  ) {
     await this.sql.query(
       `UPDATE ${this.t("billing_events")} SET processed_at = $4, outcome = $5, claim_until = NULL
        WHERE gateway = $1 AND event_id = $2 AND attempts = $3 AND processed_at IS NULL`,

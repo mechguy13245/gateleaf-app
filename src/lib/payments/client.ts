@@ -33,7 +33,15 @@ export type BillingSnapshot = {
 };
 
 export type ReturnState =
-  "checking" | "paid" | "processing" | "open" | "inactive" | "failed" | "signed_out" | "missing" | "error";
+  | "checking"
+  | "paid"
+  | "processing"
+  | "open"
+  | "inactive"
+  | "failed"
+  | "signed_out"
+  | "missing"
+  | "error";
 
 /** One set of words for every app, so customers see the same flow everywhere. */
 export const BILLING_COPY = {
@@ -82,10 +90,14 @@ export async function startCheckout(
       return errorMessage(response, "Checkout could not start. No payment was taken.");
     const launch = (await response.json()) as CheckoutLaunch;
     if (launch.razorpay) await openRazorpayCheckout(launch);
-    else window.location.assign(launch.url);
+    else if (launch.url) window.location.assign(launch.url);
+    else throw new Error("Missing checkout link");
     return null;
   } catch {
-    return { message: "Connection lost. Check your plan, then retry to resume checkout.", code: null };
+    return {
+      message: "Connection lost. Check your plan, then retry to resume checkout.",
+      code: null,
+    };
   }
 }
 
@@ -98,18 +110,21 @@ export async function openBillingPortal(): Promise<{
     const response = await fetch("/api/billing/portal", { method: "POST" });
     if (!response.ok)
       return errorMessage(response, "Billing is unavailable right now. Try again shortly.");
-    const management = (await response.json()) as { url: string } | { stopRenewal: true; subscriptionId: string };
+    const management = (await response.json()) as
+      { url: string } | { stopRenewal: true; subscriptionId: string };
     if ("url" in management) {
       window.location.assign(management.url);
       return null;
     }
-    if (!window.confirm("Stop renewal? You can keep using your plan through the paid month.")) return null;
+    if (!window.confirm("Stop renewal? You can keep using your plan through the paid month."))
+      return null;
     const cancelled = await fetch("/api/billing/portal", {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ subscriptionId: management.subscriptionId }),
     });
-    if (!cancelled.ok) return errorMessage(cancelled, "Your renewal could not be stopped. Try again shortly.");
+    if (!cancelled.ok)
+      return errorMessage(cancelled, "Your renewal could not be stopped. Try again shortly.");
     window.location.reload();
     return null;
   } catch {
@@ -142,6 +157,8 @@ export function useBillingStatus(enabled = true) {
 }
 
 type Outcome = {
+  live: boolean;
+  planId: string;
   status: "paid" | "processing" | "open" | "inactive" | "failed";
   planName: string;
   period: { startsAt: string; endsAt: string } | null;
@@ -177,7 +194,7 @@ export function useCheckoutReturn(checkoutId: string | null, _gatewayStatus: str
           const body = (await response.json()) as Outcome;
           if (stopped) return;
           setOutcome(body);
-          next = body.status;
+          next = body.status === "paid" && !body.period ? "processing" : body.status;
           // Only the authenticated server response determines the payment state.
         }
       } catch {

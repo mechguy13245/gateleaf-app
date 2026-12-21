@@ -53,7 +53,8 @@ export default function Pricing({
           <p className={styles.current} role="status">
             Your {current.planName} plan is active until{" "}
             {formatPlanDate(current.endsAt)}.{" "}
-            {status?.subscription?.cancelAtPeriodEnd || status?.subscription?.status === "cancelled"
+            {status?.subscription?.cancelAtPeriodEnd ||
+            status?.subscription?.status === "cancelled"
               ? "It won’t renew."
               : "It renews automatically."}
           </p>
@@ -68,24 +69,26 @@ export default function Pricing({
           {plans.map((plan) => {
             const id = plan.key;
             return (
-            <article
-              className={
-                plan.featured ? `${styles.plan} ${styles.featured}` : styles.plan
-              }
-              key={plan.key}
-              aria-label={`${plan.name} plan`}
-            >
-              <div className={styles.planHead}>
-                <h3>{plan.name}</h3>
-                {plan.featured && (
-                  <span className={styles.tag}>Featured plan</span>
-                )}
-              </div>
-              <p className={styles.planNote}>{plan.description}</p>
-              <p className={styles.price}>
-                <strong>{formatUsd(plan.priceCents)}</strong>
-                <span>/ month</span>
-              </p>
+              <article
+                className={
+                  plan.featured
+                    ? `${styles.plan} ${styles.featured}`
+                    : styles.plan
+                }
+                key={plan.key}
+                aria-label={`${plan.name} plan`}
+              >
+                <div className={styles.planHead}>
+                  <h3>{plan.name}</h3>
+                  {plan.featured && (
+                    <span className={styles.tag}>Featured plan</span>
+                  )}
+                </div>
+                <p className={styles.planNote}>{plan.description}</p>
+                <p className={styles.price}>
+                  <strong>{formatUsd(plan.priceCents)}</strong>
+                  <span>/ month</span>
+                </p>
                 {current?.planId === id ? (
                   <p className={styles.planNote}>Your current plan</p>
                 ) : available && status?.signedIn && !holdsPlan ? (

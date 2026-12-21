@@ -813,3 +813,10 @@ Numbered GL-090 to stay clear of the GL-031–GL-057+ block reserved for the par
 - **Implementation.** Added the provider adapters and eligibility policy to the shared payments core. Razorpay Standard Checkout returns to the same verification page. Account owners can stop renewal and retain the paid month. Existing Dodo subscriptions continue through their hosted portal.
 - **Acceptance.** The shared contract tests exercise USD checks, weighted selection, signed provider events, reconciliation, cancellation, refunds and disputes against local fixtures. The local production build on port 3126 passed a synthetic signed-in browser checkout with the Razorpay fixture. It returned with the Business plan active, handled a duplicate signed payment event, and stopped renewal while retaining the paid month. Razorpay merchant sandbox acceptance remains pending test credentials.
 - **Supersession.** Extends GL-090's Dodo checkout with eligible provider routing and preserves its USD-only rule, app-specific billing schema and test-mode isolation.
+
+## GL-092 — Production checkout and subscription confirmation
+
+- **Date and source.** On 21 December 2026 the user requested live Dodo USD billing and a branded confirmation for Gateleaf.
+- **Adopted behavior.** The landing page opens the selected plan in the app. The server requires Dodo approval for the app host before creating checkout. A verified paid period reveals the illustrated itinerary stamp. Reduced motion shows the completed illustration immediately. A return URL alone grants nothing.
+- **Evidence.** The shared billing contract suite covers verification, replays and reversals. Gateleaf billing tests exercise its schema. Sandbox purchases covered all three prices. Production checkout previews used USD. No live charge was made.
+- **Supersession.** Updates the local rollout described in GL-090 and GL-091. Production routes only to Dodo. Existing free access and limits remain unchanged.

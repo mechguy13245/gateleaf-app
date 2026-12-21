@@ -135,6 +135,7 @@ export class FakeDodo {
     idempotencyKey: string | null;
   }[] = [];
   firstPaymentDelayMs: number;
+  settlementGate?: Promise<void>;
   chargeCurrency: string | null;
   taxCents: number;
   private readonly retryDelays: number[];
@@ -312,7 +313,7 @@ export class FakeDodo {
       on_demand: false,
     };
     this.subscriptions.set(subscription.subscription_id, subscription);
-    const delayed = this.firstPaymentDelayMs > 0;
+    const delayed = !!this.settlementGate || this.firstPaymentDelayMs > 0;
     const payment = this.payment({
       status: delayed ? "processing" : "succeeded",
       checkout_session_id: session.id,
@@ -343,7 +344,8 @@ export class FakeDodo {
       session.payment_status = "succeeded";
       this.emit("payment.succeeded", "Payment", payment);
     };
-    if (delayed)
+    if (this.settlementGate) this.track(this.settlementGate.then(succeed));
+    else if (delayed)
       this.track(
         new Promise<void>((resolve) =>
           setTimeout(() => (succeed(), resolve()), this.firstPaymentDelayMs),
@@ -793,6 +795,10 @@ export class FakeDodo {
           payment_status: session.payment_status,
         },
       };
+    }
+    if (resource === "payments" && method === "GET" && !ref) {
+      const items = [...this.payments.values()].reverse().filter(p=>p.subscription_id === url.searchParams.get("subscription_id") && p.status==="succeeded");
+      return {status:200,body:{items}};
     }
     if (resource === "payments" && method === "GET" && ref) {
       const payment = this.payments.get(ref);

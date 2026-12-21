@@ -21,7 +21,7 @@ export default async function BillingReturn({
       <Link className="brand" href="/">
         Gateleaf
       </Link>
-      <CheckoutReturn
+      <CheckoutReturn key={value("checkout")}
         checkoutId={value("checkout")}
         gatewayStatus={value("status")}
       />

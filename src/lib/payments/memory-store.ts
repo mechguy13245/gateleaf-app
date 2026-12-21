@@ -53,7 +53,9 @@ export class MemoryBillingStore implements BillingStore {
   }
 
   private accountCheckouts(userId: string, live: boolean) {
-    return [...this.checkouts.values()].reverse().filter(c => c.userId === userId && c.live === live);
+    return [...this.checkouts.values()]
+      .reverse()
+      .filter((c) => c.userId === userId && c.live === live);
   }
 
   async latestCheckout(userId: string, live: boolean) {
@@ -64,9 +66,14 @@ export class MemoryBillingStore implements BillingStore {
   reserveCheckout(record: CheckoutRecord) {
     return this.exclusive(async () => {
       const current = await this.latestSubscription(record.userId, record.live);
-      if ((current && HOLDS_PLAN.has(current.status)) ||
-          await this.activePeriod(record.userId, record.createdAt, record.live)) return null;
-      const open = this.accountCheckouts(record.userId, record.live).find(c => c.status === "open");
+      if (
+        (current && HOLDS_PLAN.has(current.status)) ||
+        (await this.activePeriod(record.userId, record.createdAt, record.live))
+      )
+        return null;
+      const open = this.accountCheckouts(record.userId, record.live).find(
+        (c) => c.status === "open",
+      );
       if (open) return { ...open };
       if (this.checkouts.has(record.id)) throw new Error("Duplicate checkout ID");
       this.checkouts.set(record.id, { ...record });
@@ -91,7 +98,12 @@ export class MemoryBillingStore implements BillingStore {
   async setCheckoutStatus(id: string, status: CheckoutStatus, at: string, paymentId?: string) {
     const checkout = this.checkouts.get(id);
     if (checkout && checkout.status !== "paid") {
-      Object.assign(checkout, { status, paymentId: paymentId ?? null, launch: null, updatedAt: at });
+      Object.assign(checkout, {
+        status,
+        paymentId: paymentId ?? null,
+        launch: null,
+        updatedAt: at,
+      });
     }
   }
 
@@ -191,7 +203,12 @@ export class MemoryBillingStore implements BillingStore {
     this.customers.set(`${userId}:${gateway}:${live}`, customerId);
   }
 
-  async claimEvent(gateway: GatewayId, eventId: string, type: string, at: string): Promise<WebhookClaim> {
+  async claimEvent(
+    gateway: GatewayId,
+    eventId: string,
+    type: string,
+    at: string,
+  ): Promise<WebhookClaim> {
     const key = `${gateway}:${eventId}`;
     const now = Date.parse(at);
     const claimUntil = now + WEBHOOK_CLAIM_MS;
@@ -202,7 +219,14 @@ export class MemoryBillingStore implements BillingStore {
       event.claimUntil = claimUntil;
       return ++event.attempts;
     }
-    this.events.set(key, { type, receivedAt: at, processedAt: null, outcome: null, attempts: 1, claimUntil });
+    this.events.set(key, {
+      type,
+      receivedAt: at,
+      processedAt: null,
+      outcome: null,
+      attempts: 1,
+      claimUntil,
+    });
     return 1;
   }
 
@@ -211,7 +235,13 @@ export class MemoryBillingStore implements BillingStore {
     if (event?.attempts === attempt && !event.processedAt) event.claimUntil = 0;
   }
 
-  async finishEvent(gateway: GatewayId, eventId: string, attempt: number, outcome: string, at: string) {
+  async finishEvent(
+    gateway: GatewayId,
+    eventId: string,
+    attempt: number,
+    outcome: string,
+    at: string,
+  ) {
     const event = this.events.get(`${gateway}:${eventId}`);
     if (event?.attempts === attempt && !event.processedAt) {
       Object.assign(event, { processedAt: at, outcome, claimUntil: 0 });

@@ -1,0 +1,70 @@
+"use client";
+
+import { useEffect } from "react";
+import { PLAN_KEYS, type PlanKey } from "./types";
+
+const INTENT_KEY = "billing.pending-plan";
+const INTENT_TTL_MS = 30 * 60 * 1000;
+
+type Intent = { plan: PlanKey; expiresAt: number };
+
+function pendingPlan(): Intent | null {
+  try {
+    const raw = localStorage.getItem(INTENT_KEY);
+    if (!raw) return null;
+    const intent = JSON.parse(raw) as Partial<Intent>;
+    if (
+      intent.plan &&
+      PLAN_KEYS.includes(intent.plan) &&
+      typeof intent.expiresAt === "number" &&
+      intent.expiresAt > Date.now()
+    )
+      return { plan: intent.plan, expiresAt: intent.expiresAt };
+    localStorage.removeItem(INTENT_KEY);
+  } catch {
+    // Checkout and sign-in can still be opened independently.
+  }
+  return null;
+}
+
+/** Auth can complete in another tab, for example after email confirmation. */
+export function ResumeLandingCheckout({ enabled = true }: { enabled?: boolean }) {
+  useEffect(() => {
+    const intent = pendingPlan();
+    if (!enabled || !intent || !["/", "/account"].includes(location.pathname)) return;
+
+    const controller = new AbortController();
+    void fetch("/api/billing/status", { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const status = (await response.json()) as { signedIn?: boolean };
+        const pending = pendingPlan();
+        if (
+          controller.signal.aborted ||
+          !status.signedIn ||
+          pending?.plan !== intent.plan ||
+          pending.expiresAt !== intent.expiresAt
+        )
+          return;
+        localStorage.removeItem(INTENT_KEY);
+        location.replace("/billing?plan=" + encodeURIComponent(intent.plan));
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [enabled]);
+  return null;
+}
+
+export function rememberPlan(plan: PlanKey) {
+  try {
+    localStorage.setItem(
+      INTENT_KEY,
+      JSON.stringify({
+        plan,
+        expiresAt: Date.now() + INTENT_TTL_MS,
+      } satisfies Intent),
+    );
+  } catch {
+    // Reopen the plan manually if browser storage is disabled.
+  }
+}

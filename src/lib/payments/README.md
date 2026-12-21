@@ -58,7 +58,7 @@ retry handling and weighted routing.
 | `DODO_PAYMENTS_WEBHOOK_KEY`                                 | Secret `whsec_…` of **this app's** webhook endpoint.                                                                                                |
 | `DODO_PAYMENTS_ENVIRONMENT`                                 | `test_mode` (default) or `live_mode`.                                                                                                               |
 | `DODO_PAYMENTS_PRODUCT_STARTER`, `_BUSINESS`, `_ENTERPRISE` | This app's product IDs.                                                                                                                             |
-| `DODO_PAYMENTS_BRAND_ID`                                    | Optional. The app's brand; other brands' events are ignored early.                                                                                  |
+| `DODO_PAYMENTS_BRAND_ID`                                    | Required for live Dodo checkout. Other brands' events are ignored early.                                                                                  |
 | `BILLING_DATABASE_URL`                                      | Secret. The app's billing role in the shared Supabase database. Without it, local runs keep billing in memory and hosted runs keep checkout closed. |
 
 `lib/payments/cli/dodo-setup.ts` creates or reuses the brand, the three products
@@ -74,6 +74,21 @@ and the webhook endpoint for one app and writes these settings to a private file
 - Discount codes are off at checkout; the price check would reject discounted payments.
 - Leave plan changes off in the customer portal; prorated plan-change charges are
   not applied automatically (they are logged as rejected for review).
+
+## Production checkout
+
+Each landing page links to the matching app at `/billing?plan=starter`,
+`business` or `enterprise`. The app confirms the offer and signed-in account.
+Only the server holds the payment credentials. A visit alone creates no session.
+Use `PAYMENT_GATEWAYS=dodo:1` for a Dodo-only rollout.
+
+Register the landing site and app subdomain with the corresponding Dodo brand.
+The server checks the exact app host and brand status before starting live
+checkout. It caches the result for up to 60 seconds. The return screen waits
+for a verified paid period. Refreshing it performs no new credit grant.
+Status checks reconcile delayed checkout and subscription events. Webhooks
+remain necessary for changes while customers are away. Reversal records keep
+a delayed success delivery from restoring refunded access.
 
 ## Razorpay setup
 
@@ -109,7 +124,7 @@ Cashfree checkout.
 ## Storage
 
 `billingTablesSql(schema, role)` creates `billing_checkouts`, `billing_customers`,
-`billing_subscriptions`, `billing_periods` and `billing_events` in the app's own
+`billing_subscriptions`, `billing_periods`, `billing_reversals` and `billing_events` in the app's own
 schema with row security, and grants them only to the app's billing role. Each
 app commits the generated SQL as a migration. Apply it with an owner session,
 then give the billing role a login with a private password.

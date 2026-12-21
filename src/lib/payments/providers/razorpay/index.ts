@@ -169,6 +169,8 @@ export class RazorpayGateway implements PaymentGateway {
     return items.find((item) => item.subscription_id === sessionId && item.status === "paid" && item.payment_id)?.payment_id ?? null;
   }
 
+  latestPaymentId(subscriptionId: string) { return this.checkoutPaymentId(subscriptionId); }
+
   async getPayment(paymentId: string): Promise<GatewayPayment> {
     const raw = await this.request(`/payments/${encodeURIComponent(paymentId)}`, payment);
     if (raw.id !== paymentId) throw new GatewayError("Razorpay returned a different payment.", 502);

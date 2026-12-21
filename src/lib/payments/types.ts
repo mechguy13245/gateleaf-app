@@ -133,6 +133,7 @@ export type GatewayPayment = {
   metadata: Record<string, string>;
   /** Sum of succeeded refunds, in the payment currency's smallest unit. */
   refundedCents: number;
+  refundIds?: string[];
   /** A dispute was lost or accepted. */
   disputeLost: boolean;
   createdAt: string;
@@ -157,6 +158,7 @@ export type GatewayEvent = {
   occurredAt: string;
   paymentId: string | null;
   disputeId?: string;
+  refundId?: string;
   subscriptionId: string | null;
   brandId: string | null;
 };
@@ -172,6 +174,8 @@ export interface PaymentGateway {
   createCheckout(input: GatewayCheckoutInput): Promise<CheckoutLaunch & { sessionId: string }>;
   /** The payment created by a checkout session, or null while the customer is still paying. */
   checkoutPaymentId(sessionId: string): Promise<string | null>;
+  approvedForCheckout?(host: string): Promise<boolean>;
+  latestPaymentId?(subscriptionId: string): Promise<string | null>;
   getPayment(paymentId: string): Promise<GatewayPayment>;
   getSubscription(subscriptionId: string): Promise<GatewaySubscription>;
   /** A short-lived link to the gateway's hosted billing portal. */
@@ -211,10 +215,20 @@ export interface BillingStore {
   /** Return the existing open checkout or reserve the new one, atomically with the plan check. */
   reserveCheckout(record: CheckoutRecord): Promise<CheckoutRecord | null>;
   latestCheckout(userId: string, live: boolean): Promise<CheckoutRecord | null>;
-  setCheckoutSession(id: string, sessionId: string, launch: CheckoutLaunch, at: string): Promise<boolean>;
+  setCheckoutSession(
+    id: string,
+    sessionId: string,
+    launch: CheckoutLaunch,
+    at: string,
+  ): Promise<boolean>;
   /** Abandon an unpublished attempt only if a concurrent writer has not published it. */
   abandonCheckout(id: string, at: string): Promise<void>;
-  setCheckoutStatus(id: string, status: CheckoutStatus, at: string, paymentId?: string): Promise<void>;
+  setCheckoutStatus(
+    id: string,
+    status: CheckoutStatus,
+    at: string,
+    paymentId?: string,
+  ): Promise<void>;
   getCheckout(id: string): Promise<CheckoutRecord | null>;
   findCheckoutBySession(gateway: GatewayId, sessionId: string): Promise<CheckoutRecord | null>;
   /**
@@ -248,5 +262,11 @@ export interface BillingStore {
   /** Claims a delivery and returns the attempt number for guarded completion. */
   claimEvent(gateway: GatewayId, eventId: string, type: string, at: string): Promise<WebhookClaim>;
   releaseEvent(gateway: GatewayId, eventId: string, attempt: number): Promise<void>;
-  finishEvent(gateway: GatewayId, eventId: string, attempt: number, outcome: string, at: string): Promise<void>;
+  finishEvent(
+    gateway: GatewayId,
+    eventId: string,
+    attempt: number,
+    outcome: string,
+    at: string,
+  ): Promise<void>;
 }

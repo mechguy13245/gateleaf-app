@@ -1,4 +1,6 @@
 "use client";
+
+import { ResumeLandingCheckout } from "@/lib/payments/landing-checkout";
 import {
   useEffect,
   useLayoutEffect,
@@ -1780,6 +1782,7 @@ export default function Gateleaf() {
           </form>
         </Modal>
       )}
+      <ResumeLandingCheckout enabled={!!active} />
       {dialog === "pricing" && (
         <Pricing
           close={() => {

@@ -7,7 +7,12 @@ import type { BillingStore, PaymentGateway, Plan } from "./types";
 
 export { definePlans, formatUsd, MONTHLY_PLANS } from "./catalog";
 export { DODO_ENV, DODO_WEBHOOK_EVENTS, DodoGateway, dodoConfigFromEnv } from "./dodo";
-export { RAZORPAY_ENV, RAZORPAY_WEBHOOK_EVENTS, RazorpayGateway, razorpayConfigFromEnv } from "./providers/razorpay";
+export {
+  RAZORPAY_ENV,
+  RAZORPAY_WEBHOOK_EVENTS,
+  RazorpayGateway,
+  razorpayConfigFromEnv,
+} from "./providers/razorpay";
 export { BILLING_PATHS, billingRoutes, type BillingRouteOptions } from "./http";
 export { MemoryBillingStore, type PeriodHooks } from "./memory-store";
 export {
@@ -41,7 +46,11 @@ export const BILLING_ENV = {
  */
 export function billingStorage(env: Env = process.env): "postgres" | "memory" | "unavailable" {
   if (env[BILLING_ENV.database]?.trim()) return "postgres";
-  return env.VERCEL ? "unavailable" : "memory";
+  return env.VERCEL ||
+    env.DODO_PAYMENTS_ENVIRONMENT === "live_mode" ||
+    env.RAZORPAY_KEY_ID?.startsWith("rzp_live_")
+    ? "unavailable"
+    : "memory";
 }
 
 /** Gateways with complete credentials, in routing order. */
@@ -76,6 +85,13 @@ export function createBilling(options: {
   const env = options.env ?? process.env;
   return new BillingService({
     app: options.app,
+    checkoutHost: (
+      {
+        vidlash: "app.vidlash.si",
+        gateleaf: "gateleaf-app.vercel.app",
+        siftwake: "siftwake-app.vercel.app",
+      } as Record<string, string>
+    )[options.app],
     plans: options.plans,
     store: options.store,
     gateways: gatewaysFromEnv(env, options.log),

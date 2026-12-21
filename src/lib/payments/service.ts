@@ -40,6 +40,7 @@ export class BillingError extends Error {
 export type BillingOptions = {
   /** Short app ID sent as checkout metadata: "vidlash", "gateleaf" or "siftwake". */
   app: string;
+  checkoutHost?: string;
   plans: readonly Plan[];
   store: BillingStore;
   /** Fully configured gateways only. An empty list keeps checkout closed. */
@@ -84,6 +85,7 @@ export type BillingStatus = {
 
 export type CheckoutOutcome = {
   checkoutId: string;
+  live: boolean;
   status: "paid" | "processing" | "open" | "failed" | "inactive";
   planId: string;
   planName: string;
@@ -98,6 +100,8 @@ const silent: BillingLog = () => {};
 
 export class BillingService {
   readonly app: string;
+  private readonly checkoutHost?: string;
+  private readonly reconciled = new Map<string, number>();
   readonly plans: readonly Plan[];
   readonly store: BillingStore;
   readonly live: boolean;
@@ -111,6 +115,7 @@ export class BillingService {
 
   constructor(options: BillingOptions) {
     this.app = options.app;
+    this.checkoutHost = options.checkoutHost;
     this.plans = options.plans;
     this.store = options.store;
     this.gateways = options.gateways;
@@ -146,6 +151,62 @@ export class BillingService {
     );
   }
 
+  private async eligibleGateways() {
+    const allowed = await Promise.all(
+      this.gateways.map(async (gateway) => {
+        if ((this.weights.get(gateway.id) ?? 0) === 0) return false;
+        if (!this.checkoutHost || !gateway.live || !gateway.approvedForCheckout) return true;
+        return gateway.approvedForCheckout(this.checkoutHost);
+      }),
+    );
+    return this.gateways.filter((_, i) => allowed[i]);
+  }
+
+  async canCheckout() {
+    return (await this.eligibleGateways()).some((gateway) =>
+      this.plans.every((plan) => gateway.productId(plan)),
+    );
+  }
+
+  /** Repair missed renewals, refunds and cancellations on a billing visit. */
+  private async reconcile(userId: string) {
+    const now = this.now().getTime();
+    if ((this.reconciled.get(userId) ?? 0) > now) return;
+    if (this.reconciled.size >= 1000) this.reconciled.clear();
+    this.reconciled.set(userId, now + 60_000);
+    try {
+      const current = await this.store.activePeriod(userId, this.at(), this.live);
+      const subscription = current
+        ? await this.store.getSubscription(current.gateway, current.subscriptionId)
+        : await this.store.latestSubscription(userId, this.live);
+      if (!subscription) return;
+      const provider = this.gateway(subscription.gateway);
+      if (!provider) return;
+      const id =
+        current?.paymentId ??
+        (HOLDS_PLAN.includes(subscription.status)
+          ? await provider.latestPaymentId?.(subscription.subscriptionId)
+          : null);
+      if (id) {
+        const payment = await provider.getPayment(id);
+        if (
+          payment.subscriptionId === subscription.subscriptionId &&
+          payment.customerId === subscription.customerId
+        ) {
+          if (!current || payment.disputeLost || payment.refundedCents >= payment.totalCents) {
+            await this.applyPayment(provider, payment);
+          }
+        }
+      }
+      if (now - Date.parse(subscription.syncedAt) >= 60_000) {
+        await this.syncSubscription(provider, subscription.subscriptionId);
+      }
+    } catch {
+      this.reconciled.delete(userId);
+      this.log("warn", "Billing reconciliation deferred");
+    }
+  }
+
   async status(userId: string | null): Promise<BillingStatus> {
     const plans = this.plans.map((plan) => ({
       id: plan.id,
@@ -156,7 +217,7 @@ export class BillingService {
       interval: "month" as const,
     }));
     const base = {
-      checkoutAvailable: this.checkoutAvailable,
+      checkoutAvailable: await this.canCheckout(),
       live: this.live,
       plans,
     };
@@ -170,6 +231,7 @@ export class BillingService {
         this.log("warn", "Checkout reconciliation deferred", { checkout: latest.id });
       });
     }
+    await this.reconcile(userId);
     const period = await this.store.activePeriod(userId, this.at(), this.live);
     // Show the subscription behind the paid month, not a duplicate awaiting refund.
     const subscription =
@@ -199,7 +261,9 @@ export class BillingService {
             currentPeriodEnd: subscription.currentPeriodEnd,
           }
         : null,
-      canManage: !!customer || (!!gateway?.stopRenewal && !!subscription && HOLDS_PLAN.includes(subscription.status)),
+      canManage:
+        !!customer ||
+        (!!gateway?.stopRenewal && !!subscription && HOLDS_PLAN.includes(subscription.status)),
     };
   }
 
@@ -233,8 +297,20 @@ export class BillingService {
         "You already have a plan. Manage or cancel it from billing.",
       );
     }
+    if (
+      this.live &&
+      this.checkoutHost &&
+      new URL(input.cancelUrl).origin !== "https://" + this.checkoutHost
+    ) {
+      throw new BillingError(
+        503,
+        "checkout_unavailable",
+        "Open billing on the official app domain.",
+      );
+    }
+    const eligible = await this.eligibleGateways();
     const gateway = pickGateway(
-      this.gateways.filter((candidate) => candidate.productId(plan)),
+      eligible.filter((candidate) => candidate.productId(plan)),
       this.weights,
       this.random,
     );
@@ -259,13 +335,21 @@ export class BillingService {
       createdAt: at,
       updatedAt: at,
     };
-    const busy = new BillingError(409, "checkout_pending",
-      "An existing checkout is being confirmed. Check your plan again before paying.");
+    const busy = new BillingError(
+      409,
+      "checkout_pending",
+      "An existing checkout is being confirmed. Check your plan again before paying.",
+    );
     // Never hold a database transaction across the network. Only the owner of
     // an unpublished reservation may return its link to a browser.
     for (let tries = 0; ; tries++) {
       const previous = await this.store.reserveCheckout(record);
-      if (!previous) throw new BillingError(409, "already_subscribed", "You already have a plan. Manage it from billing.");
+      if (!previous)
+        throw new BillingError(
+          409,
+          "already_subscribed",
+          "You already have a plan. Manage it from billing.",
+        );
       if (previous.id === record.id) break;
       if (tries > 1) throw busy;
       const age = this.now().getTime() - Date.parse(previous.updatedAt);
@@ -275,7 +359,7 @@ export class BillingService {
         continue;
       }
       const provider = this.gateway(previous.gateway);
-      if (!provider) throw busy;
+      if (!provider || !eligible.includes(provider)) throw busy;
       const outcome = await this.confirmCheckout(input.user.id, previous.id, true);
       if (outcome.status === "failed") continue;
       if (outcome.status !== "open") throw busy;
@@ -290,8 +374,11 @@ export class BillingService {
         continue;
       }
       if (previous.planId !== plan.id) {
-        throw new BillingError(409, "other_checkout",
-          `You have an open ${this.plan(previous.planId)?.name ?? ""} checkout. Resume it or wait for it to expire before choosing another plan.`);
+        throw new BillingError(
+          409,
+          "other_checkout",
+          `You have an open ${this.plan(previous.planId)?.name ?? ""} checkout. Resume it or wait for it to expire before choosing another plan.`,
+        );
       }
       if (!previous.launch?.url || (this.weights.get(previous.gateway) ?? 0) === 0) throw busy;
       return { ...previous.launch, checkoutId: previous.id };
@@ -328,8 +415,12 @@ export class BillingService {
         "Checkout could not start. No payment was taken. Try again shortly.",
       );
     }
-    const launch = { url: session.url, ...(session.razorpay ? { razorpay: session.razorpay } : {}) };
-    if (!await this.store.setCheckoutSession(record.id, session.sessionId, launch, this.at())) throw busy;
+    const launch = {
+      url: session.url,
+      ...(session.razorpay ? { razorpay: session.razorpay } : {}),
+    };
+    if (!(await this.store.setCheckoutSession(record.id, session.sessionId, launch, this.at())))
+      throw busy;
     this.log("info", "Checkout started", {
       gateway: gateway.id,
       checkout: record.id,
@@ -343,7 +434,11 @@ export class BillingService {
    * Called by the return page. Reads the checkout back from the gateway and
    * applies a succeeded payment, so access does not wait for the webhook.
    */
-  async confirmCheckout(userId: string, checkoutId: string, force = false): Promise<CheckoutOutcome> {
+  async confirmCheckout(
+    userId: string,
+    checkoutId: string,
+    force = false,
+  ): Promise<CheckoutOutcome> {
     let checkout = await this.store.getCheckout(checkoutId);
     if (!checkout || checkout.userId !== userId || checkout.live !== this.live) {
       throw new BillingError(404, "checkout_not_found", "This checkout was not found.");
@@ -365,7 +460,8 @@ export class BillingService {
         status = "processing";
         if (payment.status === "succeeded") {
           await this.applyPayment(gateway, payment);
-          if (payment.disputeLost || payment.refundedCents >= payment.totalCents) status = "inactive";
+          if (payment.disputeLost || payment.refundedCents >= payment.totalCents)
+            status = "inactive";
         } else if (payment.status === "failed" || payment.status === "cancelled") {
           await this.store.setCheckoutStatus(checkoutId, "failed", this.at());
           status = "failed";
@@ -376,16 +472,30 @@ export class BillingService {
     let period: PaidPeriod | null = null;
     if (checkout.status === "paid") {
       // A different purchase by the same user cannot validate an old receipt.
-      period = checkout.paymentId ? await this.store.findPeriod(checkout.gateway, checkout.paymentId) : null;
+      period = checkout.paymentId
+        ? await this.store.findPeriod(checkout.gateway, checkout.paymentId)
+        : null;
       const now = this.now().getTime();
-      status = !period || period.revokedAt || period.userId !== userId || period.live !== this.live ||
-        period.planId !== checkout.planId || Date.parse(period.endsAt) <= now
-        ? "inactive" : Date.parse(period.startsAt) > now ? "processing" : "paid";
+      status =
+        !period ||
+        period.revokedAt ||
+        period.userId !== userId ||
+        period.live !== this.live ||
+        period.planId !== checkout.planId ||
+        Date.parse(period.endsAt) <= now
+          ? "inactive"
+          : Date.parse(period.startsAt) > now
+            ? "processing"
+            : "paid";
     }
     return {
-      checkoutId, status, planId: checkout.planId,
+      checkoutId,
+      live: this.live,
+      status,
+      planId: checkout.planId,
       planName: plan?.name ?? checkout.planId,
-      period: status === "paid" && period ? { startsAt: period.startsAt, endsAt: period.endsAt } : null,
+      period:
+        status === "paid" && period ? { startsAt: period.startsAt, endsAt: period.endsAt } : null,
     };
   }
 
@@ -394,7 +504,8 @@ export class BillingService {
     const subscription = await this.managedSubscription(userId);
     const gateway = subscription
       ? this.gateway(subscription.gateway)
-      : this.gateways.find((candidate) => candidate.live === this.live && candidate.portalUrl) ?? null;
+      : (this.gateways.find((candidate) => candidate.live === this.live && candidate.portalUrl) ??
+        null);
     const customerId = gateway ? await this.store.getCustomer(userId, gateway.id, this.live) : null;
     if (!gateway?.portalUrl || !customerId) {
       throw new BillingError(
@@ -420,7 +531,8 @@ export class BillingService {
 
   private async managedSubscription(userId: string) {
     const period = await this.store.activePeriod(userId, this.at(), this.live);
-    const current = period && await this.store.getSubscription(period.gateway, period.subscriptionId);
+    const current =
+      period && (await this.store.getSubscription(period.gateway, period.subscriptionId));
     return current ?? this.store.latestSubscription(userId, this.live);
   }
 
@@ -437,7 +549,11 @@ export class BillingService {
     const subscription = await this.managedSubscription(userId);
     const gateway = subscription && this.gateway(subscription.gateway);
     if (!subscription || !gateway?.stopRenewal || subscription.subscriptionId !== subscriptionId) {
-      throw new BillingError(404, "no_billing_account", "There is no renewable plan for this sign-in.");
+      throw new BillingError(
+        404,
+        "no_billing_account",
+        "There is no renewable plan for this sign-in.",
+      );
     }
     if (HOLDS_PLAN.includes(subscription.status)) {
       const syncedAt = this.at();
@@ -504,7 +620,8 @@ export class BillingService {
       case "payment.succeeded": {
         if (!event.paymentId) throw new GatewayError("Success event lacks a payment ID.", 502);
         const payment = await gateway.getPayment(event.paymentId);
-        if (payment.status !== "succeeded") throw new GatewayError("Payment is not confirmed yet.", 502);
+        if (payment.status !== "succeeded")
+          throw new GatewayError("Payment is not confirmed yet.", 502);
         return this.applyPayment(gateway, payment);
       }
       case "payment.failed":
@@ -515,7 +632,13 @@ export class BillingService {
       case "dispute.lost":
       case "dispute.accepted":
         if (!event.paymentId) return "ignored: no payment";
-        return this.applyReversal(gateway, event.paymentId, event.type, event.disputeId);
+        return this.applyReversal(
+          gateway,
+          event.paymentId,
+          event.type,
+          event.disputeId,
+          event.refundId,
+        );
       default:
         if (event.type.startsWith("subscription.") && event.subscriptionId) {
           return this.syncSubscription(gateway, event.subscriptionId);
@@ -547,7 +670,9 @@ export class BillingService {
         tagged &&
         tagged.gateway === gateway.id &&
         tagged.live === gateway.live &&
-        (!tagged.sessionId || !payment.checkoutSessionId || tagged.sessionId === payment.checkoutSessionId) &&
+        (!tagged.sessionId ||
+          !payment.checkoutSessionId ||
+          tagged.sessionId === payment.checkoutSessionId) &&
         tagged.userId === payment.metadata.user_id
       ) {
         return { userId: tagged.userId, checkout: tagged };
@@ -570,8 +695,13 @@ export class BillingService {
     }
     const existing = await this.store.findPeriod(gateway.id, payment.paymentId);
     if (existing) {
-      if (existing.live !== gateway.live || existing.subscriptionId !== payment.subscriptionId ||
-          existing.customerId !== payment.customerId || existing.revokedAt) return "ignored: inconsistent or reversed payment";
+      if (
+        existing.live !== gateway.live ||
+        existing.subscriptionId !== payment.subscriptionId ||
+        existing.customerId !== payment.customerId ||
+        existing.revokedAt
+      )
+        return "ignored: inconsistent or reversed payment";
       // A retry after a partial failure still links the subscription to its account.
       if (!(await this.store.getSubscription(gateway.id, existing.subscriptionId))) {
         await this.store.saveCustomer(
@@ -582,7 +712,13 @@ export class BillingService {
         );
         const syncedAt = this.at();
         const current = await gateway.getSubscription(existing.subscriptionId);
-        await this.saveSubscriptionState(gateway, current, existing.userId, existing.planId, syncedAt);
+        await this.saveSubscriptionState(
+          gateway,
+          current,
+          existing.userId,
+          existing.planId,
+          syncedAt,
+        );
       }
       await this.markCheckoutPaid(gateway, payment);
       return "duplicate payment";
@@ -592,16 +728,20 @@ export class BillingService {
     const syncedAt = this.at();
     const subscription = await gateway.getSubscription(payment.subscriptionId);
     const linked = await this.store.getSubscription(gateway.id, payment.subscriptionId);
-    if (!payment.customerId || subscription.customerId !== payment.customerId ||
-        (linked && (linked.userId !== owner.userId || linked.live !== gateway.live)) ||
-        (subscription.metadata.app && subscription.metadata.app !== this.app) ||
-        (subscription.metadata.user_id && subscription.metadata.user_id !== owner.userId)) {
+    if (
+      !payment.customerId ||
+      subscription.customerId !== payment.customerId ||
+      (linked && (linked.userId !== owner.userId || linked.live !== gateway.live)) ||
+      (subscription.metadata.app && subscription.metadata.app !== this.app) ||
+      (subscription.metadata.user_id && subscription.metadata.user_id !== owner.userId)
+    ) {
       return "rejected: inconsistent payment owner";
     }
     const key = gateway.planKeyForProduct(subscription.productId);
     const plan = key ? this.plans.find((candidate) => candidate.key === key) : null;
     if (!plan) return "ignored: not this app's product";
-    if (owner.checkout && owner.checkout.planId !== plan.id) return "ignored: plan does not match checkout";
+    if (owner.checkout && owner.checkout.planId !== plan.id)
+      return "ignored: plan does not match checkout";
     const reject = (reason: string) => {
       this.log("error", "Payment not applied", {
         gateway: gateway.id,
@@ -613,6 +753,8 @@ export class BillingService {
     if (payment.currency !== CURRENCY) {
       return reject(`charged in ${payment.currency}, expected ${CURRENCY}`);
     }
+    if (!payment.settlementCurrency)
+      throw new GatewayError("Settlement currency not yet confirmed.", 502);
     if (payment.settlementCurrency !== CURRENCY) return reject("USD settlement not confirmed");
     const preTax = payment.totalCents - payment.taxCents;
     if (preTax !== plan.priceCents) {
@@ -623,7 +765,9 @@ export class BillingService {
     if (payment.chargeType && payment.chargeType !== "new" && payment.chargeType !== "renewal") {
       return reject(`unsupported ${payment.chargeType} charge`);
     }
-    const service = payment.servicePeriods.find(item => item.subscriptionId === payment.subscriptionId);
+    const service = payment.servicePeriods.find(
+      (item) => item.subscriptionId === payment.subscriptionId,
+    );
     if (!service) throw new GatewayError("The payment has no confirmed service period yet.", 502);
     const days = (Date.parse(service.endsAt) - Date.parse(service.startsAt)) / DAY_MS;
     if (!(days >= 27 && days <= 32)) {
@@ -678,8 +822,12 @@ export class BillingService {
     if (!payment?.checkoutSessionId) return "ignored: no checkout";
     const checkout = await this.store.findCheckoutBySession(gateway.id, payment.checkoutSessionId);
     if (!checkout || checkout.live !== gateway.live) return "ignored: not this app's payment";
-    if (payment.status === "processing" || payment.status === "other") throw new GatewayError("Failure not confirmed.", 502);
-    if (checkout.status === "open" && (payment.status === "failed" || payment.status === "cancelled")) {
+    if (payment.status === "processing" || payment.status === "other")
+      throw new GatewayError("Failure not confirmed.", 502);
+    if (
+      checkout.status === "open" &&
+      (payment.status === "failed" || payment.status === "cancelled")
+    ) {
       const current = await gateway.checkoutPaymentId(payment.checkoutSessionId);
       if (current && current !== paymentId) return "ignored: superseded payment attempt";
       await this.store.setCheckoutStatus(checkout.id, "failed", this.at());
@@ -689,11 +837,22 @@ export class BillingService {
   }
 
   /** Full refunds and lost disputes end the paid month they paid for. */
-  private async applyReversal(gateway: PaymentGateway, paymentId: string, type: string, disputeId?: string) {
+  private async applyReversal(
+    gateway: PaymentGateway,
+    paymentId: string,
+    type: string,
+    disputeId?: string,
+    refundId?: string,
+  ) {
     const payment = await gateway.getPayment(paymentId);
-    const lost = payment.disputeLost || !!(disputeId && await gateway.isLostDispute?.(disputeId, paymentId));
+    const lost =
+      payment.disputeLost || !!(disputeId && (await gateway.isLostDispute?.(disputeId, paymentId)));
     if (!lost && payment.refundedCents < payment.totalCents) {
-      if (type !== "refund.succeeded" || !payment.refundedCents) {
+      if (
+        type !== "refund.succeeded" ||
+        !payment.refundedCents ||
+        (refundId && payment.refundIds && !payment.refundIds.includes(refundId))
+      ) {
         throw new GatewayError("Reversal is not visible at the gateway yet.", 502);
       }
       return "partial refund; access kept";
@@ -703,7 +862,7 @@ export class BillingService {
 
   private async reverseVerified(gateway: PaymentGateway, payment: GatewayPayment, lost: boolean) {
     const period = await this.store.findPeriod(gateway.id, payment.paymentId);
-    if (period ? period.live !== gateway.live : !await this.owner(gateway, payment)) {
+    if (period ? period.live !== gateway.live : !(await this.owner(gateway, payment))) {
       return "ignored: not this app's payment";
     }
     if (period?.revokedAt) return "already revoked";
@@ -711,7 +870,10 @@ export class BillingService {
     // A reversal may arrive before the success worker commits its grant.
     const revoked = await this.store.revokePeriod(gateway.id, payment.paymentId, reason, this.at());
     if (!period && payment.checkoutSessionId) {
-      const checkout = await this.store.findCheckoutBySession(gateway.id, payment.checkoutSessionId);
+      const checkout = await this.store.findCheckoutBySession(
+        gateway.id,
+        payment.checkoutSessionId,
+      );
       if (checkout && checkout.live === gateway.live) {
         await this.store.setCheckoutStatus(checkout.id, "paid", this.at(), payment.paymentId);
       }
@@ -766,7 +928,8 @@ export class BillingService {
     }
     // The first payment links the subscription to its checkout and account.
     if (!userId) return "deferred: waiting for the first payment";
-    if (subscription.customerId) await this.store.saveCustomer(userId, gateway.id, gateway.live, subscription.customerId);
+    if (subscription.customerId)
+      await this.store.saveCustomer(userId, gateway.id, gateway.live, subscription.customerId);
     await this.saveSubscriptionState(gateway, subscription, userId, plan.id, syncedAt);
     return `subscription ${subscription.status}${subscription.cancelAtPeriodEnd ? " (cancels at period end)" : ""}`;
   }
