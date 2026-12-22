@@ -37,6 +37,10 @@ for (const width of [1280, 390, 320]) {
       const plan = dialog.getByRole("article", { name: `${name} plan` });
       await expect(plan.getByText(price, { exact: true })).toBeVisible();
       await expect(plan).toContainText("/ month");
+      await expect(plan.getByRole("link", { name: `Checkout ${name}` })).toHaveAttribute(
+        "href",
+        `/billing/start?plan=${name.toLowerCase()}`,
+      );
     }
     await expect(
       dialog.getByRole("article", { name: "Business plan" }),
@@ -46,10 +50,7 @@ for (const width of [1280, 390, 320]) {
     );
     await expect(dialog).not.toContainText("₹");
     await expect(dialog).not.toContainText("per trip");
-    await expect(
-      dialog.getByText("Checkout isn't available yet."),
-    ).toBeVisible();
-    await expect(dialog).toContainText("No payment was taken.");
+    await expect(dialog.getByRole("link", { name: /^Buy .* credits$/ })).toHaveCount(0);
     expect(
       await dialog.evaluate(
         (element) => element.scrollWidth <= element.clientWidth,
@@ -95,3 +96,15 @@ for (const unavailable of [false, true]) {
     await expect(dialog).toHaveCount(0);
   });
 }
+
+test("one pricing click opens the checkout handoff and takes a guest to sign-in", async ({ page }) => {
+  const plans: string[] = [];
+  await page.route("**/api/billing/checkout", async (route) => {
+    plans.push(route.request().postDataJSON().planId);
+    await route.continue();
+  });
+  await page.goto("/#pricing");
+  await page.getByRole("link", { name: "Checkout Business", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Welcome back" })).toBeVisible();
+  expect(plans).toEqual(["business"]);
+});
