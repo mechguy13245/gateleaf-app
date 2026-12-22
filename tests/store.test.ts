@@ -146,6 +146,9 @@ test("empty guest state, same-origin enforcement, invalid input, auth and logout
     );
   }
   assert.equal(sameOrigin(new Request(url, { headers: { origin } })), true);
+  const branded = "https://app.gateleaf.org";
+  assert.equal(sameOrigin(new Request(branded + "/api/workspace", { headers: { origin: branded } })), true);
+  assert.equal(sameOrigin(new Request(branded + "/api/workspace", { headers: { origin } })), false);
   assert.equal(
     sameOrigin(
       new Request("http://invalid.example", {

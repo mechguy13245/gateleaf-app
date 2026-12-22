@@ -832,3 +832,7 @@ On 22 December 2026 the user requested a direct handoff to Dodo and a loader. Th
 ## GL-095 — Payment action labels and blocked checkout
 
 On 22 December 2026 the user requested clearer checkout actions. Monthly plans use “Get started” and subscriber credit packs use “Buy now.” The checkout handoff explains a live website review before sending a guest to sign-in, and provides billing support if payment cannot proceed. This extends GL-094.
+
+## GL-096 — Branded Gateleaf app address
+
+On 22 December 2026 the user added `app.gateleaf.org` and asked the marketing site to send visitors there. Gateleaf accepts same-origin workspace and Google sign-in requests on the branded host and continues to recognize the configured Vercel host. New live checkout uses the branded host and requires Dodo approval for it. Existing account records, callbacks and webhook routes remain available.

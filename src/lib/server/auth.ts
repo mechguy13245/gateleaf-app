@@ -19,6 +19,8 @@ type Credentials = {
   salt: string;
   verifier: string;
 };
+export const GATELEAF_APP_ORIGIN = "https://app.gateleaf.org";
+
 const sessionSeconds = 7 * 24 * 60 * 60;
 const googleFlowMs = 10 * 60000;
 const googleEraseMs = 10 * 60000;
@@ -27,6 +29,8 @@ const tokenPattern = /^[a-zA-Z0-9_-]{43}$/;
 export function expectedOrigin(req: Request): string | null {
   const configured = process.env.GATELEAF_ORIGIN;
   const url = new URL(req.url);
+  // Keep existing links and sessions working on the configured deployment host.
+  if (url.origin === GATELEAF_APP_ORIGIN) return GATELEAF_APP_ORIGIN;
   // Next can normalize a local URL to localhost. The incoming Host preserves the
   // address used by the browser. Neither forwarded-host nor forwarded-proto is trusted.
   const origin = new URL(

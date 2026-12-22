@@ -3,15 +3,15 @@ import {
   BillingError,
   billingRoutes,
   billingStorage,
-  createBilling,
+  gatewaysFromEnv,
   definePlans,
   MemoryBillingStore,
   nodePgClient,
   PostgresBillingStore,
   type BillingLog,
-  type BillingService,
+  BillingService,
 } from "@/lib/payments";
-import { currentUser, expectedOrigin } from "./auth";
+import { currentUser, expectedOrigin, GATELEAF_APP_ORIGIN } from "./auth";
 import { postgresConnectionOptions } from "./postgres-config";
 
 // Gateleaf's wiring of the shared payments core (src/lib/payments). Billing
@@ -67,7 +67,15 @@ async function build(): Promise<BillingService> {
     });
     store = new PostgresBillingStore(nodePgClient(pool), "gateleaf");
   }
-  return createBilling({ app: "gateleaf", plans: GATELEAF_PLANS, store, log });
+  return new BillingService({
+    app: "gateleaf",
+    checkoutHost: new URL(GATELEAF_APP_ORIGIN).hostname,
+    plans: GATELEAF_PLANS,
+    gateways: gatewaysFromEnv(process.env, log),
+    store,
+    routing: process.env.PAYMENT_GATEWAYS,
+    log,
+  });
 }
 
 /** The configured billing service, created once per server instance. */
