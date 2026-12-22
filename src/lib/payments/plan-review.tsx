@@ -83,7 +83,7 @@ export function PlanReview({
             <Link
               className={css.action}
               href={"/billing/start?plan=" + selected}
-              aria-label={pack ? `Buy ${pack.name} now` : `Get started with ${plan?.name}`}
+              aria-label={pack ? `Buy now · ${pack.name}` : `Get started with ${plan?.name}`}
             >
               {pack ? "Buy now" : "Get started"}
             </Link>

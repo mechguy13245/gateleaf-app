@@ -16,7 +16,7 @@ export function CreditPackCards() {
             <a
               className={css.action}
               href={"/billing/start?plan=" + pack.id}
-              aria-label={`Buy ${pack.name} now`}
+              aria-label={`Buy now · ${pack.name}`}
             >
               Buy now
             </a>

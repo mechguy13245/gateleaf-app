@@ -50,7 +50,7 @@ for (const width of [1280, 390, 320]) {
     );
     await expect(dialog).not.toContainText("₹");
     await expect(dialog).not.toContainText("per trip");
-    await expect(dialog.getByRole("link", { name: /^Buy .* credits(?: now)?$/ })).toHaveCount(0);
+    await expect(dialog.getByRole("link", { name: /^Buy now/ })).toHaveCount(0);
     expect(
       await dialog.evaluate(
         (element) => element.scrollWidth <= element.clientWidth,
