@@ -820,3 +820,7 @@ Numbered GL-090 to stay clear of the GL-031–GL-057+ block reserved for the par
 - **Adopted behavior.** The landing page opens the selected plan in the app. The server requires Dodo approval for the app host before creating checkout. A verified paid period reveals the illustrated itinerary stamp. Reduced motion shows the completed illustration immediately. A return URL alone grants nothing.
 - **Evidence.** The shared billing contract suite covers verification, replays and reversals. Gateleaf billing tests exercise its schema. Sandbox purchases covered all three prices. Production checkout previews used USD. No live charge was made.
 - **Supersession.** Updates the local rollout described in GL-090 and GL-091. Production routes only to Dodo. Existing free access and limits remain unchanged.
+
+## GL-093 — Direct Dodo checkout and credit packs
+
+On 22 December 2026 the user requested a checkout button on every plan and one-time credit packs. Gateleaf links each plan and pack to its own account-bound Dodo checkout. Packs grant 100, 500 or 1,000 credits for $9.99, $49.99 or $99.99 USD. The billing schema records each verified payment once and reverses credits on a full refund or lost dispute. The balance is visible in pricing. This extends GL-092 and preserves Dodo website approval and existing access. Credits are tracked independently of the travel workflow.

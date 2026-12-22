@@ -1,7 +1,6 @@
-import { redirect } from "next/navigation";
+import { BillingView } from "../billing-view";
 
-// Preserve existing links without initiating checkout on a page visit.
-export default async function Start({ searchParams }: { searchParams: Promise<{ plan?: string }> }) {
-  const { plan } = await searchParams;
-  redirect(typeof plan === "string" ? "/billing?plan=" + encodeURIComponent(plan) : "/billing");
+export const metadata = { title: "Checkout · Gateleaf", robots: { index: false, follow: false } };
+export default function Checkout(props: { searchParams: Promise<{ plan?: string }> }) {
+  return <BillingView {...props} autoCheckout />;
 }

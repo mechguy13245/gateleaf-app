@@ -1,5 +1,7 @@
 import {
   BillingConflict,
+  isCreditOffer,
+  type CreditGrant,
   GATEWAY_IDS,
   WEBHOOK_CLAIM_MS,
   type WebhookClaim,
@@ -28,6 +30,7 @@ export interface SqlClient {
 export type SqlPeriodHooks = {
   /** Runs in the same transaction that records the period. Throwing undoes both. */
   periodRecorded?(tx: SqlClient, period: PaidPeriod): Promise<void>;
+  creditsChanged?(tx: SqlClient, grant: CreditGrant, delta: number): Promise<void>;
   periodRevoked?(tx: SqlClient, period: PaidPeriod): Promise<void>;
 };
 
@@ -49,6 +52,7 @@ export function billingTablesSql(schema: string, role: string) {
     "billing_periods",
     "billing_events",
     "billing_reversals",
+    "billing_credit_grants",
   ];
   const list = tables.map((table) => `${s}.${table}`).join(", ");
   return `-- The billing role starts without a login. The operator enables it with a
@@ -126,6 +130,20 @@ CREATE TABLE IF NOT EXISTS ${s}.billing_periods (
 );
 CREATE INDEX IF NOT EXISTS billing_periods_user
   ON ${s}.billing_periods (user_id, livemode, ends_at DESC);
+
+CREATE TABLE IF NOT EXISTS ${s}.billing_credit_grants (
+  gateway text NOT NULL,
+  payment_id text NOT NULL,
+  checkout_id uuid NOT NULL UNIQUE REFERENCES ${s}.billing_checkouts(id),
+  user_id text NOT NULL,
+  livemode boolean NOT NULL,
+  credits integer NOT NULL CHECK (credits > 0),
+  paid_at timestamptz NOT NULL,
+  revoked_at timestamptz,
+  PRIMARY KEY (gateway, payment_id)
+);
+CREATE INDEX IF NOT EXISTS billing_credit_grants_user
+  ON ${s}.billing_credit_grants (user_id, livemode) WHERE revoked_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS ${s}.billing_reversals (
   gateway text NOT NULL,
@@ -249,6 +267,19 @@ function subscription(row: SqlRow): SubscriptionRecord {
   };
 }
 
+function creditGrant(row: SqlRow): CreditGrant {
+  return {
+    gateway: row.gateway as GatewayId,
+    paymentId: String(row.payment_id),
+    checkoutId: String(row.checkout_id),
+    userId: String(row.user_id),
+    live: row.livemode === true,
+    credits: Number(row.credits),
+    paidAt: new Date(String(row.paid_at)).toISOString(),
+    revokedAt: row.revoked_at ? new Date(String(row.revoked_at)).toISOString() : null,
+  };
+}
+
 export class PostgresBillingStore implements BillingStore {
   private readonly t: (table: string) => string;
 
@@ -267,11 +298,11 @@ export class PostgresBillingStore implements BillingStore {
     ]);
   }
 
-  async latestCheckout(userId: string, live: boolean) {
+  async latestCheckout(userId: string, live: boolean, credits = false) {
     const rows = await this.sql.query(
       `SELECT * FROM ${this.t("billing_checkouts")} WHERE user_id = $1 AND livemode = $2
-       ORDER BY created_at DESC, updated_at DESC LIMIT 1`,
-      [userId, live],
+       AND (plan_id LIKE 'credit-%') = $3 ORDER BY created_at DESC, updated_at DESC LIMIT 1`,
+      [userId, live, credits],
     );
     return rows[0] ? checkout(rows[0]) : null;
   }
@@ -279,19 +310,22 @@ export class PostgresBillingStore implements BillingStore {
   reserveCheckout(r: CheckoutRecord) {
     return this.sql.transaction(async (tx) => {
       await this.lockAccount(tx, r.userId);
-      const held = await tx.query(
-        `SELECT 1 FROM ${this.t("billing_periods")}
+      const credits = isCreditOffer(r.planId);
+      const held = credits
+        ? []
+        : await tx.query(
+            `SELECT 1 FROM ${this.t("billing_periods")}
          WHERE user_id = $1 AND livemode = $2 AND revoked_at IS NULL AND ends_at > $3
          UNION ALL SELECT 1 FROM ${this.t("billing_subscriptions")}
          WHERE user_id = $1 AND livemode = $2 AND status IN ('active','on_hold','past_due','paused')
          LIMIT 1`,
-        [r.userId, r.live, r.createdAt],
-      );
+            [r.userId, r.live, r.createdAt],
+          );
       if (held.length) return null;
       const open = await tx.query(
         `SELECT * FROM ${this.t("billing_checkouts")} WHERE user_id = $1 AND livemode = $2
-         AND status = 'open' ORDER BY created_at DESC LIMIT 1`,
-        [r.userId, r.live],
+         AND status = 'open' AND (plan_id LIKE 'credit-%') = $3 ORDER BY created_at DESC LIMIT 1`,
+        [r.userId, r.live, credits],
       );
       if (open.length) return checkout(open[0]);
       await tx.query(
@@ -396,6 +430,52 @@ export class PostgresBillingStore implements BillingStore {
     });
   }
 
+  recordCredits(grant: CreditGrant) {
+    return this.sql.transaction(async (tx) => {
+      await this.lockPayment(tx, grant.gateway, grant.paymentId);
+      const reversed = await tx.query(
+        `SELECT 1 FROM ${this.t("billing_reversals")} WHERE gateway = $1 AND payment_id = $2`,
+        [grant.gateway, grant.paymentId],
+      );
+      if (reversed.length) throw new BillingConflict("Payment already reversed");
+      const rows = await tx.query(
+        `INSERT INTO ${this.t("billing_credit_grants")}
+           (gateway, payment_id, checkout_id, user_id, livemode, credits, paid_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT DO NOTHING RETURNING payment_id`,
+        [
+          grant.gateway,
+          grant.paymentId,
+          grant.checkoutId,
+          grant.userId,
+          grant.live,
+          grant.credits,
+          grant.paidAt,
+        ],
+      );
+      if (rows.length === 0) return false;
+      await this.hooks.creditsChanged?.(tx, grant, grant.credits);
+      return true;
+    });
+  }
+
+  async findCredits(gateway: GatewayId, paymentId: string) {
+    const rows = await this.sql.query(
+      `SELECT * FROM ${this.t("billing_credit_grants")} WHERE gateway = $1 AND payment_id = $2`,
+      [gateway, paymentId],
+    );
+    return rows[0] ? creditGrant(rows[0]) : null;
+  }
+
+  async creditBalance(userId: string, live: boolean) {
+    const rows = await this.sql.query(
+      `SELECT coalesce(sum(credits), 0) AS balance FROM ${this.t("billing_credit_grants")}
+       WHERE user_id = $1 AND livemode = $2 AND revoked_at IS NULL`,
+      [userId, live],
+    );
+    return Number(rows[0].balance);
+  }
+
   private lockPayment(tx: SqlClient, gateway: GatewayId, paymentId: string) {
     return tx.query("SELECT pg_advisory_xact_lock(1, hashtext($1))", [
       `${this.t("billing_reversals")}:${gateway}:${paymentId}`,
@@ -416,6 +496,15 @@ export class PostgresBillingStore implements BillingStore {
          RETURNING *`,
         [gateway, paymentId, at, reason],
       );
+      const credits = await tx.query(
+        `UPDATE ${this.t("billing_credit_grants")} SET revoked_at = $3
+         WHERE gateway = $1 AND payment_id = $2 AND revoked_at IS NULL RETURNING *`,
+        [gateway, paymentId, at],
+      );
+      if (credits[0]) {
+        const grant = creditGrant(credits[0]);
+        await this.hooks.creditsChanged?.(tx, grant, -grant.credits);
+      }
       if (!rows[0]) return null;
       const revoked = period(rows[0]);
       await this.hooks.periodRevoked?.(tx, revoked);

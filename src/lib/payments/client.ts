@@ -22,6 +22,7 @@ export type BillingSnapshot = {
   live?: boolean;
   signedIn: boolean;
   plans?: PlanOffer[];
+  creditBalance?: number;
   current: { planId: string; planName: string; startsAt: string; endsAt: string } | null;
   subscription: {
     planId: string;
@@ -159,6 +160,7 @@ export function useBillingStatus(enabled = true) {
 type Outcome = {
   live: boolean;
   planId: string;
+  credits?: number;
   status: "paid" | "processing" | "open" | "inactive" | "failed";
   planName: string;
   period: { startsAt: string; endsAt: string } | null;
@@ -194,7 +196,8 @@ export function useCheckoutReturn(checkoutId: string | null, _gatewayStatus: str
           const body = (await response.json()) as Outcome;
           if (stopped) return;
           setOutcome(body);
-          next = body.status === "paid" && !body.period ? "processing" : body.status;
+          next =
+            body.status === "paid" && !body.period && !body.credits ? "processing" : body.status;
           // Only the authenticated server response determines the payment state.
         }
       } catch {

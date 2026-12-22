@@ -83,6 +83,20 @@ CREATE TABLE IF NOT EXISTS gateleaf.billing_periods (
 CREATE INDEX IF NOT EXISTS billing_periods_user
   ON gateleaf.billing_periods (user_id, livemode, ends_at DESC);
 
+CREATE TABLE IF NOT EXISTS gateleaf.billing_credit_grants (
+  gateway text NOT NULL,
+  payment_id text NOT NULL,
+  checkout_id uuid NOT NULL UNIQUE REFERENCES gateleaf.billing_checkouts(id),
+  user_id text NOT NULL,
+  livemode boolean NOT NULL,
+  credits integer NOT NULL CHECK (credits > 0),
+  paid_at timestamptz NOT NULL,
+  revoked_at timestamptz,
+  PRIMARY KEY (gateway, payment_id)
+);
+CREATE INDEX IF NOT EXISTS billing_credit_grants_user
+  ON gateleaf.billing_credit_grants (user_id, livemode) WHERE revoked_at IS NULL;
+
 CREATE TABLE IF NOT EXISTS gateleaf.billing_reversals (
   gateway text NOT NULL,
   payment_id text NOT NULL,
@@ -140,14 +154,20 @@ GRANT SELECT, INSERT, UPDATE ON TABLE gateleaf.billing_reversals TO gateleaf_bil
 DROP POLICY IF EXISTS billing_reversals_billing_role ON gateleaf.billing_reversals;
 CREATE POLICY billing_reversals_billing_role ON gateleaf.billing_reversals
   FOR ALL TO gateleaf_billing USING (true) WITH CHECK (true);
+ALTER TABLE gateleaf.billing_credit_grants ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE gateleaf.billing_credit_grants FROM PUBLIC;
+GRANT SELECT, INSERT, UPDATE ON TABLE gateleaf.billing_credit_grants TO gateleaf_billing;
+DROP POLICY IF EXISTS billing_credit_grants_billing_role ON gateleaf.billing_credit_grants;
+CREATE POLICY billing_credit_grants_billing_role ON gateleaf.billing_credit_grants
+  FOR ALL TO gateleaf_billing USING (true) WITH CHECK (true);
 
 -- Supabase's API roles must never reach billing rows.
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-    REVOKE ALL ON TABLE gateleaf.billing_checkouts, gateleaf.billing_customers, gateleaf.billing_subscriptions, gateleaf.billing_periods, gateleaf.billing_events, gateleaf.billing_reversals FROM anon;
+    REVOKE ALL ON TABLE gateleaf.billing_checkouts, gateleaf.billing_customers, gateleaf.billing_subscriptions, gateleaf.billing_periods, gateleaf.billing_events, gateleaf.billing_reversals, gateleaf.billing_credit_grants FROM anon;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-    REVOKE ALL ON TABLE gateleaf.billing_checkouts, gateleaf.billing_customers, gateleaf.billing_subscriptions, gateleaf.billing_periods, gateleaf.billing_events, gateleaf.billing_reversals FROM authenticated;
+    REVOKE ALL ON TABLE gateleaf.billing_checkouts, gateleaf.billing_customers, gateleaf.billing_subscriptions, gateleaf.billing_periods, gateleaf.billing_events, gateleaf.billing_reversals, gateleaf.billing_credit_grants FROM authenticated;
   END IF;
 END $$;
 

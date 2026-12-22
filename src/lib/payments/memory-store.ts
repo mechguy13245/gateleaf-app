@@ -1,5 +1,7 @@
 import {
   BillingConflict,
+  isCreditOffer,
+  type CreditGrant,
   WEBHOOK_CLAIM_MS,
   type WebhookClaim,
   type BillingStore,
@@ -13,6 +15,7 @@ import {
 
 /** App-specific effects that must happen together with a period change, such as granting credits. */
 export type PeriodHooks = {
+  creditsChanged?(grant: CreditGrant, delta: number): Promise<void> | void;
   periodRecorded?(period: PaidPeriod): Promise<void> | void;
   periodRevoked?(period: PaidPeriod): Promise<void> | void;
 };
@@ -26,6 +29,7 @@ const HOLDS_PLAN = new Set(["active", "on_hold", "past_due", "paused"]);
  */
 export class MemoryBillingStore implements BillingStore {
   readonly checkouts = new Map<string, CheckoutRecord>();
+  private readonly grants = new Map<string, CreditGrant>();
   private readonly reversals = new Set<string>();
   readonly periods = new Map<string, PaidPeriod>();
   readonly subscriptions = new Map<string, SubscriptionRecord>();
@@ -58,21 +62,26 @@ export class MemoryBillingStore implements BillingStore {
       .filter((c) => c.userId === userId && c.live === live);
   }
 
-  async latestCheckout(userId: string, live: boolean) {
-    const latest = this.accountCheckouts(userId, live)[0];
+  async latestCheckout(userId: string, live: boolean, credits = false) {
+    const latest = this.accountCheckouts(userId, live).find(
+      (c) => isCreditOffer(c.planId) === credits,
+    );
     return latest ? { ...latest } : null;
   }
 
   reserveCheckout(record: CheckoutRecord) {
     return this.exclusive(async () => {
-      const current = await this.latestSubscription(record.userId, record.live);
-      if (
-        (current && HOLDS_PLAN.has(current.status)) ||
-        (await this.activePeriod(record.userId, record.createdAt, record.live))
-      )
-        return null;
+      const credits = isCreditOffer(record.planId);
+      if (!credits) {
+        const current = await this.latestSubscription(record.userId, record.live);
+        if (
+          (current && HOLDS_PLAN.has(current.status)) ||
+          (await this.activePeriod(record.userId, record.createdAt, record.live))
+        )
+          return null;
+      }
       const open = this.accountCheckouts(record.userId, record.live).find(
-        (c) => c.status === "open",
+        (c) => c.status === "open" && isCreditOffer(c.planId) === credits,
       );
       if (open) return { ...open };
       if (this.checkouts.has(record.id)) throw new Error("Duplicate checkout ID");
@@ -143,10 +152,42 @@ export class MemoryBillingStore implements BillingStore {
     });
   }
 
+  recordCredits(grant: CreditGrant) {
+    return this.exclusive(async () => {
+      const key = `${grant.gateway}:${grant.paymentId}`;
+      if (this.reversals.has(key)) throw new BillingConflict("Payment already reversed");
+      if (
+        this.grants.has(key) ||
+        [...this.grants.values()].some((g) => g.checkoutId === grant.checkoutId)
+      )
+        return false;
+      await this.hooks.creditsChanged?.(grant, grant.credits);
+      this.grants.set(key, { ...grant });
+      return true;
+    });
+  }
+
+  async findCredits(gateway: GatewayId, paymentId: string) {
+    const grant = this.grants.get(`${gateway}:${paymentId}`);
+    return grant ? { ...grant } : null;
+  }
+
+  async creditBalance(userId: string, live: boolean) {
+    return [...this.grants.values()]
+      .filter((g) => g.userId === userId && g.live === live && !g.revokedAt)
+      .reduce((sum, g) => sum + g.credits, 0);
+  }
+
   revokePeriod(gateway: GatewayId, paymentId: string, reason: string, at: string) {
     return this.exclusive(async () => {
-      const period = this.periods.get(`${gateway}:${paymentId}`);
-      if (!period) this.reversals.add(`${gateway}:${paymentId}`);
+      const key = `${gateway}:${paymentId}`;
+      const period = this.periods.get(key);
+      const grant = this.grants.get(key);
+      if (grant && !grant.revokedAt) {
+        await this.hooks.creditsChanged?.(grant, -grant.credits);
+        this.grants.set(key, { ...grant, revokedAt: at });
+      }
+      this.reversals.add(key);
       if (!period || period.revokedAt) return null;
       const revoked = { ...period, revokedAt: at, revokedReason: reason };
       await this.hooks.periodRevoked?.({ ...revoked });

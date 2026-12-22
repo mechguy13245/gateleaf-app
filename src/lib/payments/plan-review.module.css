@@ -101,3 +101,27 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+.packs {
+  max-width: 1120px;
+  margin: 28px auto;
+}
+.packs > div {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+}
+.packs article {
+  background: var(--paper, #fff);
+  border: 1px solid var(--line, #dadfd6);
+  border-radius: 12px;
+  padding: 16px;
+}
+.packs h3 {
+  margin: 0;
+  font-size: 17px;
+}
+.packs .action {
+  display: inline-block;
+  font-weight: 700;
+}

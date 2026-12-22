@@ -2,9 +2,16 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { WebhookSignatureError } from "../../standard-webhooks";
 import {
-  CURRENCY, GatewayError, PLAN_KEYS,
-  type GatewayCheckoutInput, type GatewayEvent, type GatewayPayment,
-  type GatewaySubscription, type PaymentGateway, type Plan, type PlanKey,
+  CURRENCY,
+  GatewayError,
+  PLAN_KEYS,
+  type GatewayCheckoutInput,
+  type GatewayEvent,
+  type GatewayPayment,
+  type GatewaySubscription,
+  type PaymentGateway,
+  type CheckoutOffer,
+  type PlanKey,
 } from "../../types";
 
 export const RAZORPAY_ENV = {
@@ -18,10 +25,18 @@ export const RAZORPAY_ENV = {
 } as const;
 
 export const RAZORPAY_WEBHOOK_EVENTS = [
-  "subscription.charged", "subscription.activated", "subscription.updated",
-  "subscription.pending", "subscription.halted", "subscription.paused",
-  "subscription.resumed", "subscription.cancelled", "subscription.completed",
-  "payment.failed", "refund.processed", "payment.dispute.lost",
+  "subscription.charged",
+  "subscription.activated",
+  "subscription.updated",
+  "subscription.pending",
+  "subscription.halted",
+  "subscription.paused",
+  "subscription.resumed",
+  "subscription.cancelled",
+  "subscription.completed",
+  "payment.failed",
+  "refund.processed",
+  "payment.dispute.lost",
 ] as const;
 
 type RazorpayConfig = {
@@ -34,14 +49,20 @@ type RazorpayConfig = {
 export function razorpayConfigFromEnv(env: Record<string, string | undefined>) {
   const read = (key: string) => env[key]?.trim() ?? "";
   const required = [
-    RAZORPAY_ENV.keyId, RAZORPAY_ENV.keySecret, RAZORPAY_ENV.webhookSecret,
-    RAZORPAY_ENV.accountCountry, RAZORPAY_ENV.settlementCurrency,
+    RAZORPAY_ENV.keyId,
+    RAZORPAY_ENV.keySecret,
+    RAZORPAY_ENV.webhookSecret,
+    RAZORPAY_ENV.accountCountry,
+    RAZORPAY_ENV.settlementCurrency,
     ...PLAN_KEYS.map(RAZORPAY_ENV.product),
   ];
   const missing = required.filter((key) => !read(key));
-  if (missing.length) return { config: null, missing, configured: missing.length !== required.length };
+  if (missing.length)
+    return { config: null, missing, configured: missing.length !== required.length };
   const keyId = read(RAZORPAY_ENV.keyId);
-  const products = Object.fromEntries(PLAN_KEYS.map((key) => [key, read(RAZORPAY_ENV.product(key))])) as Record<PlanKey, string>;
+  const products = Object.fromEntries(
+    PLAN_KEYS.map((key) => [key, read(RAZORPAY_ENV.product(key))]),
+  ) as Record<PlanKey, string>;
   if (
     !/^rzp_(test|live)_[a-zA-Z0-9]+$/.test(keyId) ||
     read(RAZORPAY_ENV.accountCountry) !== "US" ||
@@ -52,8 +73,14 @@ export function razorpayConfigFromEnv(env: Record<string, string | undefined>) {
     return { config: null, missing, configured: true };
   }
   return {
-    config: { keyId, keySecret: read(RAZORPAY_ENV.keySecret), webhookSecret: read(RAZORPAY_ENV.webhookSecret), products },
-    missing, configured: true,
+    config: {
+      keyId,
+      keySecret: read(RAZORPAY_ENV.keySecret),
+      webhookSecret: read(RAZORPAY_ENV.webhookSecret),
+      products,
+    },
+    missing,
+    configured: true,
   };
 }
 
@@ -61,30 +88,57 @@ const id = z.string().regex(/^[a-z][a-z_]*_[a-z\d]+$/i);
 const cents = z.number().int().nonnegative();
 const timestamp = z.number().int().nonnegative().max(253402300799);
 const payment = z.object({
-  id, status: z.string(), invoice_id: id.nullish(), customer_id: id.nullish(),
-  amount: cents, amount_refunded: cents.optional(), currency: z.string(),
-  base_currency: z.string().nullish(), created_at: timestamp,
+  id,
+  status: z.string(),
+  invoice_id: id.nullish(),
+  customer_id: id.nullish(),
+  amount: cents,
+  amount_refunded: cents.optional(),
+  currency: z.string(),
+  base_currency: z.string().nullish(),
+  created_at: timestamp,
 });
 const invoice = z.object({
-  id, subscription_id: id.nullish(), payment_id: id.nullish(), customer_id: id.nullish(),
-  status: z.string(), currency: z.string(), amount_paid: cents,
-  tax_amount: cents.nullish(), billing_start: timestamp.nullish(), billing_end: timestamp.nullish(),
+  id,
+  subscription_id: id.nullish(),
+  payment_id: id.nullish(),
+  customer_id: id.nullish(),
+  status: z.string(),
+  currency: z.string(),
+  amount_paid: cents,
+  tax_amount: cents.nullish(),
+  billing_start: timestamp.nullish(),
+  billing_end: timestamp.nullish(),
 });
 const subscription = z.object({
-  id, plan_id: id, customer_id: id.nullish(), status: z.string(),
-  current_start: timestamp.nullish(), current_end: timestamp.nullish(),
+  id,
+  plan_id: id,
+  customer_id: id.nullish(),
+  status: z.string(),
+  current_start: timestamp.nullish(),
+  current_end: timestamp.nullish(),
   notes: z.union([z.record(z.string(), z.string()), z.tuple([])]).nullish(),
 });
 const plan = z.object({
-  id, period: z.string(), interval: z.number().int(),
+  id,
+  period: z.string(),
+  interval: z.number().int(),
   item: z.object({ amount: cents, currency: z.string() }),
 });
 const statuses: Record<string, GatewaySubscription["status"]> = {
-  created: "pending", authenticated: "pending", active: "active", pending: "past_due",
-  halted: "on_hold", paused: "paused", cancelled: "cancelled", completed: "expired", expired: "expired",
+  created: "pending",
+  authenticated: "pending",
+  active: "active",
+  pending: "past_due",
+  halted: "on_hold",
+  paused: "paused",
+  cancelled: "cancelled",
+  completed: "expired",
+  expired: "expired",
 };
 const webhook = z.object({
-  event: z.string(), created_at: timestamp,
+  event: z.string(),
+  created_at: timestamp,
   payload: z.object({
     payment: z.object({ entity: z.object({ id }) }).optional(),
     subscription: z.object({ entity: z.object({ id }) }).optional(),
@@ -105,11 +159,15 @@ export class RazorpayGateway implements PaymentGateway {
   readonly live: boolean;
   readonly webhookEvents = RAZORPAY_WEBHOOK_EVENTS;
 
-  constructor(private readonly config: RazorpayConfig, private readonly fetcher: typeof fetch = fetch) {
+  constructor(
+    private readonly config: RazorpayConfig,
+    private readonly fetcher: typeof fetch = fetch,
+  ) {
     this.live = config.keyId.startsWith("rzp_live_");
   }
 
-  productId(plan: Plan) {
+  productId(plan: CheckoutOffer) {
+    if ("credits" in plan) return null;
     return this.config.products[plan.key];
   }
 
@@ -117,20 +175,31 @@ export class RazorpayGateway implements PaymentGateway {
     return PLAN_KEYS.find((key) => this.config.products[key] === product) ?? null;
   }
 
-  private async request<T>(path: string, schema: z.ZodType<T>, body?: Record<string, unknown>): Promise<T> {
+  private async request<T>(
+    path: string,
+    schema: z.ZodType<T>,
+    body?: Record<string, unknown>,
+  ): Promise<T> {
     const response = await this.fetcher(`https://api.razorpay.com/v1${path}`, {
       method: body ? "POST" : "GET",
       headers: {
-        Authorization: "Basic " + Buffer.from(`${this.config.keyId}:${this.config.keySecret}`).toString("base64"),
+        Authorization:
+          "Basic " +
+          Buffer.from(`${this.config.keyId}:${this.config.keySecret}`).toString("base64"),
         Accept: "application/json",
         ...(body ? { "Content-Type": "application/json" } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
       redirect: "error",
       signal: AbortSignal.timeout(12_000),
-    }).catch(() => { throw new GatewayError("Razorpay could not be reached.", 502); });
+    }).catch(() => {
+      throw new GatewayError("Razorpay could not be reached.", 502);
+    });
     if (!response.ok) {
-      throw new GatewayError(`Razorpay API returned HTTP ${response.status}.`, response.status === 404 ? 404 : 502);
+      throw new GatewayError(
+        `Razorpay API returned HTTP ${response.status}.`,
+        response.status === 404 ? 404 : 502,
+      );
     }
     const result = schema.safeParse(await response.json().catch(() => null));
     if (!result.success) throw new GatewayError("Razorpay sent unexpected data.", 502);
@@ -140,17 +209,24 @@ export class RazorpayGateway implements PaymentGateway {
   async createCheckout(input: GatewayCheckoutInput) {
     const product = await this.request(`/plans/${encodeURIComponent(input.productId)}`, plan);
     if (
-      product.id !== input.productId || product.item.currency !== CURRENCY ||
-      product.item.amount !== input.plan.priceCents || product.period !== "monthly" || product.interval !== 1
+      product.id !== input.productId ||
+      product.item.currency !== CURRENCY ||
+      product.item.amount !== input.plan.priceCents ||
+      product.period !== "monthly" ||
+      product.interval !== 1
     ) {
       throw new GatewayError("The Razorpay plan does not match the USD monthly catalog.", 502);
     }
     const created = await this.request("/subscriptions", subscription, {
-      plan_id: product.id, total_count: 120, quantity: 1, customer_notify: false,
+      plan_id: product.id,
+      total_count: 120,
+      quantity: 1,
+      customer_notify: false,
       expire_by: Math.floor(Date.now() / 1000) + 86400,
       notes: input.metadata,
     });
-    if (created.plan_id !== product.id) throw new GatewayError("Razorpay returned a different plan.", 502);
+    if (created.plan_id !== product.id)
+      throw new GatewayError("Razorpay returned a different plan.", 502);
     return {
       sessionId: created.id,
       url: input.returnUrl,
@@ -165,11 +241,20 @@ export class RazorpayGateway implements PaymentGateway {
 
   async checkoutPaymentId(sessionId: string) {
     const query = new URLSearchParams({ subscription_id: sessionId, count: "10" });
-    const { items } = await this.request(`/invoices?${query}`, z.object({ items: z.array(invoice) }));
-    return items.find((item) => item.subscription_id === sessionId && item.status === "paid" && item.payment_id)?.payment_id ?? null;
+    const { items } = await this.request(
+      `/invoices?${query}`,
+      z.object({ items: z.array(invoice) }),
+    );
+    return (
+      items.find(
+        (item) => item.subscription_id === sessionId && item.status === "paid" && item.payment_id,
+      )?.payment_id ?? null
+    );
   }
 
-  latestPaymentId(subscriptionId: string) { return this.checkoutPaymentId(subscriptionId); }
+  latestPaymentId(subscriptionId: string) {
+    return this.checkoutPaymentId(subscriptionId);
+  }
 
   async getPayment(paymentId: string): Promise<GatewayPayment> {
     const raw = await this.request(`/payments/${encodeURIComponent(paymentId)}`, payment);
@@ -183,13 +268,24 @@ export class RazorpayGateway implements PaymentGateway {
       throw new GatewayError("Razorpay reported a non-USD base currency.", 502);
     }
     if (captured && sub && (bill?.payment_id !== raw.id || bill.status !== "paid")) {
-      throw new GatewayError("Razorpay has not linked the captured payment to a paid invoice yet.", 502);
+      throw new GatewayError(
+        "Razorpay has not linked the captured payment to a paid invoice yet.",
+        502,
+      );
     }
-    if (captured && sub && (
-      bill?.currency !== raw.currency || bill.amount_paid !== raw.amount ||
-      bill.billing_start == null || bill.billing_end == null || !(bill.customer_id ?? raw.customer_id)
-    )) {
-      throw new GatewayError("Razorpay invoice does not confirm the payment and service period.", 502);
+    if (
+      captured &&
+      sub &&
+      (bill?.currency !== raw.currency ||
+        bill.amount_paid !== raw.amount ||
+        bill.billing_start == null ||
+        bill.billing_end == null ||
+        !(bill.customer_id ?? raw.customer_id))
+    ) {
+      throw new GatewayError(
+        "Razorpay invoice does not confirm the payment and service period.",
+        502,
+      );
     }
     return {
       paymentId: raw.id,
@@ -202,9 +298,16 @@ export class RazorpayGateway implements PaymentGateway {
       totalCents: raw.amount,
       taxCents: bill?.tax_amount ?? 0,
       chargeType: null,
-      servicePeriods: sub && bill?.billing_start != null && bill.billing_end != null
-        ? [{ subscriptionId: sub, startsAt: iso(bill.billing_start), endsAt: iso(bill.billing_end) }]
-        : [],
+      servicePeriods:
+        sub && bill?.billing_start != null && bill.billing_end != null
+          ? [
+              {
+                subscriptionId: sub,
+                startsAt: iso(bill.billing_start),
+                endsAt: iso(bill.billing_end),
+              },
+            ]
+          : [],
       metadata: {},
       refundedCents: raw.amount_refunded ?? 0,
       disputeLost: false,
@@ -221,21 +324,29 @@ export class RazorpayGateway implements PaymentGateway {
       cancelAtPeriodEnd: false,
       previousBillingDate: raw.current_start == null ? null : iso(raw.current_start),
       nextBillingDate: raw.current_end == null ? null : iso(raw.current_end),
-      metadata: Array.isArray(raw.notes) ? {} : raw.notes ?? {},
+      metadata: Array.isArray(raw.notes) ? {} : (raw.notes ?? {}),
     };
   }
 
   async getSubscription(subscriptionId: string) {
-    const raw = await this.request(`/subscriptions/${encodeURIComponent(subscriptionId)}`, subscription);
-    if (raw.id !== subscriptionId) throw new GatewayError("Razorpay returned a different subscription.", 502);
+    const raw = await this.request(
+      `/subscriptions/${encodeURIComponent(subscriptionId)}`,
+      subscription,
+    );
+    if (raw.id !== subscriptionId)
+      throw new GatewayError("Razorpay returned a different subscription.", 502);
     return this.normalize(raw);
   }
 
   async stopRenewal(subscriptionId: string) {
     // Stop future charges promptly. The app keeps the already-paid month.
-    const raw = await this.request(`/subscriptions/${encodeURIComponent(subscriptionId)}/cancel`, subscription, {
-      cancel_at_cycle_end: false,
-    });
+    const raw = await this.request(
+      `/subscriptions/${encodeURIComponent(subscriptionId)}/cancel`,
+      subscription,
+      {
+        cancel_at_cycle_end: false,
+      },
+    );
     if (raw.id !== subscriptionId || raw.status !== "cancelled") {
       throw new GatewayError("Razorpay did not confirm subscription cancellation.", 502);
     }
@@ -243,16 +354,26 @@ export class RazorpayGateway implements PaymentGateway {
   }
 
   async isLostDispute(disputeId: string, paymentId: string) {
-    const dispute = await this.request(`/disputes/${encodeURIComponent(disputeId)}`, z.object({
-      id, payment_id: id, status: z.string(),
-    }));
-    return dispute.id === disputeId && dispute.payment_id === paymentId && dispute.status === "lost";
+    const dispute = await this.request(
+      `/disputes/${encodeURIComponent(disputeId)}`,
+      z.object({
+        id,
+        payment_id: id,
+        status: z.string(),
+      }),
+    );
+    return (
+      dispute.id === disputeId && dispute.payment_id === paymentId && dispute.status === "lost"
+    );
   }
 
   verifyWebhook(headers: Headers, rawBody: string): GatewayEvent {
     const supplied = headers.get("x-razorpay-signature") ?? "";
     const expected = createHmac("sha256", this.config.webhookSecret).update(rawBody).digest();
-    if (!/^[0-9a-f]{64}$/i.test(supplied) || !timingSafeEqual(expected, Buffer.from(supplied, "hex"))) {
+    if (
+      !/^[0-9a-f]{64}$/i.test(supplied) ||
+      !timingSafeEqual(expected, Buffer.from(supplied, "hex"))
+    ) {
       throw new WebhookSignatureError("Invalid Razorpay webhook signature.");
     }
     let body: unknown;
@@ -269,7 +390,11 @@ export class RazorpayGateway implements PaymentGateway {
       id: createHash("sha256").update(rawBody).digest("hex"),
       type: eventTypes[type] ?? type,
       occurredAt: iso(created_at),
-      paymentId: payload.refund?.entity.payment_id ?? payload.dispute?.entity.payment_id ?? payload.payment?.entity.id ?? null,
+      paymentId:
+        payload.refund?.entity.payment_id ??
+        payload.dispute?.entity.payment_id ??
+        payload.payment?.entity.id ??
+        null,
       disputeId: payload.dispute?.entity.id,
       subscriptionId: payload.subscription?.entity.id ?? null,
       brandId: null,

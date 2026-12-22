@@ -1795,7 +1795,6 @@ export default function Gateleaf() {
               )?.focus(),
             );
           }}
-          signIn={() => open("login")}
         />
       )}
       {dialog === "account" && (

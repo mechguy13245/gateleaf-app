@@ -1,3 +1,4 @@
+import { CreditPackCards } from "@/lib/payments/credit-pack-cards";
 import { useState } from "react";
 import { Check } from "lucide-react";
 import { formatUsd } from "@/lib/payments/catalog";
@@ -5,29 +6,17 @@ import {
   BILLING_COPY,
   formatPlanDate,
   openBillingPortal,
-  startCheckout,
   useBillingStatus,
 } from "@/lib/payments/client";
 import { pilotFeatures, plans, visaFeeContext } from "@/lib/pricing";
 import { Modal } from "./shared";
 import styles from "./Pricing.module.css";
 
-const HOLDS_PLAN = ["active", "on_hold", "past_due", "paused"];
-
-export default function Pricing({
-  close,
-  signIn,
-}: {
-  close: () => void;
-  signIn: () => void;
-}) {
+export default function Pricing({ close }: { close: () => void }) {
   const { status } = useBillingStatus();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
-  const available = !!status?.checkoutAvailable;
   const current = status?.current ?? null;
-  const holdsPlan =
-    !!current || HOLDS_PLAN.includes(status?.subscription?.status ?? "");
 
   async function go(action: () => Promise<{ message: string } | null>) {
     if (busy) return;
@@ -89,30 +78,17 @@ export default function Pricing({
                   <strong>{formatUsd(plan.priceCents)}</strong>
                   <span>/ month</span>
                 </p>
-                {current?.planId === id ? (
+                <a className="primary" href={`/billing/start?plan=${id}`}>
+                  Checkout {plan.name}
+                </a>
+                {current?.planId === id && (
                   <p className={styles.planNote}>Your current plan</p>
-                ) : available && status?.signedIn && !holdsPlan ? (
-                  <button
-                    className="primary"
-                    disabled={busy}
-                    onClick={() => void go(() => startCheckout(id))}
-                  >
-                    Subscribe to {plan.name}
-                  </button>
-                ) : null}
+                )}
               </article>
             );
           })}
         </div>
-        {available && status && !status.signedIn && (
-          <p className={styles.planNote}>
-            Sign in to subscribe.{" "}
-            <button className="border-btn" onClick={signIn}>
-              Sign in
-            </button>
-          </p>
-        )}
-        {available && status?.canManage && (
+        {status?.canManage && (
           <button
             className="border-btn"
             disabled={busy}
@@ -122,16 +98,17 @@ export default function Pricing({
           </button>
         )}
         <p className={styles.fees}>{visaFeeContext}</p>
-        <div className={styles.availability}>
-          {available ? (
-            <p>
-              {BILLING_COPY.usdOnly}
-              {status?.live ? "" : ` ${BILLING_COPY.testMode}`}
-            </p>
-          ) : (
-            <p>{BILLING_COPY.unavailable}</p>
-          )}
-        </div>
+        <p>{BILLING_COPY.usdOnly}</p>
+        {status?.signedIn && (
+          <p>
+            Credit balance{" "}
+            <strong>
+              {(status.creditBalance ?? 0).toLocaleString("en-US")}
+            </strong>
+          </p>
+        )}
+
+        <CreditPackCards />
         <div className={styles.included}>
           <h4>Every plan includes</h4>
           <ul>

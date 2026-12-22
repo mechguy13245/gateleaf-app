@@ -1,4 +1,4 @@
-import { PLAN_KEYS, type Plan, type PlanKey } from "./types";
+import { PLAN_KEYS, type CreditPack, type Plan, type PlanKey } from "./types";
 
 /** The shared monthly catalog. Every app sells exactly these plans in USD. */
 export const MONTHLY_PLANS: readonly {
@@ -10,6 +10,12 @@ export const MONTHLY_PLANS: readonly {
   { key: "business", name: "Business", priceCents: 49_900 },
   { key: "enterprise", name: "Enterprise", priceCents: 99_900 },
 ];
+
+export const CREDIT_PACKS = [
+  { id: "credit-100", name: "100 credits", priceCents: 999, credits: 100 },
+  { id: "credit-500", name: "500 credits", priceCents: 4999, credits: 500 },
+  { id: "credit-1000", name: "1,000 credits", priceCents: 9999, credits: 1000 },
+] as const satisfies readonly CreditPack[];
 
 /** Binds the shared catalog to an app's own stable plan IDs. */
 export function definePlans(ids: Record<PlanKey, string>): Plan[] {

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import DodoPayments from "dodopayments";
+import { CREDIT_PACKS } from "../../catalog";
 import { WebhookSignatureError } from "../../standard-webhooks";
 import {
   CURRENCY,
@@ -10,7 +11,7 @@ import {
   type GatewayPayment,
   type GatewaySubscription,
   type PaymentGateway,
-  type Plan,
+  type CheckoutOffer,
   type PlanKey,
   type SubscriptionStatus,
 } from "../../types";
@@ -51,6 +52,7 @@ export type DodoConfig = {
   webhookKey: string;
   environment: DodoEnvironment;
   products: Record<PlanKey, string>;
+  creditProducts?: Record<string, string>;
   brandId: string | null;
   /** Test-only API host, such as a local Dodo stand-in. Ignored in live mode. */
   baseUrl?: string;
@@ -65,6 +67,7 @@ export const DODO_ENV = {
   environment: "DODO_PAYMENTS_ENVIRONMENT",
   brandId: "DODO_PAYMENTS_BRAND_ID",
   baseUrl: "DODO_PAYMENTS_BASE_URL",
+  credits: (credits: number) => `DODO_PAYMENTS_CREDITS_${credits}`,
   product: (key: PlanKey) => `DODO_PAYMENTS_PRODUCT_${key.toUpperCase()}`,
 } as const;
 
@@ -93,6 +96,11 @@ export function dodoConfigFromEnv(
   }
   if (!missing.length && new Set(Object.values(products)).size !== PLAN_KEYS.length)
     missing.push("distinct Dodo product IDs");
+  const creditProducts = Object.fromEntries(
+    CREDIT_PACKS.map((pack) => [pack.id, value(DODO_ENV.credits(pack.credits))]),
+  );
+  const ids = [...Object.values(products), ...Object.values(creditProducts).filter(Boolean)];
+  if (!missing.length && new Set(ids).size !== ids.length) missing.push("distinct Dodo product IDs");
   if (missing.length) return { config: null, missing };
   return {
     config: {
@@ -100,6 +108,7 @@ export function dodoConfigFromEnv(
       webhookKey,
       environment: environment as DodoEnvironment,
       products,
+      creditProducts,
       brandId: value(DODO_ENV.brandId) || null,
       baseUrl: value(DODO_ENV.baseUrl) || undefined,
     },
@@ -143,6 +152,7 @@ const paymentSchema = z.object({
   total_amount: z.number().int().nonnegative(),
   tax: z.number().int().nonnegative().nullish(),
   charge_type: optionalText,
+  product_cart: z.array(z.object({ product_id: text, quantity: z.number().int() })).nullish(),
   service_periods: z
     .array(
       z.object({
@@ -243,6 +253,7 @@ function normalizePayment(raw: z.infer<typeof paymentSchema>): GatewayPayment {
     totalCents: raw.total_amount,
     taxCents: raw.tax ?? 0,
     chargeType: CHARGE_TYPES.find((type) => type === raw.charge_type) ?? null,
+    products: raw.product_cart?.map((p) => ({ productId: p.product_id, quantity: p.quantity })),
     servicePeriods: (raw.service_periods ?? []).map((period) => ({
       subscriptionId: period.subscription_id,
       startsAt: iso(period.starts_at),
@@ -296,8 +307,12 @@ export class DodoGateway implements PaymentGateway {
     });
   }
 
-  productId(plan: Plan) {
-    return this.config.products[plan.key] || null;
+  productId(plan: CheckoutOffer) {
+    return (
+      ("credits" in plan
+        ? this.config.creditProducts?.[plan.id]
+        : this.config.products[plan.key]) || null
+    );
   }
 
   planKeyForProduct(productId: string) {
@@ -364,33 +379,45 @@ export class DodoGateway implements PaymentGateway {
   }
 
   async createCheckout(input: GatewayCheckoutInput) {
+    const credits = "credits" in input.plan ? input.plan : null;
     const product = await this.read(
       this.sdk.products.retrieve(input.productId),
       z.object({
         product_id: z.literal(input.productId),
         brand_id: optionalText,
-        is_recurring: z.literal(true),
+        is_recurring: z.literal(!credits),
         metadata,
         price: z.object({
-          type: z.literal("recurring_price"),
+          type: z.literal(credits ? "one_time_price" : "recurring_price"),
           currency: z.literal(CURRENCY),
           price: z.literal(input.plan.priceCents),
           tax_inclusive: z.literal(false),
           purchasing_power_parity: z.literal(false),
           discount: z.literal(0),
           discount_bps: z.literal(0).optional(),
-          payment_frequency_count: z.literal(1),
-          payment_frequency_interval: z.literal("Month"),
-          subscription_period_count: z.literal(20),
-          subscription_period_interval: z.literal("Year"),
-          trial_period_days: z.literal(0),
+          ...(credits
+            ? { pay_what_you_want: z.literal(false) }
+            : {
+                payment_frequency_count: z.literal(1),
+                payment_frequency_interval: z.literal("Month"),
+                subscription_period_count: z.literal(20),
+                subscription_period_interval: z.literal("Year"),
+                trial_period_days: z.literal(0),
+              }),
         }),
       }),
     );
     if (
       (this.brandId && product.brand_id !== this.brandId) ||
       (product.metadata?.app && product.metadata.app !== input.metadata.app) ||
-      (product.metadata?.plan_key && product.metadata.plan_key !== input.plan.key)
+      (credits
+        ? product.metadata?.credit_pack !== credits.id ||
+          product.metadata?.app !== input.metadata.app
+        : !!(
+            product.metadata?.plan_key &&
+            "key" in input.plan &&
+            product.metadata.plan_key !== input.plan.key
+          ))
     ) {
       throw new GatewayError("Dodo product does not match this app and plan.", 502);
     }

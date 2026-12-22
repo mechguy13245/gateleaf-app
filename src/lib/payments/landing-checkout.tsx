@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect } from "react";
-import { PLAN_KEYS, type PlanKey } from "./types";
+import { CREDIT_PACKS, MONTHLY_PLANS } from "./catalog";
 
 const INTENT_KEY = "billing.pending-plan";
 const INTENT_TTL_MS = 30 * 60 * 1000;
 
-type Intent = { plan: PlanKey; expiresAt: number };
+type Intent = { plan: string; expiresAt: number };
 
 function pendingPlan(): Intent | null {
   try {
@@ -15,7 +15,9 @@ function pendingPlan(): Intent | null {
     const intent = JSON.parse(raw) as Partial<Intent>;
     if (
       intent.plan &&
-      PLAN_KEYS.includes(intent.plan) &&
+      [...MONTHLY_PLANS.map((p) => p.key), ...CREDIT_PACKS.map((p) => p.id)].some(
+        (id) => id === intent.plan,
+      ) &&
       typeof intent.expiresAt === "number" &&
       intent.expiresAt > Date.now()
     )
@@ -47,7 +49,7 @@ export function ResumeLandingCheckout({ enabled = true }: { enabled?: boolean })
         )
           return;
         localStorage.removeItem(INTENT_KEY);
-        location.replace("/billing?plan=" + encodeURIComponent(intent.plan));
+        location.replace("/billing/start?plan=" + encodeURIComponent(intent.plan));
       })
       .catch(() => {});
     return () => controller.abort();
@@ -55,7 +57,7 @@ export function ResumeLandingCheckout({ enabled = true }: { enabled?: boolean })
   return null;
 }
 
-export function rememberPlan(plan: PlanKey) {
+export function rememberPlan(plan: string) {
   try {
     localStorage.setItem(
       INTENT_KEY,

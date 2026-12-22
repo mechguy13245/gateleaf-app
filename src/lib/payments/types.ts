@@ -26,6 +26,24 @@ export type Plan = {
   priceCents: number;
 };
 
+export type CreditPack = { id: string; name: string; priceCents: number; credits: number };
+export type CheckoutOffer = Plan | CreditPack;
+
+export type CreditGrant = {
+  gateway: GatewayId;
+  paymentId: string;
+  checkoutId: string;
+  userId: string;
+  live: boolean;
+  credits: number;
+  paidAt: string;
+  revokedAt: string | null;
+};
+
+export function isCreditOffer(id: string) {
+  return id.startsWith("credit-");
+}
+
 /** The signed-in person paying. `id` is the app's own account ID. */
 export type BillingUser = {
   id: string;
@@ -91,7 +109,7 @@ export type SubscriptionRecord = {
 
 export type GatewayCheckoutInput = {
   checkoutId: string;
-  plan: Plan;
+  plan: CheckoutOffer;
   productId: string;
   user: BillingUser;
   /** A returning customer's gateway customer ID, when one is known. */
@@ -134,6 +152,7 @@ export type GatewayPayment = {
   /** Sum of succeeded refunds, in the payment currency's smallest unit. */
   refundedCents: number;
   refundIds?: string[];
+  products?: { productId: string; quantity: number }[];
   /** A dispute was lost or accepted. */
   disputeLost: boolean;
   createdAt: string;
@@ -168,7 +187,7 @@ export interface PaymentGateway {
   /** True when this gateway charges real money. */
   readonly live: boolean;
   /** The gateway product for a plan, or null when the plan is not set up. */
-  productId(plan: Plan): string | null;
+  productId(plan: CheckoutOffer): string | null;
   /** The plan key a gateway product belongs to, or null for a product another app sells. */
   planKeyForProduct(productId: string): PlanKey | null;
   createCheckout(input: GatewayCheckoutInput): Promise<CheckoutLaunch & { sessionId: string }>;
@@ -214,7 +233,7 @@ export class BillingConflict extends Error {
 export interface BillingStore {
   /** Return the existing open checkout or reserve the new one, atomically with the plan check. */
   reserveCheckout(record: CheckoutRecord): Promise<CheckoutRecord | null>;
-  latestCheckout(userId: string, live: boolean): Promise<CheckoutRecord | null>;
+  latestCheckout(userId: string, live: boolean, credits?: boolean): Promise<CheckoutRecord | null>;
   setCheckoutSession(
     id: string,
     sessionId: string,
@@ -244,6 +263,9 @@ export interface BillingStore {
     reason: string,
     at: string,
   ): Promise<PaidPeriod | null>;
+  recordCredits(grant: CreditGrant): Promise<boolean>;
+  findCredits(gateway: GatewayId, paymentId: string): Promise<CreditGrant | null>;
+  creditBalance(userId: string, live: boolean): Promise<number>;
   findPeriod(gateway: GatewayId, paymentId: string): Promise<PaidPeriod | null>;
   /** The unrevoked period of this mode covering `at`, latest end first. */
   activePeriod(userId: string, at: string, live: boolean): Promise<PaidPeriod | null>;

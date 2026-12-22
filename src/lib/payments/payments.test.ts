@@ -282,6 +282,98 @@ function contract(name: string, makeStore: () => Promise<BillingStore>) {
       assert.equal(await store.claimEvent("dodo", id, "payment.succeeded", later), "processed");
     });
 
+    it("grants a verified credit pack once and reverses it once, independently of subscriptions", async () => {
+      const h = await harness(makeStore, { webhooks: false });
+      try {
+        await subscribe(h);
+        const pack = "credit-100";
+        const checkoutId = "27e7a4af-5901-4113-b5a5-dfcc08549f15";
+        const sessionId = "credit-session";
+        const productId = "credit-product";
+        const at = new Date().toISOString();
+        const gateway = new DodoGateway({ ...h.config, creditProducts: { [pack]: productId } });
+        assert.equal(
+          (
+            await h.store.reserveCheckout({
+              id: checkoutId,
+              userId: user().id,
+              planId: pack,
+              gateway: "dodo",
+              live: false,
+              sessionId: null,
+              launch: null,
+              paymentId: null,
+              status: "open",
+              createdAt: at,
+              updatedAt: at,
+            })
+          )?.id,
+          checkoutId,
+        );
+        await h.store.setCheckoutSession(
+          checkoutId,
+          sessionId,
+          { url: "https://example.test" },
+          at,
+        );
+        const payment = {
+          paymentId: "paid-credits",
+          status: "succeeded" as const,
+          checkoutSessionId: sessionId,
+          subscriptionId: null,
+          customerId: "customer",
+          currency: "USD",
+          settlementCurrency: "USD",
+          totalCents: 1099,
+          taxCents: 100,
+          chargeType: null,
+          servicePeriods: [],
+          metadata: { app: "testapp", checkout_id: checkoutId, user_id: user().id, plan_id: pack },
+          products: [{ productId, quantity: 1 }],
+          refundedCents: 0,
+          disputeLost: false,
+          createdAt: at,
+        };
+        assert.match(
+          await h.service.applyPayment(gateway, { ...payment, currency: "INR" }),
+          /^rejected:/,
+        );
+        assert.match(
+          await h.service.applyPayment(gateway, { ...payment, totalCents: 1100 }),
+          /^rejected:/,
+        );
+        assert.match(
+          await h.service.applyPayment(gateway, {
+            ...payment,
+            products: [{ productId, quantity: 2 }],
+          }),
+          /^rejected:/,
+        );
+        assert.equal(await h.store.creditBalance(user().id, false), 0);
+        await Promise.all(
+          Array.from({ length: 4 }, () => h.service.applyPayment(gateway, payment)),
+        );
+        assert.equal(await h.store.creditBalance(user().id, false), 100);
+        assert.equal(await h.store.creditBalance(user().id, true), 0);
+        const receipt = await h.service.confirmCheckout(user().id, checkoutId);
+        assert.equal(receipt.credits, 100);
+        assert.equal(receipt.period, null);
+        await Promise.all(
+          Array.from({ length: 4 }, () =>
+            h.service.applyPayment(gateway, {
+              ...payment,
+              refundedCents: payment.totalCents,
+            }),
+          ),
+        );
+        await h.service.applyPayment(gateway, payment);
+        assert.equal(await h.store.creditBalance(user().id, false), 0);
+        assert.equal((await h.service.confirmCheckout(user().id, checkoutId)).status, "inactive");
+      } finally {
+        await h.close();
+      }
+    });
+
     it("creates a USD-only hosted checkout with app metadata", async () => {
       const h = await harness(makeStore);
       try {
