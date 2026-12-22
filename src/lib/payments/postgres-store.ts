@@ -311,6 +311,15 @@ export class PostgresBillingStore implements BillingStore {
     return this.sql.transaction(async (tx) => {
       await this.lockAccount(tx, r.userId);
       const credits = isCreditOffer(r.planId);
+      if (credits) {
+        const active = await tx.query(
+          `SELECT 1 FROM ${this.t("billing_periods")}
+           WHERE user_id = $1 AND livemode = $2 AND revoked_at IS NULL
+             AND starts_at <= $3 AND ends_at > $3 LIMIT 1`,
+          [r.userId, r.live, r.createdAt],
+        );
+        if (!active.length) return null;
+      }
       const held = credits
         ? []
         : await tx.query(

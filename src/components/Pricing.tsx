@@ -108,7 +108,7 @@ export default function Pricing({ close }: { close: () => void }) {
           </p>
         )}
 
-        <CreditPackCards />
+        {status?.signedIn && current && <CreditPackCards />}
         <div className={styles.included}>
           <h4>Every plan includes</h4>
           <ul>

@@ -144,7 +144,12 @@ export class BillingService {
   }
 
   private offer(id: string) {
-    return this.plan(id) ?? CREDIT_PACKS.find((pack) => pack.id === id) ?? null;
+    return (
+      this.plan(id) ??
+      this.plans.find((plan) => plan.key === id) ??
+      CREDIT_PACKS.find((pack) => pack.id === id) ??
+      null
+    );
   }
 
   gateway(id: string) {
@@ -280,7 +285,7 @@ export class BillingService {
     };
   }
 
-  /** Starts a hosted checkout for a monthly plan and returns its link. */
+  /** Starts hosted checkout for a subscription or a credit pack. */
   async startCheckout(input: {
     user: BillingUser;
     planId: string;
@@ -292,7 +297,16 @@ export class BillingService {
       throw new BillingError(400, "unknown_plan", "Choose an available monthly plan.");
     }
     const at = this.at();
-    if (!("credits" in plan)) {
+    const buyingCredits = "credits" in plan;
+    if (buyingCredits) {
+      if (!(await this.store.activePeriod(input.user.id, at, this.live))) {
+        throw new BillingError(
+          403,
+          "active_plan_required",
+          "An active paid plan is required to buy credits.",
+        );
+      }
+    } else {
       const [period, stored] = await Promise.all([
         this.store.activePeriod(input.user.id, at, this.live),
         this.store.latestSubscription(input.user.id, this.live),
@@ -362,6 +376,13 @@ export class BillingService {
     // an unpublished reservation may return its link to a browser.
     for (let tries = 0; ; tries++) {
       const previous = await this.store.reserveCheckout(record);
+      if (!previous && buyingCredits) {
+        throw new BillingError(
+          403,
+          "active_plan_required",
+          "An active paid plan is required to buy credits.",
+        );
+      }
       if (!previous)
         throw new BillingError(
           409,

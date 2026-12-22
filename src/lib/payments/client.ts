@@ -79,6 +79,7 @@ async function errorMessage(response: Response, fallback: string) {
 /** Starts a hosted checkout and leaves the app for the gateway's page. */
 export async function startCheckout(
   planId: string,
+  { replace = false }: { replace?: boolean } = {},
 ): Promise<{ message: string; code: string | null } | null> {
   try {
     const response = await fetch("/api/billing/checkout", {
@@ -91,8 +92,10 @@ export async function startCheckout(
       return errorMessage(response, "Checkout could not start. No payment was taken.");
     const launch = (await response.json()) as CheckoutLaunch;
     if (launch.razorpay) await openRazorpayCheckout(launch);
-    else if (launch.url) window.location.assign(launch.url);
-    else throw new Error("Missing checkout link");
+    else if (launch.url) {
+      if (replace) window.location.replace(launch.url);
+      else window.location.assign(launch.url);
+    } else throw new Error("Missing checkout link");
     return null;
   } catch {
     return {

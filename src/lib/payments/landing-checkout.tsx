@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { CREDIT_PACKS, MONTHLY_PLANS } from "./catalog";
 
@@ -31,9 +32,10 @@ function pendingPlan(): Intent | null {
 
 /** Auth can complete in another tab, for example after email confirmation. */
 export function ResumeLandingCheckout({ enabled = true }: { enabled?: boolean }) {
+  const pathname = usePathname();
   useEffect(() => {
     const intent = pendingPlan();
-    if (!enabled || !intent || !["/", "/account"].includes(location.pathname)) return;
+    if (!enabled || !intent || !["/", "/account"].includes(pathname)) return;
 
     const controller = new AbortController();
     void fetch("/api/billing/status", { cache: "no-store", signal: controller.signal })
@@ -49,11 +51,11 @@ export function ResumeLandingCheckout({ enabled = true }: { enabled?: boolean })
         )
           return;
         localStorage.removeItem(INTENT_KEY);
-        location.replace("/billing/start?plan=" + encodeURIComponent(intent.plan));
+        location.replace("/billing/start?resuming=1&plan=" + encodeURIComponent(intent.plan));
       })
       .catch(() => {});
     return () => controller.abort();
-  }, [enabled]);
+  }, [enabled, pathname]);
   return null;
 }
 

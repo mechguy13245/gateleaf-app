@@ -72,7 +72,9 @@ export class MemoryBillingStore implements BillingStore {
   reserveCheckout(record: CheckoutRecord) {
     return this.exclusive(async () => {
       const credits = isCreditOffer(record.planId);
-      if (!credits) {
+      if (credits) {
+        if (!(await this.activePeriod(record.userId, record.createdAt, record.live))) return null;
+      } else {
         const current = await this.latestSubscription(record.userId, record.live);
         if (
           (current && HOLDS_PLAN.has(current.status)) ||

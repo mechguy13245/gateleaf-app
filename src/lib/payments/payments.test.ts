@@ -282,10 +282,33 @@ function contract(name: string, makeStore: () => Promise<BillingStore>) {
       assert.equal(await store.claimEvent("dodo", id, "payment.succeeded", later), "processed");
     });
 
-    it("grants a verified credit pack once and reverses it once, independently of subscriptions", async () => {
+    it("requires a current paid period for a credit checkout, including on direct API calls", async () => {
       const h = await harness(makeStore, { webhooks: false });
       try {
-        await subscribe(h);
+        await assert.rejects(
+          h.service.startCheckout({
+            user: user(),
+            planId: "credit-100",
+            returnUrl: () => "https://app.example/billing/return",
+            cancelUrl: "https://app.example/",
+          }),
+          { status: 403, code: "active_plan_required" },
+        );
+        assert.equal(await h.store.latestCheckout(user().id, false, true), null);
+        assert.equal(h.fake.requests.filter((request) => request.path === "/checkouts").length, 0);
+      } finally {
+        await h.close();
+      }
+    });
+
+    it("grants a subscriber's verified credit pack once and reverses it once", async () => {
+      const h = await harness(makeStore, { webhooks: false });
+      try {
+        const subscription = await subscribe(h);
+        assert.equal(
+          (await h.service.confirmCheckout(user().id, subscription.checkoutId)).status,
+          "paid",
+        );
         const pack = "credit-100";
         const checkoutId = "27e7a4af-5901-4113-b5a5-dfcc08549f15";
         const sessionId = "credit-session";

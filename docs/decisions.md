@@ -824,3 +824,7 @@ Numbered GL-090 to stay clear of the GL-031–GL-057+ block reserved for the par
 ## GL-093 — Direct Dodo checkout and credit packs
 
 On 22 December 2026 the user requested a checkout button on every plan and one-time credit packs. Gateleaf links each plan and pack to its own account-bound Dodo checkout. Packs grant 100, 500 or 1,000 credits for $9.99, $49.99 or $99.99 USD. The billing schema records each verified payment once and reverses credits on a full refund or lost dispute. The balance is visible in pricing. This extends GL-092 and preserves Dodo website approval and existing access. Credits are tracked independently of the travel workflow.
+
+## GL-094 — Open hosted checkout from the first click
+
+On 22 December 2026 the user requested a direct handoff to Dodo and a loader. The handoff starts checkout immediately for a signed-in buyer and preserves the selected plan through sign-in. An active paid period is required to start or resume a credit top-up. The API and store both enforce this requirement. This updates GL-093 while preserving the prices, payment verification and recorded credit balances.
