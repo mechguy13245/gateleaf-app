@@ -6,6 +6,7 @@ import {
   CURRENCY,
   GatewayError,
   PLAN_KEYS,
+  type CheckoutApproval,
   type GatewayCheckoutInput,
   type GatewayEvent,
   type GatewayPayment,
@@ -100,7 +101,8 @@ export function dodoConfigFromEnv(
     CREDIT_PACKS.map((pack) => [pack.id, value(DODO_ENV.credits(pack.credits))]),
   );
   const ids = [...Object.values(products), ...Object.values(creditProducts).filter(Boolean)];
-  if (!missing.length && new Set(ids).size !== ids.length) missing.push("distinct Dodo product IDs");
+  if (!missing.length && new Set(ids).size !== ids.length)
+    missing.push("distinct Dodo product IDs");
   if (missing.length) return { config: null, missing };
   return {
     config: {
@@ -333,32 +335,36 @@ export class DodoGateway implements PaymentGateway {
     return parsed.data;
   }
 
-  private approval?: { host: string; until: number; result: Promise<boolean> };
+  private approval?: { host: string; until: number; result: Promise<CheckoutApproval> };
 
-  async approvedForCheckout(host: string) {
-    if (!this.live) return true;
-    if (!this.brandId) return false;
+  async checkoutApproval(host: string): Promise<CheckoutApproval> {
+    if (!this.live) return "approved";
+    if (!this.brandId) return "not_approved";
     if (this.approval?.host === host && this.approval.until > Date.now())
       return this.approval.result;
     const result = this.sdk.brands
       .list({}, { maxRetries: 0, timeout: 5000 })
-      .then(
-        (response) =>
-          response.items.some(
-            (brand) =>
-              brand.brand_id === this.brandId &&
-              brand.enabled &&
-              brand.verification_status === "Success" &&
-              !brand.archived_at,
-          ) &&
-          !!response.website_domains?.some(
-            (domain) =>
-              domain.brand_id === this.brandId &&
-              domain.status === "approved" &&
-              domain.domain_name === host.replace(/^www\./, ""),
-          ),
-      )
-      .catch(() => false);
+      .then((response): CheckoutApproval => {
+        const domains =
+          response.website_domains?.filter(
+            (domain) => domain.domain_name === host.replace(/^www\./, ""),
+          ) ?? [];
+        const brand = response.items.find((item) => item.brand_id === this.brandId);
+        if (
+          brand?.enabled &&
+          brand.verification_status === "Success" &&
+          !brand.archived_at &&
+          domains.some((domain) => domain.brand_id === this.brandId && domain.status === "approved")
+        )
+          return "approved";
+        if (domains.some((domain) => domain.status === "under_review")) return "under_review";
+        return "not_approved";
+      })
+      .catch((): CheckoutApproval => {
+        // A network interruption should be retryable right away.
+        if (this.approval?.result === result) this.approval = undefined;
+        return "unreachable";
+      });
     this.approval = { host, until: Date.now() + 60_000, result };
     return result;
   }

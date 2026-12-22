@@ -78,8 +78,12 @@ export default function Pricing({ close }: { close: () => void }) {
                   <strong>{formatUsd(plan.priceCents)}</strong>
                   <span>/ month</span>
                 </p>
-                <a className="primary" href={`/billing/start?plan=${id}`}>
-                  Checkout {plan.name}
+                <a
+                  className="primary"
+                  href={`/billing/start?plan=${id}`}
+                  aria-label={`Get started with ${plan.name}`}
+                >
+                  Get started
                 </a>
                 {current?.planId === id && (
                   <p className={styles.planNote}>Your current plan</p>

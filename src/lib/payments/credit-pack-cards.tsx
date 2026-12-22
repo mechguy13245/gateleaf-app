@@ -13,8 +13,12 @@ export function CreditPackCards() {
             <p>
               <strong>{formatUsd(pack.priceCents)} USD</strong>
             </p>
-            <a className={css.action} href={"/billing/start?plan=" + pack.id}>
-              Buy {pack.name}
+            <a
+              className={css.action}
+              href={"/billing/start?plan=" + pack.id}
+              aria-label={`Buy ${pack.name} now`}
+            >
+              Buy now
             </a>
           </article>
         ))}

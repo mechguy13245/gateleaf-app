@@ -9,6 +9,8 @@ import {
   type CreditPack,
   type BillingStore,
   type BillingUser,
+  type CheckoutApproval,
+  type CheckoutOffer,
   type CheckoutRecord,
   type GatewayEvent,
   type GatewayId,
@@ -164,21 +166,59 @@ export class BillingService {
     );
   }
 
-  private async eligibleGateways() {
-    const allowed = await Promise.all(
-      this.gateways.map(async (gateway) => {
-        if ((this.weights.get(gateway.id) ?? 0) === 0) return false;
-        if (!this.checkoutHost || !gateway.live || !gateway.approvedForCheckout) return true;
-        return gateway.approvedForCheckout(this.checkoutHost);
-      }),
-    );
-    return this.gateways.filter((_, i) => allowed[i]);
+  private approval(gateway: PaymentGateway): Promise<CheckoutApproval> {
+    if (!this.checkoutHost || !gateway.live || !gateway.checkoutApproval)
+      return Promise.resolve("approved");
+    return gateway.checkoutApproval(this.checkoutHost);
+  }
+
+  private routedGateways() {
+    return this.gateways.filter((gateway) => (this.weights.get(gateway.id) ?? 0) > 0);
   }
 
   async canCheckout() {
-    return (await this.eligibleGateways()).some((gateway) =>
+    const gateways = this.routedGateways().filter((gateway) =>
       this.plans.every((plan) => gateway.productId(plan)),
     );
+    return (await Promise.all(gateways.map((gateway) => this.approval(gateway)))).includes(
+      "approved",
+    );
+  }
+
+  private async gatewaysForOffer(plan: CheckoutOffer) {
+    const configured = this.routedGateways().filter(
+      (gateway) => gateway.productId(plan) && (!("credits" in plan) || gateway.id === "dodo"),
+    );
+    const approvals = await Promise.all(configured.map((gateway) => this.approval(gateway)));
+    const eligible = configured.filter((_, i) => approvals[i] === "approved");
+    if (eligible.length) return eligible;
+    if (approvals.includes("unreachable")) {
+      throw new BillingError(
+        503,
+        "gateway_unavailable",
+        "We couldn’t reach the payment provider. Try again in a moment.",
+      );
+    }
+    if (approvals.includes("under_review")) {
+      throw new BillingError(
+        503,
+        "checkout_under_review",
+        "Our payment provider is reviewing this site. You can still use the app while we finish setting up payments.",
+      );
+    }
+    throw new BillingError(
+      503,
+      "checkout_unavailable",
+      "Payments are temporarily unavailable. Contact billing support for help.",
+    );
+  }
+
+  /** Let guests know when a live offer is blocked before sending them to sign-in. */
+  async checkGuestCheckout(planId: string) {
+    if (!this.live) return;
+    const plan = this.offer(planId);
+    if (!plan) throw new BillingError(400, "unknown_plan", "Choose a plan from pricing.");
+    await this.gatewaysForOffer(plan);
   }
 
   /** Repair missed renewals, refunds and cancellations on a billing visit. */
@@ -337,22 +377,11 @@ export class BillingService {
         "Open billing on the official app domain.",
       );
     }
-    const eligible = await this.eligibleGateways();
-    const gateway = pickGateway(
-      eligible.filter(
-        (candidate) =>
-          candidate.productId(plan) && (!("credits" in plan) || candidate.id === "dodo"),
-      ),
-      this.weights,
-      this.random,
-    );
+    const eligible = await this.gatewaysForOffer(plan);
+    const gateway = pickGateway(eligible, this.weights, this.random);
     const productId = gateway?.productId(plan);
     if (!gateway || !productId) {
-      throw new BillingError(
-        503,
-        "checkout_unavailable",
-        "Dodo could not open checkout. Please contact billing support if this persists.",
-      );
+      throw new BillingError(503, "checkout_unavailable", "Payments are temporarily unavailable.");
     }
     const record: CheckoutRecord = {
       id: this.newId(),

@@ -182,6 +182,8 @@ export type GatewayEvent = {
   brandId: string | null;
 };
 
+export type CheckoutApproval = "approved" | "under_review" | "not_approved" | "unreachable";
+
 export interface PaymentGateway {
   readonly id: GatewayId;
   /** True when this gateway charges real money. */
@@ -193,7 +195,7 @@ export interface PaymentGateway {
   createCheckout(input: GatewayCheckoutInput): Promise<CheckoutLaunch & { sessionId: string }>;
   /** The payment created by a checkout session, or null while the customer is still paying. */
   checkoutPaymentId(sessionId: string): Promise<string | null>;
-  approvedForCheckout?(host: string): Promise<boolean>;
+  checkoutApproval?(host: string): Promise<CheckoutApproval>;
   latestPaymentId?(subscriptionId: string): Promise<string | null>;
   getPayment(paymentId: string): Promise<GatewayPayment>;
   getSubscription(subscriptionId: string): Promise<GatewaySubscription>;

@@ -79,9 +79,61 @@ describe("standard webhooks", () => {
           ],
         }),
     });
-    assert.equal(await gateway.approvedForCheckout("app.example.com"), false);
-    assert.equal(await gateway.approvedForCheckout("review.example.com"), false);
-    assert.equal(await gateway.approvedForCheckout("example.com"), true);
+    assert.equal(await gateway.checkoutApproval("app.example.com"), "not_approved");
+    assert.equal(await gateway.checkoutApproval("review.example.com"), "under_review");
+    assert.equal(await gateway.checkoutApproval("example.com"), "approved");
+  });
+  it("tells guests about a pending live review before sending them to sign-in", async () => {
+    for (const mode of ["under_review", "approved", "unreachable"] as const) {
+      const origin = "https://app.example.com";
+      let sentCheckout = false;
+      const gateway = new DodoGateway({
+        environment: "live_mode",
+        apiKey: "fixture",
+        webhookKey: SECRET,
+        brandId: "my_brand",
+        products: { starter: "s", business: "b", enterprise: "e" },
+        fetch: async (input) => {
+          if (String(input).includes("/checkouts")) sentCheckout = true;
+          if (mode === "unreachable") throw new Error("Interrupted connection");
+          return Response.json({
+            items: [{ brand_id: "my_brand", enabled: true, verification_status: "Success" }],
+            website_domains: [
+              { brand_id: "my_brand", domain_name: "app.example.com", status: mode },
+            ],
+          });
+        },
+      });
+      const service = new BillingService({
+        app: "testapp",
+        checkoutHost: "app.example.com",
+        plans,
+        store: new MemoryBillingStore(),
+        gateways: [gateway],
+      });
+      const route = billingRoutes({
+        service: async () => service,
+        user: async () => null,
+        origin: () => origin,
+      });
+      const response = await route.checkout.POST(
+        new Request(origin + "/api/billing/checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: origin },
+          body: JSON.stringify({ planId: "starter" }),
+        }),
+      );
+      assert.equal(response.status, mode === "approved" ? 401 : 503);
+      assert.equal(
+        (await response.json()).code,
+        {
+          under_review: "checkout_under_review",
+          approved: "sign_in_required",
+          unreachable: "gateway_unavailable",
+        }[mode],
+      );
+      assert.equal(sentCheckout, false);
+    }
   });
 });
 

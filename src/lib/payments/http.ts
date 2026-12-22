@@ -36,9 +36,11 @@ export type BillingRouteOptions = {
 const MAX_WEBHOOK_BYTES = 256 * 1024;
 const startBody = z.object({ planId: z.string().min(1).max(40) }).strict();
 const checkoutId = z.uuid();
-const stopRenewalBody = z.object({
-  subscriptionId: z.string().regex(/^sub_[a-z0-9]+$/i),
-}).strict();
+const stopRenewalBody = z
+  .object({
+    subscriptionId: z.string().regex(/^sub_[a-z0-9]+$/i),
+  })
+  .strict();
 
 function reply(body: unknown, status = 200) {
   return Response.json(body, {
@@ -123,7 +125,13 @@ export function billingRoutes(options: BillingRouteOptions) {
     }
     const body = startBody.safeParse(raw);
     if (!body.success) return problem(400, "invalid_body", "Choose an available monthly plan.");
-    return guard(request, async (service, user) => {
+    try {
+      const user = await options.user(request);
+      const service = await options.service();
+      if (!user) {
+        await service.checkGuestCheckout(body.data.planId);
+        return problem(401, "sign_in_required", "Sign in to continue to secure checkout.");
+      }
       const started = await service.startCheckout({
         user,
         planId: body.data.planId,
@@ -135,7 +143,9 @@ export function billingRoutes(options: BillingRouteOptions) {
         cancelUrl: new URL(options.cancelPath ?? "/", origin).toString(),
       });
       return reply(started, 201);
-    });
+    } catch (error) {
+      return failure(error);
+    }
   }
 
   async function confirmCheckout(request: Request) {
@@ -175,10 +185,12 @@ export function billingRoutes(options: BillingRouteOptions) {
       return problem(403, "cross_site", "Open the app directly to manage billing.");
     }
     return guard(request, async (service, user) =>
-      reply(await service.manageBilling(
-        user.id,
-        new URL(options.portalReturnPath ?? "/", origin).toString(),
-      )),
+      reply(
+        await service.manageBilling(
+          user.id,
+          new URL(options.portalReturnPath ?? "/", origin).toString(),
+        ),
+      ),
     );
   }
 
@@ -193,7 +205,8 @@ export function billingRoutes(options: BillingRouteOptions) {
     }
     return guard(request, async (service, user) => {
       const input = stopRenewalBody.safeParse(await request.json().catch(() => null));
-      if (!input.success) return problem(400, "invalid_subscription", "Choose a subscription to cancel.");
+      if (!input.success)
+        return problem(400, "invalid_subscription", "Choose a subscription to cancel.");
       await service.stopRenewal(user.id, input.data.subscriptionId);
       return reply({ cancelled: true });
     });

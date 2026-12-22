@@ -828,3 +828,7 @@ On 22 December 2026 the user requested a checkout button on every plan and one-t
 ## GL-094 — Open hosted checkout from the first click
 
 On 22 December 2026 the user requested a direct handoff to Dodo and a loader. The handoff starts checkout immediately for a signed-in buyer and preserves the selected plan through sign-in. An active paid period is required to start or resume a credit top-up. The API and store both enforce this requirement. This updates GL-093 while preserving the prices, payment verification and recorded credit balances.
+
+## GL-095 — Payment action labels and blocked checkout
+
+On 22 December 2026 the user requested clearer checkout actions. Monthly plans use “Get started” and subscriber credit packs use “Buy now.” The checkout handoff explains a live website review before sending a guest to sign-in, and provides billing support if payment cannot proceed. This extends GL-094.

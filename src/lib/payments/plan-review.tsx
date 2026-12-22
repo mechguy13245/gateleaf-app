@@ -80,8 +80,12 @@ export function PlanReview({
           ) : status?.current && !pack ? (
             <p>Your current plan is {status.current.planName}.</p>
           ) : plan || pack ? (
-            <Link className={css.action} href={"/billing/start?plan=" + selected}>
-              Checkout {pack?.name ?? plan?.name}
+            <Link
+              className={css.action}
+              href={"/billing/start?plan=" + selected}
+              aria-label={pack ? `Buy ${pack.name} now` : `Get started with ${plan?.name}`}
+            >
+              {pack ? "Buy now" : "Get started"}
             </Link>
           ) : null}
           {status?.canManage && (

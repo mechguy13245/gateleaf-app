@@ -48,13 +48,26 @@ export function CheckoutStart({
 
   const canRetry =
     problem &&
-    !["active_plan_required", "already_subscribed", "other_checkout", "sign_in_required"].includes(
-      problem.code ?? "",
-    );
+    [
+      null,
+      "checkout_failed",
+      "checkout_pending",
+      "gateway_unavailable",
+      "billing_error",
+      "billing_unavailable",
+    ].includes(problem.code);
+  const needsSupport =
+    problem &&
+    [
+      "checkout_unavailable",
+      "checkout_under_review",
+      "gateway_unavailable",
+      "other_checkout",
+    ].includes(problem.code ?? "");
   return (
     <main className={css.review}>
       <section className={css.card}>
-        <h1>{offer ? offer.name + " checkout" : "Choose a plan"}</h1>
+        <h1>{offer ? offer.name : "Choose a plan"}</h1>
         {offer && (
           <p>
             {formatUsd(offer.priceCents)} USD{pack ? " once" : " per month"} plus applicable taxes.
@@ -79,7 +92,13 @@ export function CheckoutStart({
         )}
         {(!offer || problem) && (
           <p>
-            <Link href="/billing">Back to billing</Link>
+            <Link href="/billing">Back to plans</Link>
+            {needsSupport && (
+              <>
+                {" "}
+                · <a href="mailto:team@helion.agency">Billing support</a>
+              </>
+            )}
           </p>
         )}
       </section>
