@@ -19,12 +19,12 @@ import {
   History,
   Leaf,
   LockKeyhole,
-  LogOut,
   MapPinned,
   Plus,
   TableProperties,
   Trash2,
   Users,
+  UserRound,
   X,
 } from "lucide-react";
 import {
@@ -85,6 +85,7 @@ import Checks from "./Checks";
 import Schedule from "./Schedule";
 import { People, Filing, InvitationPreview } from "./People";
 import Pricing from "./Pricing";
+import AccountDialog from "./AccountDialog";
 import {
   Mark,
   MobileMenu,
@@ -223,6 +224,8 @@ export default function Gateleaf() {
   const [demo, setDemo] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
   const pricingButton = useRef<HTMLButtonElement>(null);
+  const accountButton = useRef<HTMLButtonElement>(null);
+  const pricingFromAccount = useRef(false);
   const [invite, setInvite] = useState("");
   const [ready, setReady] = useState(false);
   const [afterVisited, setAfterVisited] = useState<string>();
@@ -900,6 +903,8 @@ export default function Gateleaf() {
     return true;
   }
   async function signedIn(r: Reply) {
+    const signedInNotice = r.user?.provider === "google" ? "Signed in with Google"
+      : r.user ? `Signed in as ${r.user.username}` : "Signed in";
     // A different sign-in must never carry an existing account's private copy
     // into the new account. Guest work stays in this tab throughout Google.
     if (active && r.user?.username !== active.username) {
@@ -909,7 +914,7 @@ export default function Gateleaf() {
       pendingInput.current = false;
       setSaveAfterLogin(false);
       choose(r.trips[0] ?? newTrip());
-      notice("Signed in as " + r.user?.username);
+      notice(signedInNotice);
       return;
     }
     if (active?.provider === "google" && r.user?.username === active.username) {
@@ -960,7 +965,7 @@ export default function Gateleaf() {
         notice("Signed in. Save this guest trip to keep it in your account.");
     } else if (r.trips.length && !demo && !pendingInput.current)
       choose(r.trips[0]);
-    else notice("Signed in as " + r.user?.username);
+    else notice(signedInNotice);
     if (r.recoveryCode) {
       setSignupCode(r.recoveryCode);
       setDialog("recovery");
@@ -1435,14 +1440,19 @@ export default function Gateleaf() {
             <button
               className={active ? "account" : "border-btn"}
               onClick={() => open(active ? "account" : "login")}
+              ref={accountButton}
+              aria-haspopup="dialog"
+              aria-label={active?.provider === "google" ? "My account" : active ? `My account · ${active.username}` : undefined}
             >
               {active ? (
                 <>
-                  <span className="avatar">
-                    {active.username.slice(0, 1).toUpperCase()}
+                  <span className="avatar" aria-hidden="true">
+                    {active.provider === "google"
+                      ? <UserRound size={17} />
+                      : active.username.slice(0, 1).toUpperCase()}
                   </span>
-                  <span className="user">{active.username}</span>
-                  <ChevronDown />
+                  <span className="user">{active.provider === "google" ? "My account" : active.username}</span>
+                  <ChevronDown aria-hidden="true" />
                 </>
               ) : (
                 "Sign in"
@@ -1793,47 +1803,35 @@ export default function Gateleaf() {
         <Pricing
           close={() => {
             open(null);
-            // On a phone, Pricing lives in the menu; return focus to it.
-            requestAnimationFrame(() =>
-              (pricingButton.current?.getClientRects().length
-                ? pricingButton.current
-                : menuToggle.current
-              )?.focus(),
-            );
+            const fromAccount = pricingFromAccount.current;
+            pricingFromAccount.current = false;
+            requestAnimationFrame(() => {
+              const opener = fromAccount ? accountButton.current : pricingButton.current;
+              // On a phone, the menu holds the Pricing action.
+              (opener?.getClientRects().length ? opener : menuToggle.current)?.focus();
+            });
           }}
         />
       )}
-      {dialog === "account" && (
-        <Modal title={active?.username || "Account"} close={() => open(null)}>
-          {warning}
-          <p>Documents and filing records are private to this account.</p>
-          <button className="border-btn" onClick={() => open("pricing")}>
-            View plans and pricing
-          </button>
-          {active?.provider === "google" ? (
-            <p>You sign in with Google. Use Google to recover access.</p>
-          ) : (
-            <button className="border-btn" onClick={() => open("recovery")}>
-              <LockKeyhole />
-              Get recovery code
-            </button>
-          )}
-          <button
-            className="border-btn"
-            onClick={async () => {
-              if (discardPending() && (await send({ action: "logout" }))) {
-                choose(newTrip());
-                notice("Signed out");
-              }
-            }}
-          >
-            <LogOut />
-            Sign out
-          </button>
-          <button className="link red" onClick={() => open("erase")}>
-            Delete account
-          </button>
-        </Modal>
+      {dialog === "account" && active && (
+        <AccountDialog
+          user={active}
+          warning={warning}
+          busy={busy}
+          close={() => open(null)}
+          pricing={() => {
+            pricingFromAccount.current = true;
+            open("pricing");
+          }}
+          recovery={() => open("recovery")}
+          signOut={async () => {
+            if (discardPending() && (await send({ action: "logout" }))) {
+              choose(newTrip());
+              notice("Signed out");
+            }
+          }}
+          erase={() => open("erase")}
+        />
       )}
       {dialog === "rename" && (
         <Modal title="Trip name" close={() => open(null)}>

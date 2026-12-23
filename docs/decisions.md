@@ -842,3 +842,21 @@ On 22 December 2026 the user added `app.gateleaf.org` and asked the marketing si
 On 23 December 2026 the user asked to open the workspace directly for signed-in visitors. The homepage now sends Plan my trip and Sign in to full workspace navigations. Gateleaf resolves the workspace session before handling either entry. Signed-in travelers can start a new plan or return to their workspace. Signed-out travelers can still plan as guests or request the sign-in dialog. The earlier fragment links still work. This updates the public links in GL-040 and GL-043 and preserves the branded origin in GL-096.
 
 Local acceptance on 23 December used the production build at http://127.0.0.1:3189 with isolated SQLite and a synthetic account. The sign-in entry showed a dialog for a guest. Both public entry paths and the legacy sign-in path opened the planner with the same signed-in account and no dialog. The persistence and Google sign-in browser suites passed all 14 cases.
+
+## GL-098 — Simplify the pricing dialog
+
+- **Date and source.** On 24 December 2026 the user requested the same pricing cleanup for Gateleaf after reviewing the VidLash plans dialog.
+- **Decision.** Put credit balance and subscription status above the monthly plans for signed-in travellers. Make each price and its **Choose [plan]** action visible together, and put the shared benefits under **Included in every plan**. Keep the separate VFS fee visible while comparing plans. Move **Continue to workspace** to a secondary action.
+- **User consequence.** Travellers can compare the three monthly prices, identify their current plan and return to their trip from the same dialog.
+- **Implementation.** The Gateleaf pricing dialog uses the existing USD catalog, plan-specific checkout URLs, shared modal keyboard handling and billing portal.
+- **Local acceptance.** The pricing browser tests covered all three plan links and prices, the checkout handoff with a synthetic guest, monthly status and credits for a synthetic subscriber, and preservation of an unfinished trip at 320, 390 and 1280 pixels.
+- **Supersession.** Updates the monthly button wording in GL-095 and the pricing presentation in GL-059. The one-click checkout and subscriber credit packs in GL-094 continue to use their existing routes.
+
+## GL-099 — Present Google sign-in clearly in My account
+
+- **Date and source.** On 24 December 2026 the user reported that the account dialog showed a random `Traveler+…` name and asked to redesign it.
+- **Decision.** Show **My account** in the header for Google sign-ins and identify the sign-in method in the dialog. The random alias stays in use for session and draft ownership. Local accounts show their chosen username and retain recovery codes.
+- **User consequence.** The account dialog groups plans and recovery together and gives sign-out and deletion distinct actions. Closing pricing from the account returns keyboard focus to My account.
+- **Implementation.** Account presentation changes only. The Google identity mapping, shared Auth settings, logout and deletion checks remain as described in GL-009.
+- **Local acceptance.** Lint, type checks, 479 unit tests and the production build passed. The 25 affected browser tests passed, including Google popup and deletion checks, local recovery, session isolation, pricing and focus restoration. A separate visual walkthrough used a synthetic Google account in Chromium and WebKit at 320, 390 and 1280 pixels.
+- **Supersession.** Extends the rule in GL-043 to keep generated Google aliases out of visible names.

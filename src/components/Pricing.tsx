@@ -1,9 +1,8 @@
 import { CreditPackCards } from "@/lib/payments/credit-pack-cards";
 import { useState } from "react";
-import { Check } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Coins } from "lucide-react";
 import { formatUsd } from "@/lib/payments/catalog";
 import {
-  BILLING_COPY,
   formatPlanDate,
   openBillingPortal,
   useBillingStatus,
@@ -30,23 +29,32 @@ export default function Pricing({ close }: { close: () => void }) {
   }
 
   return (
-    <Modal title="Gateleaf pricing" close={close} wide>
+    <Modal title="Gateleaf pricing" close={close} className={styles.dialog}>
       <div className={styles.body}>
-        <p className={styles.lede}>Monthly plans · Prices in US dollars</p>
         {problem && (
           <p className={styles.problem} role="alert">
             {problem}
           </p>
         )}
-        {current && (
-          <p className={styles.current} role="status">
-            Your {current.planName} plan is active until{" "}
-            {formatPlanDate(current.endsAt)}.{" "}
-            {status?.subscription?.cancelAtPeriodEnd ||
-            status?.subscription?.status === "cancelled"
-              ? "It won’t renew."
-              : "It renews automatically."}
-          </p>
+        {status?.signedIn && (
+          <div className={styles.balance} role="group" aria-label="Credit balance">
+            <span className={styles.coin}><Coins size={20} aria-hidden="true" /></span>
+            <div className={styles.balanceText}>
+              <strong>{(status.creditBalance ?? 0).toLocaleString("en-US")} credits</strong>
+              {current ? (
+                <span>
+                  {current.planName} ·{" "}
+                  {status.subscription?.cancelAtPeriodEnd || status.subscription?.status === "cancelled"
+                    ? "Ends" : "Renews"}{" "}{formatPlanDate(current.endsAt)}
+                </span>
+              ) : <span>Credit balance</span>}
+            </div>
+            {status.canManage && (
+              <button className={styles.manage} type="button" disabled={busy} onClick={() => void go(openBillingPortal)}>
+                {busy ? "Opening billing…" : "Manage billing"}
+              </button>
+            )}
+          </div>
         )}
         {status?.subscription?.status === "on_hold" && (
           <p className={styles.problem} role="alert">
@@ -54,67 +62,35 @@ export default function Pricing({ close }: { close: () => void }) {
             billing.
           </p>
         )}
-        <div className={styles.grid}>
-          {plans.map((plan) => {
-            const id = plan.key;
-            return (
-              <article
-                className={
-                  plan.featured
-                    ? `${styles.plan} ${styles.featured}`
-                    : styles.plan
-                }
-                key={plan.key}
-                aria-label={`${plan.name} plan`}
-              >
-                <div className={styles.planHead}>
-                  <h3>{plan.name}</h3>
-                  {plan.featured && (
-                    <span className={styles.tag}>Featured plan</span>
-                  )}
-                </div>
-                <p className={styles.planNote}>{plan.description}</p>
+        <section aria-label="Monthly plans">
+          <div className={styles.planHeading}>
+            <span>Monthly plans</span>
+            <span>Prices in USD</span>
+          </div>
+          <div className={styles.grid}>
+            {plans.map((plan) => (
+              <article className={styles.plan} key={plan.key} aria-label={`${plan.name} plan`} data-featured={plan.featured}>
+                <h3>
+                  {plan.name}
+                  {plan.featured && <span className={styles.tag}>Featured</span>}
+                </h3>
                 <p className={styles.price}>
                   <strong>{formatUsd(plan.priceCents)}</strong>
                   <span>/ month</span>
                 </p>
-                <a
-                  className="primary"
-                  href={`/billing/start?plan=${id}`}
-                  aria-label={`Get started with ${plan.name}`}
-                >
-                  Get started
-                </a>
-                {current?.planId === id && (
-                  <p className={styles.planNote}>Your current plan</p>
+                <p className={styles.planNote}>{plan.description}</p>
+                {current?.planId === plan.key ? <span className={styles.current}>Current plan</span> : (
+                  <a className={styles.choose} href={`/billing/start?plan=${plan.key}`}>
+                    Choose {plan.name} <ArrowRight size={15} aria-hidden="true" />
+                  </a>
                 )}
               </article>
-            );
-          })}
-        </div>
-        {status?.canManage && (
-          <button
-            className="border-btn"
-            disabled={busy}
-            onClick={() => void go(openBillingPortal)}
-          >
-            Manage billing
-          </button>
-        )}
+            ))}
+          </div>
+        </section>
         <p className={styles.fees}>{visaFeeContext}</p>
-        <p>{BILLING_COPY.usdOnly}</p>
-        {status?.signedIn && (
-          <p>
-            Credit balance{" "}
-            <strong>
-              {(status.creditBalance ?? 0).toLocaleString("en-US")}
-            </strong>
-          </p>
-        )}
-
-        {status?.signedIn && current && <CreditPackCards />}
-        <div className={styles.included}>
-          <h4>Every plan includes</h4>
+        <details className={styles.included}>
+          <summary>Included in every plan <ChevronDown size={16} aria-hidden="true" /></summary>
           <ul>
             {pilotFeatures.map((feature) => (
               <li key={feature}>
@@ -122,10 +98,12 @@ export default function Pricing({ close }: { close: () => void }) {
               </li>
             ))}
           </ul>
+        </details>
+        {status?.signedIn && current && <CreditPackCards />}
+        <div className={styles.footer}>
+          <span>Cancel anytime in Manage billing.</span>
+          <button type="button" onClick={close}>Continue to workspace</button>
         </div>
-        <button className="primary" onClick={close}>
-          Continue to workspace
-        </button>
       </div>
     </Modal>
   );

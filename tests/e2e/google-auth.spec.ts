@@ -267,11 +267,11 @@ test("Google accounts use explicit local deletion and cannot claim a reauthentic
 }) => {
   const state = await mockGoogle(context, true);
   await page.goto("/");
-  await page.locator(".account").click();
-  await expect(button(page, "Get recovery code")).toHaveCount(0);
-  await expect(
-    page.getByText("You sign in with Google. Use Google to recover access."),
-  ).toBeVisible();
+  await button(page, "My account").click();
+  const account = page.getByRole("dialog", { name: "My account" });
+  await expect(account.getByText("Signed in with Google")).toBeVisible();
+  await expect(account.getByRole("button", { name: "Get recovery code" })).toHaveCount(0);
+  await expect(page.getByText(googleUser.username, { exact: true })).toHaveCount(0);
   await button(page, "Delete account").click();
   await expect(page.getByLabel("Confirm password")).toHaveCount(0);
   const popupPromise = page.waitForEvent("popup");
@@ -290,6 +290,27 @@ test("Google accounts use explicit local deletion and cannot claim a reauthentic
   await expect(button(page, "Sign in")).toBeVisible();
   expect(state.erasures).toEqual([{ action: "erase", confirmation: "DELETE" }]);
   expect(state.headers).toContain(encodeURIComponent(googleUser.username));
+});
+
+test("the mobile Google account menu opens pricing and restores focus without showing the alias", async ({
+  page,
+  context,
+}) => {
+  await mockGoogle(context, true);
+  await page.setViewportSize({ width: 390, height: 840 });
+  await page.goto("/");
+  const opener = button(page, "My account");
+  await opener.click();
+  const account = page.getByRole("dialog", { name: "My account" });
+  await expect(account.getByText("Signed in with Google")).toBeVisible();
+  await expect(account).not.toContainText(googleUser.username);
+  await account.getByRole("button", { name: "Plans and pricing" }).click();
+  const pricing = page.getByRole("dialog", { name: "Gateleaf pricing" });
+  await expect(pricing).toBeVisible();
+  await expect(pricing.getByRole("link", { name: "Choose Starter" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(pricing).toHaveCount(0);
+  await expect(opener).toBeFocused();
 });
 
 test("an unavailable Google provider leaves local sign-in and recovery available", async ({

@@ -1,9 +1,9 @@
 import { MONTHLY_PLANS } from "./payments/catalog";
 export { formatUsd } from "./payments/catalog";
 const descriptions = {
-  starter: "For a couple or a family planning their Japan trip.",
-  business: "For frequent travellers and groups planning several trips.",
-  enterprise: "For travel agents and companies preparing many visa files.",
+  starter: "For couples and families.",
+  business: "For frequent travellers and groups.",
+  enterprise: "For travel agents and teams.",
 };
 export const plans = MONTHLY_PLANS.map(plan => ({
   ...plan, featured: plan.key === "business", description: descriptions[plan.key],

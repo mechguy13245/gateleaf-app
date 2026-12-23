@@ -28,7 +28,8 @@ for (const width of [1280, 390, 320]) {
     const dialog = page.getByRole("dialog", { name: "Gateleaf pricing" });
     await expect(dialog).toBeVisible();
     // The same monthly plans in US dollars as VidLash (GL-059).
-    await expect(dialog).toContainText("Monthly plans · Prices in US dollars");
+    await expect(dialog.getByRole("region", { name: "Monthly plans" })).toBeVisible();
+    await expect(dialog.getByText("Prices in USD")).toBeVisible();
     for (const [name, price] of [
       ["Starter", "$99"],
       ["Business", "$499"],
@@ -37,20 +38,24 @@ for (const width of [1280, 390, 320]) {
       const plan = dialog.getByRole("article", { name: `${name} plan` });
       await expect(plan.getByText(price, { exact: true })).toBeVisible();
       await expect(plan).toContainText("/ month");
-      await expect(plan.getByRole("link", { name: `Get started with ${name}` })).toHaveAttribute(
+      await expect(plan.getByRole("link", { name: `Choose ${name}` })).toHaveAttribute(
         "href",
         `/billing/start?plan=${name.toLowerCase()}`,
       );
     }
     await expect(
       dialog.getByRole("article", { name: "Business plan" }),
-    ).toContainText("Featured plan");
+    ).toContainText("Featured");
     await expect(dialog).toContainText(
       "Visa fees are separate: about $14 per person, paid at VFS.",
     );
     await expect(dialog).not.toContainText("₹");
     await expect(dialog).not.toContainText("per trip");
     await expect(dialog.getByRole("link", { name: /^Buy now/ })).toHaveCount(0);
+    const benefit = dialog.getByText("Check flight and hotel dates");
+    await expect(benefit).toBeHidden();
+    await dialog.getByText("Included in every plan").click();
+    await expect(benefit).toBeVisible();
     expect(
       await dialog.evaluate(
         (element) => element.scrollWidth <= element.clientWidth,
@@ -104,7 +109,30 @@ test("one pricing click opens the checkout handoff and takes a guest to sign-in"
     await route.continue();
   });
   await page.goto("/#pricing");
-  await page.getByRole("link", { name: "Get started with Business", exact: true }).click();
+  await page.getByRole("link", { name: "Choose Business", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Welcome back" })).toBeVisible();
   expect(plans).toEqual(["business"]);
+});
+
+test("pricing shows the credit balance and current plan before purchase choices", async ({ page }) => {
+  await page.route("**/api/billing/status", route => route.fulfill({
+    json: {
+      signedIn: true,
+      checkoutAvailable: true,
+      creditBalance: 50,
+      current: { planId: "business", planName: "Business", endsAt: "2027-01-24T12:00:00.000Z" },
+      subscription: { status: "active", cancelAtPeriodEnd: true },
+      canManage: true,
+    },
+  }));
+  await page.goto("/#pricing");
+  const dialog = page.getByRole("dialog", { name: "Gateleaf pricing" });
+  const balance = dialog.getByRole("group", { name: "Credit balance" });
+  await expect(balance.getByText("50 credits", { exact: true })).toBeVisible();
+  await expect(balance).toContainText("Business · Ends");
+  await expect(balance.getByRole("button", { name: "Manage billing" })).toBeEnabled();
+  const business = dialog.getByRole("article", { name: "Business plan" });
+  await expect(business.getByText("Current plan")).toBeVisible();
+  await expect(business.getByRole("link", { name: "Choose Business" })).toHaveCount(0);
+  await expect(dialog.getByRole("link", { name: /^Buy now/ })).toHaveCount(3);
 });

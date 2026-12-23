@@ -129,6 +129,7 @@ test("account recovery rotates the code and requires a fresh login", async ({
 }) => {
   const { username, password } = await create(page);
   await page.locator(".account").click();
+  await expect(page.getByRole("dialog", { name: "My account" }).getByText(username, { exact: true })).toBeVisible();
   await btn(page, "Get recovery code").click();
   await field(page, "Current password").fill(password);
   await btn(page, "Generate recovery code").click();

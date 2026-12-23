@@ -1,0 +1,76 @@
+.dialog {
+  width: min(440px, calc(100vw - 22px));
+  background: #fffefb;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+}
+.dialog :global(.modalbody), .dialog :global(.modalcontent) { gap: 13px; }
+.dialog :global(.modalhead h2) { font-size: clamp(26px, 5vw, 34px); letter-spacing: -.035em; }
+.dialog :global(.modalhead .icon) { width: 44px; height: 44px; margin-right: 0; }
+.dialog button:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
+
+.identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: 13px;
+  padding: 13px;
+  background: #edf2e8;
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 43px;
+  height: 43px;
+  border: 1px solid #dce6d8;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--green);
+}
+.identity div { min-width: 0; }
+.identity div :is(strong, span) { display: block; overflow-wrap: anywhere; }
+.identity strong { color: var(--ink); font-size: 16px; font-weight: 680; }
+.identity div span { color: var(--muted); font-size: 13px; }
+
+.actions {
+  display: grid;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.actions button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 620;
+  text-align: left;
+}
+.actions svg { flex: none; }
+.actions button:first-child { border-top-left-radius: 11px; border-top-right-radius: 11px; }
+.actions button:last-child { border-bottom-left-radius: 11px; border-bottom-right-radius: 11px; }
+.actions button + button { border-top: 1px solid var(--border); }
+.actions button span { flex: 1; }
+.actions button:hover { background: var(--soft); }
+.sessionActions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; }
+.signOut, .erase {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 7px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font-size: 13px;
+  font-weight: 650;
+}
+.signOut { color: var(--ink); }
+.signOut:hover { background: var(--soft); }
+.erase { color: var(--rust); }
+.erase:hover { background: #faf0eb; }
