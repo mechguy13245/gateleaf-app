@@ -836,3 +836,9 @@ On 22 December 2026 the user requested clearer checkout actions. Monthly plans u
 ## GL-096 — Branded Gateleaf app address
 
 On 22 December 2026 the user added `app.gateleaf.org` and asked the marketing site to send visitors there. Gateleaf accepts same-origin workspace and Google sign-in requests on the branded host and continues to recognize the configured Vercel host. New live checkout uses the branded host and requires Dodo approval for it. Existing account records, callbacks and webhook routes remain available.
+
+## GL-097 — Reopen Gateleaf from the public homepage
+
+On 23 December 2026 the user asked to open the workspace directly for signed-in visitors. The homepage now sends Plan my trip and Sign in to full workspace navigations. Gateleaf resolves the workspace session before handling either entry. Signed-in travelers can start a new plan or return to their workspace. Signed-out travelers can still plan as guests or request the sign-in dialog. The earlier fragment links still work. This updates the public links in GL-040 and GL-043 and preserves the branded origin in GL-096.
+
+Local acceptance on 23 December used the production build at http://127.0.0.1:3189 with isolated SQLite and a synthetic account. The sign-in entry showed a dialog for a guest. Both public entry paths and the legacy sign-in path opened the planner with the same signed-in account and no dialog. The persistence and Google sign-in browser suites passed all 14 cases.

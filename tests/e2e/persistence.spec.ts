@@ -16,6 +16,18 @@ async function create(page: Page) {
   await expect(page.locator(".account")).toBeVisible();
   return { username, password };
 }
+test("landing entries reopen the planner with the existing session", async ({ page }) => {
+  await page.goto("/?entry=signin");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  const { username } = await create(page);
+  for (const entry of ["/?entry=start", "/?entry=signin", "/#signin"]) {
+    await page.goto(entry);
+    await expect(page.locator(".account")).toContainText(username);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(btn(page, "I already have bookings")).toBeVisible();
+  }
+});
+
 async function schedule(page: Page) {
   await create(page);
   await btn(page, "I already have bookings").click();

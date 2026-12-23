@@ -542,8 +542,9 @@ export default function Gateleaf() {
         workspaceKnown.current = true;
         accountOwner.current = w.user?.username ?? null;
         const resume = position(w.trips);
-        const start = location.hash === "#start";
-        const signin = location.hash === "#signin";
+        const entry = query.get("entry");
+        const start = entry === "start" || location.hash === "#start";
+        const signin = entry === "signin" || location.hash === "#signin";
         const pricing = location.hash === "#pricing";
         // GL-044: this tab's own same-page Google redirect has returned.
         let returned: GoogleReturn | undefined;
@@ -592,7 +593,12 @@ export default function Gateleaf() {
         if (start || signin || pricing) {
           if (signin && !w.user) setDialog("login");
           if (pricing) setDialog("pricing");
-          history.replaceState(null, "", location.pathname + location.search);
+          if (entry === "signin" || entry === "start") query.delete("entry");
+          history.replaceState(
+            null,
+            "",
+            location.pathname + (query.size ? "?" + query.toString() : ""),
+          );
         } else if (code) {
           setInvite(code);
           void loadJoinPreview(code, w.user?.username ?? null);
