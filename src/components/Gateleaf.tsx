@@ -223,6 +223,11 @@ export default function Gateleaf() {
   const [entered, setEntered] = useState(false);
   const [demo, setDemo] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
+  useEffect(() => {
+    if (dialog === "pricing") {
+      window.dispatchEvent(new CustomEvent("helion:analytics", { detail: { event: "pricing viewed" } }));
+    }
+  }, [dialog]);
   const pricingButton = useRef<HTMLButtonElement>(null);
   const accountButton = useRef<HTMLButtonElement>(null);
   const pricingFromAccount = useRef(false);

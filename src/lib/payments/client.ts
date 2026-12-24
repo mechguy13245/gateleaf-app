@@ -76,8 +76,16 @@ async function errorMessage(response: Response, fallback: string) {
   }
 }
 
+const legacyOffers: Record<string, string> = {
+  "creator-monthly": "starter",
+  "pro-monthly": "business",
+  "studio-monthly": "enterprise",
+};
+
 function trackCheckout(event: string, offer: string, details: { reason?: string; gateway?: string } = {}) {
-  window.dispatchEvent(new CustomEvent("helion:analytics", { detail: { event, offer, ...details } }));
+  window.dispatchEvent(new CustomEvent("helion:analytics", {
+    detail: { event, offer: legacyOffers[offer] ?? offer, ...details },
+  }));
 }
 
 /** Starts a hosted checkout and leaves the app for the gateway's page. */

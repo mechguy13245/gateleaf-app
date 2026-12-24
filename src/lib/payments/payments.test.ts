@@ -49,6 +49,7 @@ describe("payment analytics", () => {
         checkout: { id: checkoutId },
         payment: {
           paymentId: "private-payment-id",
+          createdAt: "2026-12-24T00:00:00.000Z",
           totalCents: 9900,
           chargeType: "new" as const,
           status: "succeeded" as const,
@@ -76,6 +77,7 @@ describe("payment analytics", () => {
         ...input, event: "payment failed", payment: { ...input.payment, status: "failed" },
       });
       assert.equal(sent[1].event, "payment failed");
+      assert.equal(sent[1].timestamp, input.payment.createdAt);
       assert.equal((sent[1].properties as Record<string, unknown>).reason, "failed");
       assert.notEqual(sent[0].uuid, sent[1].uuid);
       assert.doesNotMatch(JSON.stringify(sent), /private-|email/);

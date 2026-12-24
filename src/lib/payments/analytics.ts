@@ -18,7 +18,7 @@ export function paymentAnalytics(input: {
   event: "payment confirmed" | "payment failed";
   app: string;
   gateway: Pick<PaymentGateway, "live" | "id">;
-  payment: Pick<GatewayPayment, "paymentId" | "metadata" | "chargeType" | "status" | "totalCents">;
+  payment: Pick<GatewayPayment, "paymentId" | "metadata" | "chargeType" | "status" | "totalCents" | "createdAt">;
   checkout: Pick<CheckoutRecord, "id">;
   offer: string;
 }) {
@@ -27,7 +27,7 @@ export function paymentAnalytics(input: {
   const visitor = payment.metadata.analytics_visitor;
   if (!token || !gateway.live || !uuid.test(visitor ?? "") ||
       payment.metadata.checkout_id !== checkout.id || payment.chargeType === "renewal") return;
-  // Give duplicate attempts the same event ID. Use confirmation time for funnel ordering.
+  // A failure can be observed by polling and a webhook. Keep its ID and timestamp stable.
   const digest = createHash("sha256").update(JSON.stringify([app, gateway.id, payment.paymentId, event]))
     .digest("hex");
   const id = digest.slice(0, 8) + "-" + digest.slice(8, 12) + "-4" +
@@ -41,7 +41,7 @@ export function paymentAnalytics(input: {
         api_key: token,
         event,
         uuid: id,
-        timestamp: new Date().toISOString(),
+        timestamp: event === "payment failed" ? payment.createdAt : new Date().toISOString(),
         distinct_id: visitor,
         properties: {
           product: app,
