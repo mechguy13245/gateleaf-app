@@ -76,11 +76,16 @@ async function errorMessage(response: Response, fallback: string) {
   }
 }
 
+function trackCheckout(event: string, offer: string, details: { reason?: string; gateway?: string } = {}) {
+  window.dispatchEvent(new CustomEvent("helion:analytics", { detail: { event, offer, ...details } }));
+}
+
 /** Starts a hosted checkout and leaves the app for the gateway's page. */
 export async function startCheckout(
   planId: string,
   { replace = false }: { replace?: boolean } = {},
 ): Promise<{ message: string; code: string | null } | null> {
+  trackCheckout("checkout attempted", planId);
   try {
     const response = await fetch("/api/billing/checkout", {
       signal: AbortSignal.timeout(45_000),
@@ -88,16 +93,27 @@ export async function startCheckout(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ planId }),
     });
-    if (!response.ok)
-      return errorMessage(response, "Checkout could not start. No payment was taken.");
+    if (!response.ok) {
+      const failure = await errorMessage(response, "Checkout could not start. No payment was taken.");
+      trackCheckout(failure.code === "sign_in_required" ? "checkout sign in required" : "checkout blocked",
+        planId, { reason: failure.code ?? undefined });
+      return failure;
+    }
     const launch = (await response.json()) as CheckoutLaunch;
-    if (launch.razorpay) await openRazorpayCheckout(launch);
-    else if (launch.url) {
+    if (launch.razorpay) {
+      trackCheckout("checkout opened", planId, { gateway: "razorpay" });
+      await openRazorpayCheckout(launch);
+    } else if (launch.url) {
+      const hostname = new URL(launch.url).hostname;
+      trackCheckout("checkout opened", planId, {
+        gateway: hostname.endsWith(".dodopayments.com") ? "dodo" : undefined,
+      });
       if (replace) window.location.replace(launch.url);
       else window.location.assign(launch.url);
     } else throw new Error("Missing checkout link");
     return null;
   } catch {
+    trackCheckout("checkout blocked", planId, { reason: "network_error" });
     return {
       message: "Connection lost. Check your plan, then retry to resume checkout.",
       code: null,

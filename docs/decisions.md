@@ -860,3 +860,7 @@ Local acceptance on 23 December used the production build at http://127.0.0.1:31
 - **Implementation.** Account presentation changes only. The Google identity mapping, shared Auth settings, logout and deletion checks remain as described in GL-009.
 - **Local acceptance.** Lint, type checks, 479 unit tests and the production build passed. The 25 affected browser tests passed, including Google popup and deletion checks, local recovery, session isolation, pricing and focus restoration. A separate visual walkthrough used a synthetic Google account in Chromium and WebKit at 320, 390 and 1280 pixels.
 - **Supersession.** Extends the rule in GL-043 to keep generated Google aliases out of visible names.
+
+## GL-098 — Measure visits and checkout outcomes
+
+On 24 December 2026 the user requested traffic and payment-funnel analytics. Gateleaf records page visits, planner action clicks, pricing and checkout activity in the shared Helion PostHog project. The app links verified live payment outcomes to a random browser ID attached to checkout. That ID has no account details. Analytics sends route categories and offer information and respects the browser’s analytics preference, Do Not Track and Global Privacy Control. Delivery runs outside payment processing. Existing checkout, settlement and entitlement rules still apply.

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { analyticsVisitor } from "./analytics";
 import { BillingError, type BillingLog, type BillingService } from "./service";
 import { GatewayError, type BillingUser, type GatewayId } from "./types";
 
@@ -135,6 +136,7 @@ export function billingRoutes(options: BillingRouteOptions) {
       const started = await service.startCheckout({
         user,
         planId: body.data.planId,
+        analyticsVisitor: analyticsVisitor(request),
         returnUrl: (id) =>
           new URL(
             `${BILLING_PATHS.returnPage}?checkout=${encodeURIComponent(id)}`,

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { paymentAnalytics } from "./analytics";
 import { CREDIT_PACKS } from "./catalog";
 import { parseRouting, pickGateway, type Weights } from "./router";
 import { WebhookSignatureError } from "./standard-webhooks";
@@ -329,6 +330,7 @@ export class BillingService {
   async startCheckout(input: {
     user: BillingUser;
     planId: string;
+    analyticsVisitor?: string;
     returnUrl: (checkoutId: string) => string;
     cancelUrl: string;
   }): Promise<CheckoutLaunch & { checkoutId: string }> {
@@ -465,6 +467,7 @@ export class BillingService {
         checkout_id: record.id,
         user_id: input.user.id,
         plan_id: plan.id,
+        ...(input.analyticsVisitor && gateway.live ? { analytics_visitor: input.analyticsVisitor } : {}),
       },
     };
     let session: CheckoutLaunch & { sessionId: string };
@@ -532,6 +535,7 @@ export class BillingService {
             status = "inactive";
         } else if (payment.status === "failed" || payment.status === "cancelled") {
           await this.store.setCheckoutStatus(checkoutId, "failed", this.at());
+          this.captureFailure(gateway, payment, checkout);
           status = "failed";
         }
         checkout = (await this.store.getCheckout(checkoutId)) ?? checkout;
@@ -896,6 +900,12 @@ export class BillingService {
     } else {
       await this.markCheckoutPaid(gateway, payment);
     }
+    if (recorded && owner.checkout) {
+      paymentAnalytics({
+        event: "payment confirmed", app: this.app, gateway, payment,
+        checkout: owner.checkout, offer: plan.key,
+      });
+    }
     return recorded ? `recorded ${plan.id} until ${service.endsAt}` : "duplicate payment";
   }
 
@@ -949,6 +959,11 @@ export class BillingService {
     if (grant?.checkoutId !== checkout.id) return "rejected: credit checkout already paid";
     await this.store.saveCustomer(checkout.userId, gateway.id, gateway.live, payment.customerId);
     await this.store.setCheckoutStatus(checkout.id, "paid", this.at(), payment.paymentId);
+    if (recorded) {
+      paymentAnalytics({
+        event: "payment confirmed", app: this.app, gateway, payment, checkout, offer: pack.id,
+      });
+    }
     return recorded ? `recorded ${pack.credits} credits` : "duplicate payment";
   }
 
@@ -958,6 +973,15 @@ export class BillingService {
     if (checkout && checkout.status !== "paid") {
       await this.store.setCheckoutStatus(checkout.id, "paid", this.at(), payment.paymentId);
     }
+  }
+
+  private captureFailure(gateway: PaymentGateway, payment: GatewayPayment, checkout: CheckoutRecord) {
+    const offer = this.offer(checkout.planId);
+    if (!offer) return;
+    paymentAnalytics({
+      event: "payment failed", app: this.app, gateway, payment, checkout,
+      offer: "credits" in offer ? offer.id : offer.key,
+    });
   }
 
   private async markFailed(gateway: PaymentGateway, paymentId: string) {
@@ -974,6 +998,7 @@ export class BillingService {
       const current = await gateway.checkoutPaymentId(payment.checkoutSessionId);
       if (current && current !== paymentId) return "ignored: superseded payment attempt";
       await this.store.setCheckoutStatus(checkout.id, "failed", this.at());
+      this.captureFailure(gateway, payment, checkout);
       return "checkout failed";
     }
     return "ignored: checkout already settled";

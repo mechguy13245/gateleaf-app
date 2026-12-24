@@ -405,6 +405,7 @@ export default function Planner({
           className={`primary ${styles.cta}`}
           disabled={working || app.busy || editing !== null}
           type="submit"
+          data-analytics-event="trip planning clicked"
         >
           {working ? (
             "Getting your trip started…"

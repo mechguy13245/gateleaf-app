@@ -8,6 +8,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, join, relative, sep } from "node:path";
 import { after, before, describe, it } from "node:test";
+import { analyticsVisitor, paymentAnalytics } from "./analytics";
 import { definePlans, formatUsd } from "./catalog";
 import { DodoGateway, dodoConfigFromEnv, type DodoConfig } from "./dodo";
 import { billingRoutes } from "./http";
@@ -22,6 +23,68 @@ import type { BillingStore, PaymentGateway } from "./types";
 
 const plans = definePlans({ starter: "starter", business: "business", enterprise: "enterprise" });
 const SECRET = `whsec_${Buffer.from("0123456789abcdef0123456789abcdef").toString("base64")}`;
+
+describe("payment analytics", () => {
+  const visitor = "27e7a4af-5901-4113-b5a5-dfcc08549f15";
+  const checkoutId = "39f633de-900c-4d8f-ac18-ce3cd62a7022";
+  it("accepts only a participating browser ID and captures a de-identified live payment", async (test) => {
+    const original = process.env.POSTHOG_PROJECT_TOKEN;
+    process.env.POSTHOG_PROJECT_TOKEN = "phc_analytics_fixture";
+    try {
+      const request = (headers: Record<string, string>) => new Request("https://app.example.test", { headers });
+      const cookie = "helion_analytics_id=" + visitor;
+      assert.equal(analyticsVisitor(request({ cookie })), visitor);
+      assert.equal(analyticsVisitor(request({ cookie: "helion_analytics_id=test@example.com" })), undefined);
+      assert.equal(analyticsVisitor(request({ cookie: cookie + "; helion_analytics_optout=1" })), undefined);
+      assert.equal(analyticsVisitor(request({ cookie, "Sec-GPC": "1" })), undefined);
+      const sent: Record<string, unknown>[] = [];
+      test.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+        sent.push(JSON.parse(String(init.body)));
+        return Response.json({ status: "Ok" });
+      });
+      const input = {
+        event: "payment confirmed" as const,
+        app: "vidlash",
+        gateway: { live: true, id: "dodo" as const },
+        checkout: { id: checkoutId },
+        payment: {
+          paymentId: "private-payment-id",
+          totalCents: 9900,
+          chargeType: "new" as const,
+          status: "succeeded" as const,
+          metadata: { checkout_id: checkoutId, analytics_visitor: visitor, user_id: "private-account-id" },
+        },
+        offer: "starter",
+      };
+      paymentAnalytics({ ...input, gateway: { ...input.gateway, live: false } });
+      paymentAnalytics({ ...input, payment: { ...input.payment, chargeType: "renewal" } });
+      paymentAnalytics(input);
+      assert.equal(sent.length, 1);
+      assert.equal(sent[0].distinct_id, visitor);
+      assert.deepEqual(sent[0].properties, {
+        product: "vidlash",
+        surface: "app",
+        gateway: "dodo",
+        offer: "starter",
+        purchase_type: "subscription",
+        currency: "USD",
+        amount_cents: 9900,
+        $process_person_profile: false,
+        $geoip_disable: true,
+      });
+      paymentAnalytics({
+        ...input, event: "payment failed", payment: { ...input.payment, status: "failed" },
+      });
+      assert.equal(sent[1].event, "payment failed");
+      assert.equal((sent[1].properties as Record<string, unknown>).reason, "failed");
+      assert.notEqual(sent[0].uuid, sent[1].uuid);
+      assert.doesNotMatch(JSON.stringify(sent), /private-|email/);
+    } finally {
+      if (original === undefined) delete process.env.POSTHOG_PROJECT_TOKEN;
+      else process.env.POSTHOG_PROJECT_TOKEN = original;
+    }
+  });
+});
 
 describe("standard webhooks", () => {
   const gateway = new DodoGateway({
