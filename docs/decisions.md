@@ -864,3 +864,7 @@ Local acceptance on 23 December used the production build at http://127.0.0.1:31
 ## GL-098 — Measure visits and checkout outcomes
 
 On 24 December 2026 the user requested traffic and payment-funnel analytics. Gateleaf records page visits, planner action clicks, pricing and checkout activity in the shared Helion PostHog project. The app links verified live payment outcomes to a random browser ID attached to checkout. That ID has no account details. Analytics sends route categories and offer information and respects the browser’s analytics preference, Do Not Track and Global Privacy Control. Delivery runs outside payment processing. Existing checkout, settlement and entitlement rules still apply.
+
+## GL-100 — Default Dodo checkout country to United States
+
+On 26 December 2026 the user requested a US default across the three payment apps. Gateleaf preselects United States for new Dodo sessions and lets buyers change the country to their actual billing country. The Dodo request contract test covers both the default and the edit flag. This extends GL-093.

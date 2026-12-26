@@ -527,8 +527,10 @@ function contract(name: string, makeStore: () => Promise<BillingStore>) {
         const body = request.body as Record<string, unknown>;
         assert.equal(request.idempotencyKey, `checkout:${started.checkoutId}`);
         assert.equal(body.billing_currency, "USD");
+        assert.deepEqual(body.billing_address, { country: "US" });
         assert.deepEqual(body.feature_flags, {
           allow_currency_selection: false,
+          allow_customer_editing_country: true,
           allow_discount_code: false,
           allow_customer_editing_email: true,
           redirect_immediately: true,

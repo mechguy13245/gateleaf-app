@@ -443,8 +443,10 @@ export class DodoGateway implements PaymentGateway {
           // Charge in US dollars only. Adaptive currency must also stay off in
           // the Dodo dashboard; every payment is checked for USD before access.
           billing_currency: CURRENCY,
+          billing_address: { country: "US" },
           feature_flags: {
             allow_currency_selection: false,
+            allow_customer_editing_country: true,
             allow_discount_code: false,
             allow_customer_editing_email: true,
             redirect_immediately: true,
