@@ -45,7 +45,7 @@ for (const width of [1280, 390, 320]) {
     }
     await expect(
       dialog.getByRole("article", { name: "Business plan" }),
-    ).toContainText("Featured");
+    ).toContainText("Recommended");
     await expect(dialog).toContainText(
       "Visa fees are separate: about $14 per person, paid at VFS.",
     );
@@ -134,5 +134,16 @@ test("pricing shows the credit balance and current plan before purchase choices"
   const business = dialog.getByRole("article", { name: "Business plan" });
   await expect(business.getByText("Current plan")).toBeVisible();
   await expect(business.getByRole("link", { name: "Choose Business" })).toHaveCount(0);
-  await expect(dialog.getByRole("link", { name: /^Buy now/ })).toHaveCount(3);
+  await expect(business.getByText("Recommended")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Monthly plans" })).toHaveAttribute("aria-pressed", "true");
+  await dialog.getByRole("button", { name: "Buy credits" }).click();
+  await expect(dialog.getByRole("button", { name: "Buy credits" })).toHaveAttribute("aria-pressed", "true");
+  for (const [count, price] of [["100", "$9.99"], ["500", "$49.99"], ["1,000", "$99.99"]]) {
+    const buy = dialog.getByRole("link", { name: `Buy now · ${count} credits` });
+    await expect(buy).toHaveAttribute("href", `/billing/start?plan=credit-${count.replace(",", "")}`);
+    await expect(dialog.getByRole("article").filter({ has: page.getByRole("link", { name: `Buy now · ${count} credits` }) })).toContainText(price);
+  }
+  await expect(dialog.getByRole("article").filter({ hasText: "500 credits" })).toContainText("Recommended");
+  await dialog.getByRole("button", { name: "Monthly plans" }).click();
+  await expect(business.getByText("Current plan")).toBeVisible();
 });

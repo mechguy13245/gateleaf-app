@@ -8,17 +8,21 @@ export function CreditPackCards() {
       <p>One-time purchases in USD. Credits are added to this app after payment.</p>
       <div>
         {CREDIT_PACKS.map((pack) => (
-          <article key={pack.id}>
-            <h3>{pack.name}</h3>
-            <p>
-              <strong>{formatUsd(pack.priceCents)} USD</strong>
-            </p>
+          <article key={pack.id} data-featured={pack.id === "credit-500"}>
+            <div className={css.packTitle}>
+              <h3>{pack.name}</h3>
+              {pack.id === "credit-500" && <span className={css.packBadge}>Recommended</span>}
+            </div>
+            <p className={css.packPrice}><strong>{formatUsd(pack.priceCents)}</strong> <span>USD</span></p>
             <a
               className={css.action}
               href={"/billing/start?plan=" + pack.id}
               aria-label={`Buy now · ${pack.name}`}
             >
               Buy now
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                <path d="M5 12h14m-6-6 6 6-6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
             </a>
           </article>
         ))}

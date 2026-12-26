@@ -1680,3 +1680,12 @@ details p {
   gap: 12px;
   margin-top: 20px;
 }
+
+:root {
+  --pricing-ink: var(--ink);
+  --pricing-muted: var(--muted);
+  --pricing-line: var(--border);
+  --pricing-accent: var(--green);
+  --pricing-wash: #edf3e8;
+  --pricing-surface: #fffefb;
+}

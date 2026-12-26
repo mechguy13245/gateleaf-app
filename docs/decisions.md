@@ -868,3 +868,12 @@ On 24 December 2026 the user requested traffic and payment-funnel analytics. Gat
 ## GL-100 — Default Dodo checkout country to United States
 
 On 26 December 2026 the user requested a US default across the three payment apps. Gateleaf preselects United States for new Dodo sessions and lets buyers change the country to their actual billing country. The Dodo request contract test covers both the default and the edit flag. This extends GL-093.
+
+## GL-101 — Recommend Business in the pricing dialog
+
+- **Date and source.** On 26 December 2026 the user supplied the 21st.dev pricing template and asked for the middle option to be preferred by default.
+- **Decision.** Use the three-card layout in Gateleaf colors. Business is the recommended monthly plan and 500 credits is the recommended one-time pack. The billing view opens on monthly plans.
+- **User consequence.** Signed-in travelers with an active paid period can switch between plans and credit packs. The subscriber's current plan has its own status. The separate VFS fee remains visible in the monthly view.
+- **Implementation.** The cards use the existing USD catalog and direct checkout handoff. Pack visibility follows the existing billing status gate.
+- **Local acceptance.** Seven Playwright pricing tests passed against the production build on local port 3627. The checks used a synthetic guest trip and a synthetic paid billing response. A separate Chromium walkthrough checked the same build at 320 and 1440 pixels, including all three pack prices, the recommended pack, and the return to monthly plans. No checkout was charged.
+- **Supersession.** Updates the pricing presentation in GL-098 and preserves the access rules in GL-094.

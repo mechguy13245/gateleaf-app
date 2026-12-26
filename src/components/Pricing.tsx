@@ -1,3 +1,6 @@
+import { PricingCard } from "@/components/ui/pricing-card";
+import { PricingSection } from "@/components/ui/pricing-section";
+import { PricingTab } from "@/components/ui/pricing-tab";
 import { CreditPackCards } from "@/lib/payments/credit-pack-cards";
 import { useState } from "react";
 import { ArrowRight, Check, ChevronDown, Coins } from "lucide-react";
@@ -62,44 +65,47 @@ export default function Pricing({ close }: { close: () => void }) {
             billing.
           </p>
         )}
-        <section aria-label="Monthly plans">
-          <div className={styles.planHeading}>
-            <span>Monthly plans</span>
-            <span>Prices in USD</span>
-          </div>
-          <div className={styles.grid}>
-            {plans.map((plan) => (
-              <article className={styles.plan} key={plan.key} aria-label={`${plan.name} plan`} data-featured={plan.featured}>
-                <h3>
-                  {plan.name}
-                  {plan.featured && <span className={styles.tag}>Featured</span>}
-                </h3>
-                <p className={styles.price}>
-                  <strong>{formatUsd(plan.priceCents)}</strong>
-                  <span>/ month</span>
-                </p>
-                <p className={styles.planNote}>{plan.description}</p>
-                {current?.planId === plan.key ? <span className={styles.current}>Current plan</span> : (
-                  <a className={styles.choose} href={`/billing/start?plan=${plan.key}`}>
-                    Choose {plan.name} <ArrowRight size={15} aria-hidden="true" />
-                  </a>
-                )}
-              </article>
-            ))}
-          </div>
-        </section>
-        <p className={styles.fees}>{visaFeeContext}</p>
-        <details className={styles.included}>
-          <summary>Included in every plan <ChevronDown size={16} aria-hidden="true" /></summary>
-          <ul>
-            {pilotFeatures.map((feature) => (
-              <li key={feature}>
-                <Check aria-hidden size={16} /> {feature}
-              </li>
-            ))}
-          </ul>
-        </details>
-        {status?.signedIn && current && <CreditPackCards />}
+        <PricingTab
+          credits={status?.signedIn && current ? <CreditPackCards /> : undefined}
+          plans={
+            <div className={styles.body}>
+              <section aria-label="Monthly plans">
+                <div className={styles.planHeading}>
+                  <span>Monthly plans</span>
+                  <span>Prices in USD</span>
+                </div>
+                <PricingSection>
+                  {plans.map((plan) => (
+                    <PricingCard
+                      key={plan.key}
+                      name={plan.name}
+                      price={formatUsd(plan.priceCents)}
+                      period="USD / month"
+                      description={plan.description}
+                      badge={plan.featured ? "Recommended" : undefined}
+                      action={current?.planId === plan.key ? <span className={styles.current}>Current plan</span> : (
+                        <a className={plan.featured ? `${styles.choose} ${styles.primary}` : styles.choose} href={`/billing/start?plan=${plan.key}`}>
+                          Choose {plan.name} <ArrowRight size={15} aria-hidden="true" />
+                        </a>
+                      )}
+                    />
+                  ))}
+                </PricingSection>
+              </section>
+              <p className={styles.fees}>{visaFeeContext}</p>
+              <details className={styles.included}>
+                <summary>Included in every plan <ChevronDown size={16} aria-hidden="true" /></summary>
+                <ul>
+                  {pilotFeatures.map((feature) => (
+                    <li key={feature}>
+                      <Check aria-hidden size={16} /> {feature}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </div>
+          }
+        />
         <div className={styles.footer}>
           <span>Cancel anytime in Manage billing.</span>
           <button type="button" onClick={close}>Continue to workspace</button>
