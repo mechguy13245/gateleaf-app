@@ -877,3 +877,7 @@ On 26 December 2026 the user requested a US default across the three payment app
 - **Implementation.** The cards use the existing USD catalog and direct checkout handoff. Pack visibility follows the existing billing status gate.
 - **Local acceptance.** Seven Playwright pricing tests passed against the production build on local port 3627. The checks used a synthetic guest trip and a synthetic paid billing response. A separate Chromium walkthrough checked the same build at 320 and 1440 pixels, including all three pack prices, the recommended pack, and the return to monthly plans. No checkout was charged.
 - **Supersession.** Updates the pricing presentation in GL-098 and preserves the access rules in GL-094.
+
+## GL-102 — Switch plans while a checkout is open
+
+On 26 December 2026 the user reported that an unused Starter checkout blocked Business. An open checkout for a different plan now allows the new checkout. Gateleaf asks Dodo to expire the prior link after the new checkout is saved. An expiration error still lets the buyer proceed. The handoff shows the selected price, progress and recovery actions. This updates GL-094. The existing rules for paid plans and credit top-ups continue to apply. The shared fake-gateway tests cover switching, expiration failure and repeated same-plan requests in memory and Postgres. No live charge was made.

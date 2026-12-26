@@ -50,15 +50,15 @@ export async function openRazorpayCheckout({ url, razorpay }: CheckoutLaunch) {
   const returnUrl = new URL(url, window.location.origin);
   if (returnUrl.origin !== window.location.origin) throw new Error("Invalid checkout return URL.");
   const Razorpay = await loadRazorpay();
-  await new Promise<void>((resolve) => {
+  return new Promise<boolean>((resolve) => {
     new Razorpay({
       key: razorpay.keyId,
       subscription_id: razorpay.subscriptionId,
       name: razorpay.appName,
       ...(razorpay.email ? { prefill: { email: razorpay.email } } : {}),
       // The callback only navigates. The server verifies the stored subscription's invoice.
-      handler: () => { window.location.assign(returnUrl.href); resolve(); },
-      modal: { ondismiss: () => resolve() },
+      handler: () => { window.location.assign(returnUrl.href); resolve(true); },
+      modal: { ondismiss: () => resolve(false) },
     }).open();
   });
 }

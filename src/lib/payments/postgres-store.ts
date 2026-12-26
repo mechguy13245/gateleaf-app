@@ -307,7 +307,7 @@ export class PostgresBillingStore implements BillingStore {
     return rows[0] ? checkout(rows[0]) : null;
   }
 
-  reserveCheckout(r: CheckoutRecord) {
+  reserveCheckout(r: CheckoutRecord, fresh = false) {
     return this.sql.transaction(async (tx) => {
       await this.lockAccount(tx, r.userId);
       const credits = isCreditOffer(r.planId);
@@ -331,10 +331,10 @@ export class PostgresBillingStore implements BillingStore {
             [r.userId, r.live, r.createdAt],
           );
       if (held.length) return null;
-      const open = await tx.query(
+      const open = fresh ? [] : await tx.query(
         `SELECT * FROM ${this.t("billing_checkouts")} WHERE user_id = $1 AND livemode = $2
-         AND status = 'open' AND (plan_id LIKE 'credit-%') = $3 ORDER BY created_at DESC LIMIT 1`,
-        [r.userId, r.live, credits],
+         AND status = 'open' AND plan_id = $3 ORDER BY created_at DESC, updated_at DESC LIMIT 1`,
+        [r.userId, r.live, r.planId],
       );
       if (open.length) return checkout(open[0]);
       await tx.query(

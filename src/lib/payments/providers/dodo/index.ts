@@ -462,6 +462,15 @@ export class DodoGateway implements PaymentGateway {
     return { sessionId: session.session_id, url: session.checkout_url };
   }
 
+  async expireCheckout(sessionId: string) {
+    const session = await this.read(
+      this.sdk.post("/checkouts/" + encodeURIComponent(sessionId) + "/expire", { timeout: 3_500, maxRetries: 0 }),
+      sessionStatus,
+    );
+    if (session.id !== sessionId) throw new GatewayError("Dodo checkout mismatch.", 502);
+    return !session.payment_id;
+  }
+
   async checkoutPaymentId(sessionId: string) {
     const session = await this.read(this.sdk.checkoutSessions.retrieve(sessionId), sessionStatus);
     if (session.id !== sessionId) throw new GatewayError("Dodo checkout mismatch.", 502);

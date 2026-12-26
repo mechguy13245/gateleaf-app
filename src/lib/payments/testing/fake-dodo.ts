@@ -50,6 +50,7 @@ type Session = {
   payment_status: string | null;
   customer_email: string | null;
   error: string | null;
+  expired?: boolean;
 };
 type Subscription = Json & {
   subscription_id: string;
@@ -247,6 +248,7 @@ export class FakeDodo {
   async pay(sessionId: string, input: { email?: string; card?: string } = {}) {
     const session = this.sessions.get(sessionId);
     if (!session) throw new Error("Unknown checkout session");
+    if (session.expired) throw new Error("This checkout has expired");
     if (session.payment_status === "succeeded" || session.payment_status === "processing") {
       throw new Error("This checkout is already paid");
     }
@@ -779,6 +781,12 @@ export class FakeDodo {
     if (resource === "webhooks" && method === "GET" && action === "secret") {
       const hook = this.webhooks.get(ref);
       return hook ? { status: 200, body: { secret: hook.secret } } : notFound;
+    }
+    if (resource === "checkouts" && method === "POST" && action === "expire") {
+      const session = this.sessions.get(ref);
+      if (!session) return notFound;
+      session.expired = true;
+      return { status: 200, body: { id: session.id, payment_id: session.payment_id, payment_status: session.payment_status } };
     }
     if (resource === "checkouts" && method === "POST") return this.createSession(body);
     if (resource === "checkouts" && method === "GET" && ref) {

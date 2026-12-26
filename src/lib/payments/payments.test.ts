@@ -813,27 +813,41 @@ function contract(name: string, makeStore: () => Promise<BillingStore>) {
           store: h.store,
           gateways: [h.gateway],
         });
-        const attempts = await Promise.allSettled(
+        const attempts = await Promise.all(
           Array.from({ length: 12 }, (_, i) =>
             (i % 2 ? h.service : peer).startCheckout(request("tabs")),
           ),
         );
         const first = await peer.startCheckout(request("tabs"));
-        for (const result of attempts) {
-          if (result.status === "fulfilled") assert.deepEqual(result.value, first);
-          else assert.equal(result.reason.code, "checkout_pending");
-        }
-        assert.ok(attempts.some((a) => a.status === "fulfilled"));
-        await assert.rejects(peer.startCheckout(request("tabs", "business")), {
-          code: "other_checkout",
-        });
-        assert.equal(h.fake.sessions.size, 1);
+        for (const result of attempts) assert.deepEqual(result, first);
+        const business = await peer.startCheckout(request("tabs", "business"));
+        assert.notEqual(business.checkoutId, first.checkoutId);
+        assert.equal((await h.store.getCheckout(business.checkoutId))?.planId, "business");
+        assert.equal((await h.store.getCheckout(first.checkoutId))?.status, "failed");
+        assert.equal(h.fake.sessions.size, 2);
         const second = await peer.startCheckout(request("someone-else"));
         assert.notEqual(second.checkoutId, first.checkoutId);
         assert.notEqual(second.url, first.url);
-        await h.fake.pay(new URL(first.url).pathname.split("/").pop()!);
+        await assert.rejects(h.fake.pay(new URL(first.url).pathname.split("/").pop()!), /expired/);
+        await h.fake.pay(new URL(business.url).pathname.split("/").pop()!);
         await h.fake.settle();
         await assert.rejects(peer.startCheckout(request("tabs")), { code: "already_subscribed" });
+      } finally {
+        await h.close();
+      }
+    });
+
+    it("opens the requested plan even when the gateway cannot expire the old checkout", async () => {
+      const h = await harness(makeStore);
+      try {
+        const starter = await h.service.startCheckout(request("expiry-failure"));
+        h.gateway.expireCheckout = async () => {
+          throw new Error("Gateway could not expire the checkout");
+        };
+        const business = await h.service.startCheckout(request("expiry-failure", "business"));
+        assert.notEqual(business.url, starter.url);
+        assert.equal((await h.store.getCheckout(business.checkoutId))?.planId, "business");
+        assert.equal((await h.store.getCheckout(starter.checkoutId))?.status, "open");
       } finally {
         await h.close();
       }
@@ -865,7 +879,6 @@ function contract(name: string, makeStore: () => Promise<BillingStore>) {
           updatedAt: at,
         };
         await h.store.reserveCheckout(abandoned);
-        await assert.rejects(peer.startCheckout(request("crashed")), { code: "checkout_pending" });
         clock += 61000;
         const fresh = await peer.startCheckout(request("crashed"));
         assert.equal(

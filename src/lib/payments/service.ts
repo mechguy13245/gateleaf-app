@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { paymentAnalytics } from "./analytics";
 import { CREDIT_PACKS } from "./catalog";
 import { parseRouting, pickGateway, type Weights } from "./router";
@@ -398,61 +399,34 @@ export class BillingService {
       createdAt: at,
       updatedAt: at,
     };
-    const busy = new BillingError(
-      409,
-      "checkout_pending",
-      "An existing checkout is being confirmed. Check your plan again before paying.",
-    );
-    // Never hold a database transaction across the network. Only the owner of
-    // an unpublished reservation may return its link to a browser.
-    for (let tries = 0; ; tries++) {
-      const previous = await this.store.reserveCheckout(record);
-      if (!previous && buyingCredits) {
-        throw new BillingError(
-          403,
-          "active_plan_required",
-          "An active paid plan is required to buy credits.",
-        );
-      }
-      if (!previous)
-        throw new BillingError(
-          409,
-          "already_subscribed",
-          "You already have a plan. Manage it from billing.",
-        );
-      if (previous.id === record.id) break;
-      if (tries > 1) throw busy;
+    const prior = await this.store.latestCheckout(input.user.id, this.live, buyingCredits);
+    const blocked = () => buyingCredits
+      ? new BillingError(403, "active_plan_required", "An active paid plan is required to buy credits.")
+      : new BillingError(409, "already_subscribed", "You already have a plan. Manage it from billing.");
+    let previous = await this.store.reserveCheckout(record);
+    if (!previous) throw blocked();
+
+    if (previous.id !== record.id) {
       const age = this.now().getTime() - Date.parse(previous.updatedAt);
-      if (!previous.sessionId) {
-        if (age < 60_000) throw busy;
-        await this.store.abandonCheckout(previous.id, this.at());
-        continue;
+      // Give a simultaneous request a brief chance to share its hosted link.
+      if (!previous.sessionId && age < 60_000) {
+        for (let i = 0; i < 3 && !previous.sessionId && previous.status === "open"; i++) {
+          await delay(150);
+          previous = await this.store.getCheckout(previous.id) ?? previous;
+        }
       }
       const provider = this.gateway(previous.gateway);
-      if (!provider || !eligible.includes(provider)) throw busy;
-      const outcome = await this.confirmCheckout(input.user.id, previous.id, true);
-      if (outcome.status === "failed") continue;
-      if (outcome.status !== "open") throw busy;
-      if (age >= DAY_MS) {
-        // Razorpay can be authorized without a paid invoice. Only replace it
-        // when the provider confirms the authorization window has closed.
-        if (provider.id === "razorpay") {
-          const sub = await provider.getSubscription(previous.sessionId);
-          if (!["cancelled", "expired", "failed"].includes(sub.status)) throw busy;
+      if (previous.sessionId && previous.launch?.url && provider && eligible.includes(provider) &&
+          (this.weights.get(previous.gateway) ?? 0) > 0 && age < DAY_MS) {
+        const outcome = await this.confirmCheckout(input.user.id, previous.id, true).catch(() => null);
+        if (outcome?.status === "open") return { ...previous.launch, checkoutId: previous.id };
+        if (outcome?.status === "processing") {
+          throw new BillingError(409, "payment_processing", "Your payment is being confirmed. Check billing for an update.");
         }
-        await this.store.setCheckoutStatus(previous.id, "failed", this.at());
-        continue;
       }
-      if (previous.planId !== plan.id) {
-        throw new BillingError(
-          409,
-          "other_checkout",
-          `You have an open ${this.offer(previous.planId)?.name ?? ""} checkout. Resume it or wait for it to expire before choosing another plan.`,
-        );
-      }
-      if (!previous.launch?.url || (this.weights.get(previous.gateway) ?? 0) === 0) throw busy;
-      return { ...previous.launch, checkoutId: previous.id };
+      if (!(await this.store.reserveCheckout(record, true))) throw blocked();
     }
+
     const customerId = await this.store.getCustomer(input.user.id, gateway.id, gateway.live);
     const request = {
       checkoutId: record.id,
@@ -491,7 +465,20 @@ export class BillingService {
       ...(session.razorpay ? { razorpay: session.razorpay } : {}),
     };
     if (!(await this.store.setCheckoutSession(record.id, session.sessionId, launch, this.at())))
-      throw busy;
+      throw new BillingError(502, "checkout_failed", "Checkout could not start. Try again shortly.");
+    // An older link must never prevent the new session. Only close it locally
+    // after the provider confirms that no payment began. A payment already in
+    // flight remains eligible for normal webhook reconciliation.
+    const old = previous.id === record.id ? prior : previous;
+    if (old?.status === "open" && old.id !== record.id) {
+      const provider = this.gateway(old.gateway);
+      if (!old.sessionId && this.now().getTime() - Date.parse(old.updatedAt) >= 60_000) {
+        await this.store.abandonCheckout(old.id, this.at()).catch(() => {});
+      } else if (old.sessionId && provider?.expireCheckout) {
+        const expired = await provider.expireCheckout(old.sessionId).catch(() => false);
+        if (expired) await this.store.setCheckoutStatus(old.id, "failed", this.at()).catch(() => {});
+      }
+    }
     this.log("info", "Checkout started", {
       gateway: gateway.id,
       checkout: record.id,

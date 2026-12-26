@@ -69,7 +69,7 @@ export class MemoryBillingStore implements BillingStore {
     return latest ? { ...latest } : null;
   }
 
-  reserveCheckout(record: CheckoutRecord) {
+  reserveCheckout(record: CheckoutRecord, fresh = false) {
     return this.exclusive(async () => {
       const credits = isCreditOffer(record.planId);
       if (credits) {
@@ -82,8 +82,8 @@ export class MemoryBillingStore implements BillingStore {
         )
           return null;
       }
-      const open = this.accountCheckouts(record.userId, record.live).find(
-        (c) => c.status === "open" && isCreditOffer(c.planId) === credits,
+      const open = !fresh && this.accountCheckouts(record.userId, record.live).find(
+        (c) => c.status === "open" && c.planId === record.planId,
       );
       if (open) return { ...open };
       if (this.checkouts.has(record.id)) throw new Error("Duplicate checkout ID");

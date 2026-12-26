@@ -110,7 +110,9 @@ export async function startCheckout(
     const launch = (await response.json()) as CheckoutLaunch;
     if (launch.razorpay) {
       trackCheckout("checkout opened", planId, { gateway: "razorpay" });
-      await openRazorpayCheckout(launch);
+      if (!(await openRazorpayCheckout(launch))) {
+        return { message: "You can resume whenever you’re ready.", code: "checkout_closed" };
+      }
     } else if (launch.url) {
       const hostname = new URL(launch.url).hostname;
       trackCheckout("checkout opened", planId, {

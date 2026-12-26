@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ArrowLeft, CircleAlert, LockKeyhole } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CREDIT_PACKS, formatUsd, MONTHLY_PLANS } from "./catalog";
 import { startCheckout } from "./client";
@@ -46,61 +47,56 @@ export function CheckoutStart({
     return () => window.clearTimeout(timer);
   }, [launch]);
 
-  const canRetry =
-    problem &&
-    [
-      null,
-      "checkout_failed",
-      "checkout_pending",
-      "gateway_unavailable",
-      "billing_error",
-      "billing_unavailable",
-    ].includes(problem.code);
-  const needsSupport =
-    problem &&
-    [
-      "checkout_unavailable",
-      "checkout_under_review",
-      "gateway_unavailable",
-      "other_checkout",
-    ].includes(problem.code ?? "");
+  const needsSignIn = problem?.code === "sign_in_required";
+  const mustManage = problem?.code === "already_subscribed" || problem?.code === "active_plan_required" ||
+    problem?.code === "payment_processing";
+  const canRetry = offer && problem && !needsSignIn && !mustManage &&
+    problem.code !== "checkout_under_review" && problem.code !== "unknown_plan";
+
   return (
-    <main className={css.review}>
-      <section className={css.card}>
-        <h1>{offer ? offer.name : "Choose a plan"}</h1>
+    <main className={css.checkoutShell}>
+      <section className={css.checkoutPanel} aria-labelledby="checkout-title">
+        <div className={css.checkoutIcon} aria-hidden="true"><LockKeyhole size={21} /></div>
+        <h1 id="checkout-title">{offer ? offer.name : "Choose a plan"}</h1>
         {offer && (
-          <p>
-            {formatUsd(offer.priceCents)} USD{pack ? " once" : " per month"} plus applicable taxes.
-          </p>
+          <>
+            <p className={css.checkoutPrice}>
+              <strong>{formatUsd(offer.priceCents)}</strong>
+              <span>USD{pack ? " one time" : " / month"}</span>
+            </p>
+            <p className={css.checkoutTax}>Plus applicable taxes</p>
+          </>
         )}
         {offer && !problem && (
-          <p role="status" className={css.handoff}>
+          <div role="status" className={css.checkoutStatus}>
             <span className={css.spinner} aria-hidden="true" />
-            Opening secure checkout…
-          </p>
+            <span>Opening secure checkout…</span>
+          </div>
         )}
-        {problem && <p role="alert">{problem.message}</p>}
+        {problem && (
+          <div role="alert" className={css.checkoutWarning}>
+            <CircleAlert size={19} aria-hidden="true" />
+            <div>
+              <strong>{needsSignIn ? "Sign in to continue" : mustManage ? "Check your plan" :
+                problem.code === "checkout_closed" ? "Checkout closed" : "Checkout couldn’t open"}</strong>
+              <p>{problem.message}</p>
+            </div>
+          </div>
+        )}
         {canRetry && (
-          <button type="button" onClick={() => void launch()}>
-            Retry checkout
+          <button className={css.checkoutPrimary} type="button" onClick={() => void launch()}>
+            Try again
           </button>
         )}
-        {problem?.code === "sign_in_required" && (
-          <a className={css.action} href={login} onClick={() => rememberPlan(selected)}>
-            Sign in to continue
+        {needsSignIn && (
+          <a className={css.checkoutPrimary} href={login} onClick={() => rememberPlan(selected)}>
+            Sign in
           </a>
         )}
-        {(!offer || problem) && (
-          <p>
-            <Link href="/billing">Back to plans</Link>
-            {needsSupport && (
-              <>
-                {" "}
-                · <a href="mailto:team@helion.agency">Billing support</a>
-              </>
-            )}
-          </p>
-        )}
+        <footer className={css.checkoutFooter}>
+          <Link href="/billing"><ArrowLeft size={16} aria-hidden="true" />{mustManage ? "Go to billing" : "Back to plans"}</Link>
+          {problem && <a href="mailto:team@helion.agency">Billing support</a>}
+        </footer>
       </section>
     </main>
   );

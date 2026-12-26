@@ -231,3 +231,148 @@
     animation: none;
   }
 }
+
+.checkoutShell {
+  --checkout-accent: var(--pricing-accent, var(--accent, #224d41));
+  display: grid;
+  place-items: center;
+  min-height: min(78svh, 720px);
+  padding: clamp(16px, 5vw, 48px);
+  color: #192623;
+}
+
+.checkoutPanel {
+  box-sizing: border-box;
+  width: min(100%, 440px);
+  padding: clamp(21px, 6vw, 34px);
+  border: 1px solid #dce5e1;
+  border-radius: 22px;
+  background: #fff;
+  box-shadow: 0 20px 70px #13282314, 0 3px 10px #13282308;
+}
+
+.checkoutIcon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 17px;
+  border-radius: 12px;
+  color: #192623;
+  background: color-mix(in srgb, var(--checkout-accent) 15%, white);
+}
+
+.checkoutPanel h1 {
+  margin: 0 0 6px;
+  color: #192623;
+  font-size: clamp(24px, 5vw, 30px);
+  font-weight: 720;
+  letter-spacing: -.035em;
+  line-height: 1.16;
+}
+
+.checkoutPrice {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 0;
+  color: #44534e;
+  font-size: 14px;
+}
+
+.checkoutPrice strong {
+  color: #192623;
+  font-size: clamp(40px, 9vw, 53px);
+  font-weight: 750;
+  letter-spacing: -.055em;
+  line-height: 1.08;
+}
+
+.checkoutTax {
+  margin: 7px 0 0;
+  color: #53645e;
+  font-size: 13px;
+}
+
+.checkoutStatus,
+.checkoutWarning {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-top: 24px;
+  padding: 13px;
+  border-radius: 12px;
+  background: #f0f5f3;
+  color: #273b35;
+  font-size: 14px;
+}
+
+.checkoutStatus .spinner {
+  --tint: #365b50;
+}
+
+.checkoutWarning {
+  align-items: flex-start;
+  background: #fff5e5;
+  color: #573522;
+}
+
+.checkoutWarning svg {
+  flex: none;
+}
+
+.checkoutWarning p {
+  margin: 4px 0 0;
+}
+
+.checkoutPrimary {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 45px;
+  margin-top: 13px;
+  border: 0;
+  border-radius: 10px;
+  background: #192623;
+  color: white;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.checkoutPrimary:hover {
+  background: #2e443d;
+}
+
+.checkoutFooter {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: 16px;
+  margin-top: 16px;
+  border-top: 1px solid #e5ece9;
+  padding-top: 7px;
+}
+
+.checkoutFooter a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 7px;
+  color: #32443e;
+  font-size: 13px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.checkoutFooter a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.checkoutPanel :is(a, button):focus-visible {
+  outline: 2px solid #365b50;
+  outline-offset: 3px;
+}

@@ -195,6 +195,8 @@ export interface PaymentGateway {
   createCheckout(input: GatewayCheckoutInput): Promise<CheckoutLaunch & { sessionId: string }>;
   /** The payment created by a checkout session, or null while the customer is still paying. */
   checkoutPaymentId(sessionId: string): Promise<string | null>;
+  /** Prevent new attempts through a hosted link. True only if no payment has started. */
+  expireCheckout?(sessionId: string): Promise<boolean>;
   checkoutApproval?(host: string): Promise<CheckoutApproval>;
   latestPaymentId?(subscriptionId: string): Promise<string | null>;
   getPayment(paymentId: string): Promise<GatewayPayment>;
@@ -233,8 +235,8 @@ export class BillingConflict extends Error {
 }
 
 export interface BillingStore {
-  /** Return the existing open checkout or reserve the new one, atomically with the plan check. */
-  reserveCheckout(record: CheckoutRecord): Promise<CheckoutRecord | null>;
+  /** Reuse an open checkout for the same offer or reserve a new one, atomically with the plan check. */
+  reserveCheckout(record: CheckoutRecord, fresh?: boolean): Promise<CheckoutRecord | null>;
   latestCheckout(userId: string, live: boolean, credits?: boolean): Promise<CheckoutRecord | null>;
   setCheckoutSession(
     id: string,
