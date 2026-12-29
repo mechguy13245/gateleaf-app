@@ -71,6 +71,7 @@ export type PlanSummary = {
 
 export type BillingStatus = {
   checkoutAvailable: boolean;
+  creditPackIds: string[];
   /** False while gateways run in test mode. No real money moves in test mode. */
   live: boolean;
   plans: PlanSummary[];
@@ -179,6 +180,20 @@ export class BillingService {
     return this.gateways.filter((gateway) => (this.weights.get(gateway.id) ?? 0) > 0);
   }
 
+  private supportsOffer(gateway: PaymentGateway, offer: CheckoutOffer) {
+    return Boolean(gateway.productId(offer)) && (gateway.canStartCheckout?.(offer) ?? true);
+  }
+
+  private creditPacksFor(gateways: readonly PaymentGateway[]) {
+    return CREDIT_PACKS.filter((pack) =>
+      gateways.some((gateway) => this.supportsOffer(gateway, pack)),
+    ).map((pack) => pack.id);
+  }
+
+  get configuredCreditPackIds() {
+    return this.creditPacksFor(this.routedGateways());
+  }
+
   async canCheckout() {
     const gateways = this.routedGateways().filter((gateway) =>
       this.plans.every((plan) => gateway.productId(plan)),
@@ -189,9 +204,7 @@ export class BillingService {
   }
 
   private async gatewaysForOffer(plan: CheckoutOffer) {
-    const configured = this.routedGateways().filter(
-      (gateway) => gateway.productId(plan) && (gateway.canStartCheckout?.(plan) ?? true),
-    );
+    const configured = this.routedGateways().filter((gateway) => this.supportsOffer(gateway, plan));
     const approvals = await Promise.all(configured.map((gateway) => this.approval(gateway)));
     const eligible = configured.filter((_, i) => approvals[i] === "approved");
     if (eligible.length) return eligible;
@@ -272,8 +285,12 @@ export class BillingService {
       currency: CURRENCY,
       interval: "month" as const,
     }));
+    const configured = this.routedGateways();
+    const approvals = await Promise.all(configured.map((gateway) => this.approval(gateway)));
+    const approved = configured.filter((_, i) => approvals[i] === "approved");
     const base = {
-      checkoutAvailable: await this.canCheckout(),
+      checkoutAvailable: approved.some((gateway) => this.plans.every((plan) => gateway.productId(plan))),
+      creditPackIds: this.creditPacksFor(approved),
       live: this.live,
       plans,
     };

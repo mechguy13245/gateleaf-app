@@ -37,3 +37,7 @@ On 29 December production app builds containing the Kelviq adapter were verified
 ## Handoff for the next provider
 
 Record the provider's remote product IDs and signing secrets privately. In this folder record the provider, app, environments, date, revision, fixture suite results, sandbox cases completed, unsupported or untested cases, and conditions still blocking live activation. Keep temporary callback URLs and customer-readable receipts out of version control. Update the [incident log](dodo-history.md) whenever a failure turns into a repeatable regression.
+
+## Siftwake balance-only credit packs, 29 December 2026
+
+A browser completed Starter and one 100-credit purchase from the app through Dodo test mode using an isolated local ledger. The balance changed from 0 to 100 and remained 100 after reloading the receipt. The studio showed the same balance. The other two pack prices and product mappings were checked separately. No live payment was made. Live checkout requires approval for the exact app host. Siftwake does not yet spend credits.

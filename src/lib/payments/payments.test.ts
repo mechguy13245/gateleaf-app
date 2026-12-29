@@ -136,6 +136,7 @@ describe("standard webhooks", () => {
       webhookKey: SECRET,
       brandId: "my_brand",
       products: { starter: "s", business: "b", enterprise: "e" },
+      creditProducts: { "credit-10000": "credits_low", "credit-50000-2999": "credits_mid" },
       fetch: async () =>
         Response.json({
           items: [{ brand_id: "my_brand", enabled: true, verification_status: "Success" }],
@@ -149,6 +150,11 @@ describe("standard webhooks", () => {
     assert.equal(await gateway.checkoutApproval("app.example.com"), "not_approved");
     assert.equal(await gateway.checkoutApproval("review.example.com"), "under_review");
     assert.equal(await gateway.checkoutApproval("example.com"), "approved");
+    const store = new MemoryBillingStore();
+    const approved = new BillingService({ app: "testapp", store, plans, gateways: [gateway], checkoutHost: "example.com" });
+    assert.deepEqual((await approved.status(null)).creditPackIds, ["credit-10000", "credit-50000-2999"]);
+    const blocked = new BillingService({ app: "testapp", store, plans, gateways: [gateway], checkoutHost: "app.example.com" });
+    assert.deepEqual((await blocked.status(null)).creditPackIds, []);
   });
   it("tells guests about a pending live review before sending them to sign-in", async () => {
     for (const mode of ["under_review", "approved", "unreachable"] as const) {

@@ -155,8 +155,8 @@ Each app has its own Kelviq product and plan identifiers, such as
 USD monthly price for each subscription, with no trial, discounts or bundled
 add-ons. VidLash and Gateleaf also support the app-prefixed one-time
 `credit-10000`, `credit-50000-2999` and `credit-100000-4998` offers. Keep the older
-product mappings for receipt reconciliation. Siftwake subscriptions do not
-spend credits and its credit checkout remains paused.
+product mappings for receipt reconciliation. Siftwake discloses that credit
+purchases only increase its balance until the research tools can spend them.
 
 Register the events exported by `KELVIQ_WEBHOOK_EVENTS` at each app's
 `/api/billing/webhooks/kelviq` endpoint. Save the endpoint's signing secret in

@@ -95,14 +95,13 @@ async function main() {
         throw new Error(`Kelviq did not confirm the USD one-time price for ${identifier}.`);
       }
 
-      // Siftwake's product still does not spend credits. Stage its plans as drafts.
-      if (!created.isLatest && app !== "siftwake") {
+      if (!created.isLatest) {
         await api(path + "publish/", z.object({ status: z.literal("published") }), {
           updateFeatures: false, updatePricing: false,
         });
       }
       const verified = await api(path, planSchema);
-      if (verified.identifier !== identifier || verified.isLatest !== (app !== "siftwake"))
+      if (verified.identifier !== identifier || !verified.isLatest)
         throw new Error(`Unexpected Kelviq publication state for ${identifier}.`);
       bindings[app][pack.id] = { identifier, published: verified.isLatest };
     }

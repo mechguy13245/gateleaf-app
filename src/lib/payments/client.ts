@@ -19,6 +19,7 @@ export type PlanOffer = {
 
 export type BillingSnapshot = {
   checkoutAvailable: boolean;
+  creditPackIds?: string[];
   live?: boolean;
   signedIn: boolean;
   plans?: PlanOffer[];

@@ -912,3 +912,7 @@ On 29 December 2026 the user requested new packs of 10,000, 50,000 and 100,000 c
 ## GL-108 — Revise credit checkout prices
 
 On 29 December 2026 the user set the checkout prices to $999, $2,999 and $4,998 USD while keeping $4,999 on the largest pack’s price display. Gateleaf discloses its $4,998 checkout amount alongside the listed price. Credits per pack, subscriber eligibility and one-click checkout carry forward. The two repriced packs have new offer IDs so previous receipts can still reconcile at their original prices. The pricing browser suite verifies the display and exact offer submitted on double click. Dodo verified the first two live quotes and rejected the largest pack. Kelviq verified all three live quotes, with routing gated on approval and USD payout verification. This supersedes the two larger prices in GL-107. [Provider evidence](payments/credit-packs.md)
+
+## GL-109 — Release the verified USD credit pack prices
+
+On 29 December 2026 the user requested production rollout. An active subscriber can buy a pack when billing reports an eligible provider for that offer. An unavailable pack shows its price without a purchase button. Dodo approved `app.gateleaf.org` and hosts the first two packs. Gateleaf retains the $4,998 checkout amount and waits for an eligible live gateway for the largest pack. The browser suite covers that unavailable state and the one-click flow with an eligible gateway. This extends GL-108.

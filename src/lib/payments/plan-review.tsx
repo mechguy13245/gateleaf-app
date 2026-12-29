@@ -101,7 +101,7 @@ export function PlanReview({
           Confirm the total in secure checkout before paying.
         </p>
       </section>
-      {currentPlan && <CreditPackCards />}
+      {currentPlan && <CreditPackCards available={status?.creditPackIds ?? []} />}
       <footer>
         <Link href="/">Back to {app}</Link>
         <a href={site + "/#pricing"}>Plan details</a>

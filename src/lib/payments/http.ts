@@ -168,6 +168,7 @@ export function billingRoutes(options: BillingRouteOptions) {
       if (!service) {
         return reply({
           checkoutAvailable: false,
+          creditPackIds: [],
           signedIn: !!user,
           current: null,
           subscription: null,

@@ -116,6 +116,7 @@ test("pricing shows the credit balance and current plan before purchase choices"
     json: {
       signedIn: true,
       checkoutAvailable: true,
+      creditPackIds: ["credit-10000", "credit-50000-2999"],
       creditBalance: 50,
       current: { planId: "business", planName: "Business", endsAt: "2027-01-24T12:00:00.000Z" },
       subscription: { status: "active", cancelAtPeriodEnd: true },
@@ -142,7 +143,8 @@ test("pricing shows the credit balance and current plan before purchase choices"
   }
   const largestPack = dialog.getByRole("article", { name: "100,000 credits" });
   await expect(largestPack).toContainText("$4,999 USD · Pay $4,998 at checkout before tax");
-  await expect(largestPack.getByRole("button", { name: "Buy now, 100,000 credits" })).toBeEnabled();
+  await expect(largestPack).toContainText("Unavailable");
+  await expect(largestPack.getByRole("button")).toHaveCount(0);
   await expect(dialog.getByRole("article").filter({ hasText: "50,000 credits" })).toContainText("Recommended");
   await dialog.getByRole("button", { name: "Monthly plans" }).click();
   await expect(business.getByText("Current plan")).toBeVisible();
@@ -151,7 +153,7 @@ test("pricing shows the credit balance and current plan before purchase choices"
 test("one click opens the exact credit pack without a review hop or a second checkout", async ({ page }) => {
   const requests: string[] = [];
   await page.route("**/api/billing/status", route => route.fulfill({
-    json: { signedIn: true, current: { planId: "business", planName: "Business", endsAt: "2027-01-24T00:00:00Z" }, creditBalance: 50 },
+    json: { signedIn: true, current: { planId: "business", planName: "Business", endsAt: "2027-01-24T00:00:00Z" }, creditBalance: 50, creditPackIds: ["credit-100000-4998"] },
   }));
   await page.route("**/api/billing/checkout", async route => {
     requests.push(route.request().postDataJSON().planId);
