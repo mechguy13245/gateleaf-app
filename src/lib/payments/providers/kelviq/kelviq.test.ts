@@ -30,6 +30,7 @@ function setup(app: "vidlash" | "gateleaf" | "siftwake") {
   let orderStatus = "COMPLETE";
   let subStatus = "active";
   let orderPaidAt = startsAt;
+  let clock = now;
   let hostedAmount = "99.00";
   let offer = app + "-starter";
   let amount = 9900;
@@ -61,6 +62,21 @@ function setup(app: "vidlash" | "gateleaf" | "siftwake") {
         amount: hostedAmount, currency, status: orderId ? "success" : "open", order: orderId ? { id: orderId } : null,
         subscription: offer.endsWith("credit-100") ? null : subscription });
     }
+    if (url.pathname.endsWith("/orders/")) {
+      assert.equal(url.searchParams.get("search"), "kelviq-customer");
+      const matching = {
+        id: "ORD-missed-renewal", customer: { customerId: "kelviq-customer" },
+        status: "COMPLETE", subscription: { id: subscription.id }, paidAt: orderPaidAt,
+      };
+      return url.searchParams.get("page") === "1" ? Response.json({
+        next: "https://sandboxapi.kelviq.com/api/v1/orders/?page=2",
+        results: [
+          { ...matching, id: "ORD-other-subscription", subscription: { id: "other-subscription" } },
+          { ...matching, id: "ORD-other-customer", customer: { customerId: "other-customer" } },
+          { ...matching, id: "ORD-declined", status: "FAILED" },
+        ],
+      }) : Response.json({ next: null, results: [matching] });
+    }
     if (url.pathname.includes("/orders/")) {
       return Response.json({ id: url.pathname.split("/").at(-2), customer: { customerId: "kelviq-customer" },
         saleCurrency: currency, amountTotalUnits: amount, amountTaxUnits: 0, refundedTotalUnits: refunded, status: orderStatus,
@@ -72,7 +88,7 @@ function setup(app: "vidlash" | "gateleaf" | "siftwake") {
   };
   const gateway = new KelviqGateway({ app, key, secret, live: false }, fetcher);
   const store = new MemoryBillingStore();
-  const billing = new BillingService({ app, plans, store, gateways: [gateway], routing: "kelviq:1", now: () => now });
+  const billing = new BillingService({ app, plans, store, gateways: [gateway], routing: "kelviq:1", now: () => clock });
   const begin = (planId = "starter") => billing.startCheckout({
     user: owner, planId, returnUrl: (checkoutId) => "https://example.com/billing/return?checkout=" + checkoutId,
     cancelUrl: "https://example.com/pricing",
@@ -85,6 +101,7 @@ function setup(app: "vidlash" | "gateleaf" | "siftwake") {
     setOrderId: (value: string) => { orderId = value; },
     setCurrency: (value: string) => { currency = value; },
     setSubStatus: (value: string) => { subStatus = value; },
+    advanceToRenewal: () => { clock = new Date(Date.parse(endsAt) + 1000); },
     renew: () => {
       subscription.billingPeriodStartTime = endsAt;
       subscription.billingPeriodEndTime = "2027-02-28T10:00:00Z";
@@ -144,6 +161,24 @@ describe("Kelviq USD checkout", () => {
     assert.equal((await h.store.activePeriod(h.owner.id, endsAt, false))?.paymentId, "ORD-renewal");
     const replay = await h.hook("renewal-duplicate", "invoice.paid", { order_id: "ORD-renewal" });
     assert.equal(replay.outcome, "duplicate payment");
+  });
+
+  it("recovers a missed renewal and refund when the buyer checks billing", async () => {
+    const h = setup("gateleaf");
+    const launch = await h.begin();
+    h.setOrderId("ORD-initial");
+    await h.billing.confirmCheckout(h.owner.id, launch.checkoutId);
+    h.renew();
+    h.advanceToRenewal();
+    assert.equal((await h.billing.status(h.owner.id)).current?.startsAt, endsAt);
+    assert.equal((await h.store.activePeriod(h.owner.id, endsAt, false))?.paymentId, "ORD-missed-renewal");
+
+    h.refund(9900, "REFUNDED");
+    const nextVisit = new BillingService({
+      app: "gateleaf", plans, store: h.store, gateways: [h.gateway], routing: "kelviq:1",
+      now: () => new Date(Date.parse(endsAt) + 61_000),
+    });
+    assert.equal((await nextVisit.status(h.owner.id)).current, null);
   });
 
   it("rejects a forged or sample webhook and grants nothing in another currency", async () => {

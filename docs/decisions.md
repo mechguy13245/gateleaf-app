@@ -890,3 +890,7 @@ On 26 December 2026 the user reported that an unused Starter checkout blocked Bu
 - **Acceptance.** The sandbox hosted card checkout for Gateleaf Business returned over HTTPS and granted a single USD monthly period. Provider-signed checkout and invoice events reconciled the same purchase. The sandbox portal returned a signed session link.
 - **Production dependency.** Kelviq live routing requires the verified organization and a connected USD bank payout account. Until that dependency is satisfied, the configured production routing continues to serve the existing gateways.
 - **Supersession.** Extends GL-091 and narrows the plan-switching behavior in GL-102 for open Kelviq sessions.
+
+## GL-104 — Record payment regressions and recover missed Kelviq renewals
+
+On 29 December 2026 the user requested an implementation and incident handoff to keep future payment providers from repeating known failures. The [shared payments guide](payments/README.md) records the evidence and release checks. Gateleaf retains the shared USD billing contract. The Kelviq adapter now looks up the newest paid order for the exact customer and subscription when a billing visit finds an expired paid period. It skips other accounts, other subscriptions and unpaid orders, then passes the selected order through the existing readback and grant checks. Fixtures exercise missed renewal and refund recovery. The actual sandbox order search was checked against a paid Kelviq subscription. This extends GL-103.

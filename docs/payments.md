@@ -1,5 +1,7 @@
 # Payments
 
+Start with the [shared payments engineering handoff](payments/README.md) for incident history, new gateway acceptance, and current release evidence. This page records app-specific setup.
+
 The shared core supports [Razorpay U.S. and weighted routing](../src/lib/payments/README.md#razorpay-setup)
 alongside Dodo Payments. Cashfree is excluded by the USD settlement policy.
 The setup below covers Dodo Payments.

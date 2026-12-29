@@ -38,6 +38,11 @@ const order = z.object({
   saleCurrency: id, paidAt: z.string().nullish(),
   isTrial: z.boolean().optional(),
 });
+const orderSearch = z.object({
+  results: z.array(order.pick({ id: true, customer: true, status: true, subscription: true, paidAt: true })),
+  next: z.string().nullish(),
+});
+const paidOrderStatuses = new Set(["COMPLETE", "REFUNDED", "PARTIAL_REFUND", "FRAUDULENT"]);
 const createdCheckout = z.object({ checkoutSessionId: id, checkoutUrl: z.string().url() });
 const createdPortal = z.object({ customerPortalUrl: z.string().url(), token: id });
 const ledger = z.object({ results: z.array(z.object({
@@ -172,6 +177,28 @@ export class KelviqGateway implements PaymentGateway {
     };
   }
 
+  async latestPaymentId(subscriptionId: string): Promise<string | null> {
+    const current = await this.subscription(subscriptionId);
+    if (current.id !== subscriptionId || !this.planKeyForProduct(current.plan.identifier)) return null;
+
+    // Kelviq lists orders newest paid first and searches by customer, not by
+    // subscription. Filter each page locally to avoid cross-subscription grants.
+    for (let page = 1; page <= 3; page++) {
+      const query = new URLSearchParams({
+        search: current.customerId, billing_type: "SUBSCRIPTION", page_size: "50", page: String(page),
+      });
+      const listing = await this.api("orders/?" + query, orderSearch);
+      const latest = listing.results.find(item =>
+        item.subscription?.id === subscriptionId &&
+        (item.customer.customerId ?? item.customer.id) === current.customerId &&
+        Boolean(item.paidAt) && paidOrderStatuses.has(item.status),
+      );
+      if (latest) return latest.id;
+      if (!listing.next) return null;
+    }
+    return null;
+  }
+
   async getPayment(paymentId: string, sessionId?: string): Promise<GatewayPayment> {
     const [paid, checkout] = await Promise.all([
       this.api(`orders/${encodeURIComponent(paymentId)}/`, order),
@@ -182,7 +209,7 @@ export class KelviqGateway implements PaymentGateway {
     const customerId = paid.customer.customerId ?? paid.customer.id;
     if (!customerId) throw new GatewayError("Kelviq order lacks a customer ID.", 502);
     const subscriptionId = paid.billingType === "SUBSCRIPTION" ? paid.subscription?.id ?? null : null;
-    const success = Boolean(paid.paidAt) && ["COMPLETE", "REFUNDED", "PARTIAL_REFUND", "FRAUDULENT"].includes(paid.status);
+    const success = Boolean(paid.paidAt) && paidOrderStatuses.has(paid.status);
     if (success && (paid.amountTotalUnits == null || paid.amountTaxUnits == null || !paid.plan?.identifier ||
         (paid.billingType !== "ONE_TIME" && subscriptionId === null)))
       throw new GatewayError("Kelviq order details are not available yet.", 502);

@@ -28,3 +28,7 @@ Before changing product behavior, read [the documentation index](docs/README.md)
 - Record the served revision separately from the working-tree revision and production revision. Passing fixture tests, an HTTP 200, a successful build or a deployment does not establish good UX.
 - Keep browser verification in the background. Do not activate, focus, relaunch or switch the user's browser. Respect the user's keep-free-plan release constraint; do not upgrade billing or bypass deployment quotas. See decisions GL-012 and GL-013 for the recorded scope and date.
 - Keep credentials, personal documents and private account data out of tracked documentation. Use synthetic examples and sanitized evidence. Keep unresolved findings visible when handing work to another agent.
+
+## Payments
+
+Read the [payments engineering handoff](docs/payments/README.md), the [Dodo regression history](docs/payments/dodo-history.md), and the [gateway acceptance checklist](docs/payments/gateway-acceptance.md) before changing checkout, billing, or a provider adapter. Keep the shared payments core and these references synchronized across VidLash, Gateleaf, and Siftwake.
