@@ -1,6 +1,7 @@
 import {
   BillingConflict,
   isCreditOffer,
+  needsExclusiveCheckout,
   type CreditGrant,
   WEBHOOK_CLAIM_MS,
   type WebhookClaim,
@@ -85,7 +86,7 @@ export class MemoryBillingStore implements BillingStore {
       const open = this.accountCheckouts(record.userId, record.live).find((c) =>
         c.status === "open" && (
           (!fresh && c.planId === record.planId) ||
-          ((c.gateway === "kelviq" || record.gateway === "kelviq") && isCreditOffer(c.planId) === credits)
+          ((needsExclusiveCheckout(c.gateway) || needsExclusiveCheckout(record.gateway)) && isCreditOffer(c.planId) === credits)
         ),
       );
       if (open) return { ...open };

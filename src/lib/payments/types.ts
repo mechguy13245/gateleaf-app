@@ -2,8 +2,13 @@
 // Siftwake; see README.md before changing any file here.
 
 /** Gateways this core can route a new checkout to. */
-export const GATEWAY_IDS = ["dodo", "razorpay", "cashfree", "kelviq"] as const;
+export const GATEWAY_IDS = ["dodo", "razorpay", "cashfree", "kelviq", "whop"] as const;
 export type GatewayId = (typeof GATEWAY_IDS)[number];
+
+/** These hosted checkouts may still be payable when the buyer switches offers. */
+export function needsExclusiveCheckout(gateway: GatewayId) {
+  return gateway === "kelviq" || gateway === "whop";
+}
 
 /** A failed delivery may retry immediately. A crashed worker's claim expires. */
 export const WEBHOOK_CLAIM_MS = 5 * 60_000;
@@ -198,6 +203,8 @@ export interface PaymentGateway {
   checkoutPaymentId(sessionId: string): Promise<string | null>;
   /** Prevent new attempts through a hosted link. True only if no payment has started. */
   expireCheckout?(sessionId: string): Promise<boolean>;
+  /** Retire a reusable hosted link after the app records a verified purchase. */
+  closePaidCheckout?(sessionId: string): Promise<void>;
   checkoutApproval?(host: string): Promise<CheckoutApproval>;
   latestPaymentId?(subscriptionId: string): Promise<string | null>;
   getPayment(paymentId: string, checkoutSessionId?: string): Promise<GatewayPayment>;

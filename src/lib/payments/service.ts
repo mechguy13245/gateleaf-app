@@ -8,6 +8,7 @@ import {
   BillingConflict,
   CURRENCY,
   GatewayError,
+  needsExclusiveCheckout,
   type CreditPack,
   type BillingStore,
   type BillingUser,
@@ -425,7 +426,7 @@ export class BillingService {
       }
       const provider = this.gateway(previous.gateway);
       if (previous.planId === plan.id && previous.sessionId && previous.launch?.url && provider && eligible.includes(provider) &&
-          (this.weights.get(previous.gateway) ?? 0) > 0 && age < DAY_MS) {
+          (this.weights.get(previous.gateway) ?? 0) > 0 && (age < DAY_MS || previous.gateway === "whop")) {
         const outcome = await this.confirmCheckout(input.user.id, previous.id, true).catch(() => null);
         const expired = outcome?.status === "open" && previous.gateway === "kelviq" &&
           await provider.expireCheckout?.(previous.sessionId).catch(() => false);
@@ -440,7 +441,7 @@ export class BillingService {
           throw new BillingError(409, "payment_processing", "Your payment is being confirmed. Check billing for an update.");
         }
       }
-      if ((record.gateway === "kelviq" || previous.gateway === "kelviq") && previous.status === "open") {
+      if ((needsExclusiveCheckout(record.gateway) || needsExclusiveCheckout(previous.gateway)) && previous.status === "open") {
         if (!previous.sessionId && age >= 60_000) {
           await this.store.abandonCheckout(previous.id, this.at());
         } else if (previous.sessionId && await provider?.expireCheckout?.(previous.sessionId).catch(() => false)) {
@@ -772,6 +773,8 @@ export class BillingService {
     if (checkout) {
       if (payment.metadata.checkout_id && payment.metadata.checkout_id !== checkout.id) return null;
       if (payment.metadata.user_id && payment.metadata.user_id !== checkout.userId) return null;
+      if (gateway.id === "whop" && payment.chargeType === "new" &&
+          checkout.paymentId && checkout.paymentId !== payment.paymentId) return null;
       return checkout.live === gateway.live ? { userId: checkout.userId, checkout } : null;
     }
     if (payment.subscriptionId) {
@@ -811,7 +814,7 @@ export class BillingService {
         return "ignored: not this app's credit payment";
       return this.applyCreditPayment(gateway, payment, checkout, pack);
     }
-    if (payment.refundedCents >= payment.totalCents || payment.disputeLost) {
+    if ((payment.totalCents > 0 && payment.refundedCents >= payment.totalCents) || payment.disputeLost) {
       await this.reverseVerified(gateway, payment, payment.disputeLost);
       return "ignored: payment already refunded or disputed";
     }
@@ -925,6 +928,8 @@ export class BillingService {
     await this.saveSubscriptionState(gateway, subscription, owner.userId, plan.id, syncedAt);
     if (owner.checkout && payment.chargeType !== "renewal") {
       await this.store.setCheckoutStatus(owner.checkout.id, "paid", this.at(), payment.paymentId);
+      if (owner.checkout.sessionId === payment.checkoutSessionId && payment.checkoutSessionId)
+        await gateway.closePaidCheckout?.(payment.checkoutSessionId);
     } else {
       await this.markCheckoutPaid(gateway, payment);
     }
@@ -952,7 +957,7 @@ export class BillingService {
       payment.metadata.plan_id !== pack.id
     )
       return "rejected: credit payment does not match checkout";
-    if (payment.disputeLost || payment.refundedCents >= payment.totalCents) {
+    if (payment.disputeLost || (payment.totalCents > 0 && payment.refundedCents >= payment.totalCents)) {
       return this.reverseVerified(gateway, payment, payment.disputeLost);
     }
     if (!payment.settlementCurrency || !payment.products)
@@ -986,7 +991,7 @@ export class BillingService {
     const grant = await this.store.findCredits(gateway.id, payment.paymentId);
     if (grant?.checkoutId !== checkout.id) return "rejected: credit checkout already paid";
     await this.store.saveCustomer(checkout.userId, gateway.id, gateway.live, payment.customerId);
-    await this.store.setCheckoutStatus(checkout.id, "paid", this.at(), payment.paymentId);
+    await this.markCheckoutPaid(gateway, payment);
     if (recorded) {
       paymentAnalytics({
         event: "payment confirmed", app: this.app, gateway, payment, checkout, offer: pack.id,
@@ -998,9 +1003,11 @@ export class BillingService {
   private async markCheckoutPaid(gateway: PaymentGateway, payment: GatewayPayment) {
     if (!payment.checkoutSessionId) return;
     const checkout = await this.store.findCheckoutBySession(gateway.id, payment.checkoutSessionId);
-    if (checkout && checkout.status !== "paid") {
+    if (!checkout) return;
+    if (checkout.status !== "paid") {
       await this.store.setCheckoutStatus(checkout.id, "paid", this.at(), payment.paymentId);
     }
+    await gateway.closePaidCheckout?.(payment.checkoutSessionId);
   }
 
   private captureFailure(gateway: PaymentGateway, payment: GatewayPayment, checkout: CheckoutRecord) {

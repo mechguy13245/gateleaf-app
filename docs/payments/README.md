@@ -4,6 +4,7 @@ Start here before changing checkout, onboarding a gateway, or investigating a mi
 
 - [Dodo implementation and incident history](dodo-history.md) records the customer-facing failures, fixes, and regression tests.
 - [Gateway acceptance](gateway-acceptance.md) is the test plan for each new adapter.
+- [Whop setup and release checks](whop.md) covers hosted checkout, variant pricing and provider verification.
 - [Operations and release status](operations.md) covers environments, verification, recovery, and the most recent evidence.
 
 ## Ownership and source of truth

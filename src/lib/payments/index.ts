@@ -2,6 +2,7 @@ import { DodoGateway, dodoConfigFromEnv } from "./dodo";
 import { CASHFREE_USD_ROUTING_BLOCK } from "./providers/cashfree";
 import { RazorpayGateway, razorpayConfigFromEnv } from "./providers/razorpay";
 import { KelviqGateway, kelviqConfigFromEnv } from "./providers/kelviq";
+import { WhopGateway, whopConfigFromEnv } from "./providers/whop";
 import { parseRouting } from "./router";
 import { BillingService, type BillingLog } from "./service";
 import type { BillingStore, PaymentGateway, Plan } from "./types";
@@ -51,6 +52,7 @@ export function billingStorage(env: Env = process.env): "postgres" | "memory" | 
   return env.VERCEL ||
     env.DODO_PAYMENTS_ENVIRONMENT === "live_mode" ||
     env.KELVIQ_ENVIRONMENT === "live" ||
+    env.WHOP_ENVIRONMENT === "live" ||
     env.RAZORPAY_KEY_ID?.startsWith("rzp_live_")
     ? "unavailable"
     : "memory";
@@ -79,6 +81,11 @@ export function gatewaysFromEnv(env: Env = process.env, log?: BillingLog, app?: 
   if (kelviq) gateways.push(new KelviqGateway(kelviq));
   else if ((parseRouting(env[BILLING_ENV.routing]).get("kelviq") ?? 0) > 0) {
     log?.("warn", "Kelviq needs credentials and, for live payments, a verified USD payout account");
+  }
+  const whop = whopConfigFromEnv(app, env);
+  if (whop) gateways.push(new WhopGateway(whop));
+  else if ((parseRouting(env[BILLING_ENV.routing]).get("whop") ?? 0) > 0) {
+    log?.("warn", "Whop needs credentials, USD variants and a verified USD payout account for live payments");
   }
   return gateways;
 }

@@ -1,6 +1,7 @@
 import {
   BillingConflict,
   isCreditOffer,
+  needsExclusiveCheckout,
   type CreditGrant,
   GATEWAY_IDS,
   WEBHOOK_CLAIM_MS,
@@ -339,9 +340,9 @@ export class PostgresBillingStore implements BillingStore {
         `SELECT * FROM ${this.t("billing_checkouts")} WHERE user_id = $1 AND livemode = $2
          AND status = 'open'
          AND ((NOT $4::boolean AND plan_id = $3)
-           OR ((gateway = 'kelviq' OR $5 = 'kelviq') AND (plan_id LIKE 'credit-%') = $6))
+           OR ((gateway IN ('kelviq', 'whop') OR $5::boolean) AND (plan_id LIKE 'credit-%') = $6))
          ORDER BY created_at DESC, updated_at DESC LIMIT 1`,
-        [r.userId, r.live, r.planId, fresh, r.gateway, credits],
+        [r.userId, r.live, r.planId, fresh, needsExclusiveCheckout(r.gateway), credits],
       );
       if (open.length) return checkout(open[0]);
       await tx.query(

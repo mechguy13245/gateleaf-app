@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import "./providers/razorpay/razorpay.test";
 import "./providers/kelviq/kelviq.test";
+import "./providers/whop/whop.test";
 
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
