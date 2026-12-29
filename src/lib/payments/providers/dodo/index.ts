@@ -1,6 +1,6 @@
 import { z } from "zod";
 import DodoPayments from "dodopayments";
-import { CREDIT_PACKS } from "../../catalog";
+import { CREDIT_PACKS_FOR_RECONCILIATION } from "../../catalog";
 import { WebhookSignatureError } from "../../standard-webhooks";
 import {
   CURRENCY,
@@ -98,7 +98,7 @@ export function dodoConfigFromEnv(
   if (!missing.length && new Set(Object.values(products)).size !== PLAN_KEYS.length)
     missing.push("distinct Dodo product IDs");
   const creditProducts = Object.fromEntries(
-    CREDIT_PACKS.map((pack) => [pack.id, value(DODO_ENV.credits(pack.credits))]),
+    CREDIT_PACKS_FOR_RECONCILIATION.map((pack) => [pack.id, value(DODO_ENV.credits(pack.credits))]),
   );
   const ids = [...Object.values(products), ...Object.values(creditProducts).filter(Boolean)];
   if (!missing.length && new Set(ids).size !== ids.length)

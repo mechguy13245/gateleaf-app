@@ -135,12 +135,12 @@ test("pricing shows the credit balance and current plan before purchase choices"
   await expect(dialog.getByRole("button", { name: "Monthly plans" })).toHaveAttribute("aria-pressed", "true");
   await dialog.getByRole("button", { name: "Buy credits" }).click();
   await expect(dialog.getByRole("button", { name: "Buy credits" })).toHaveAttribute("aria-pressed", "true");
-  for (const [count, price] of [["100", "$9.99"], ["500", "$49.99"], ["1,000", "$99.99"]]) {
+  for (const [count, price] of [["10,000", "$999"], ["50,000", "$4,999"], ["100,000", "$9,999"]]) {
     const buy = dialog.getByRole("button", { name: `Buy for ${price}, ${count} credits` });
     await expect(buy).toBeEnabled();
     await expect(buy).toContainText(price);
   }
-  await expect(dialog.getByRole("article").filter({ hasText: "500 credits" })).toContainText("Recommended");
+  await expect(dialog.getByRole("article").filter({ hasText: "50,000 credits" })).toContainText("Recommended");
   await dialog.getByRole("button", { name: "Monthly plans" }).click();
   await expect(business.getByText("Current plan")).toBeVisible();
 });
@@ -158,7 +158,7 @@ test("one click opens the exact credit pack without a review hop or a second che
   await page.goto("/#pricing");
   await page.getByRole("button", { name: "Buy credits" }).click();
   await expect(page.getByText("550 credits after purchase")).toBeVisible();
-  await page.getByRole("button", { name: "Buy for $49.99, 500 credits" })
+  await page.getByRole("button", { name: "Buy for $4,999, 50,000 credits" })
     .evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
   await expect(page).toHaveURL(/\/test-payment$/);
   expect(requests).toEqual(["credit-500"]);

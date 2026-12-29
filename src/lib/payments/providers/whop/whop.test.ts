@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
-import { definePlans } from "../../catalog";
+import { CREDIT_PACKS, definePlans } from "../../catalog";
 import { MemoryBillingStore } from "../../memory-store";
 import { BillingService } from "../../service";
 import { WebhookSignatureError } from "../../standard-webhooks";
@@ -15,7 +15,7 @@ const env = {
   WHOP_ENVIRONMENT: "sandbox", WHOP_API_KEY: "fixtureKey",
   WHOP_ACCOUNT_ID: account, WHOP_WEBHOOK_SECRET: key,
   WHOP_VARIANT_STARTER: "plan_starter", WHOP_VARIANT_BUSINESS: "plan_business",
-  WHOP_VARIANT_ENTERPRISE: "plan_enterprise", WHOP_VARIANT_CREDIT_100: "plan_credits",
+  WHOP_VARIANT_ENTERPRISE: "plan_enterprise", WHOP_VARIANT_CREDIT_10000: "plan_credits",
 };
 const config = whopConfigFromEnv("vidlash", env)!;
 const tags = { app: "vidlash", user_id: "fixture-user", checkout_id: "our_checkout", plan_id: plans[0].id };
@@ -194,12 +194,24 @@ test("Whop credit readback validates the exact variant and excludes completed on
   responses.payment.billing_reason = "one_time";
   responses.payment.variant_id = "plan_credits";
   responses.payment.line_items = [{ variant_id: "plan_credits", quantity: 1 }];
-  responses.payment.presentment_total = dollars("9.99");
-  responses.payment.total = dollars("9.99");
+  responses.payment.presentment_total = dollars("999.00");
+  responses.payment.total = dollars("999.00");
   responses.payment.presentment_tax_amount = dollars("0.00");
   responses.payment.tax_amount = dollars("0.00");
   const payment = await gateway.getPayment("pay_fixture");
   assert.equal(payment.subscriptionId, null);
-  assert.equal(payment.totalCents, 999);
+  assert.equal(payment.totalCents, 99_900);
   assert.deepEqual(payment.products, [{ productId: "plan_credits", quantity: 1 }]);
+});
+
+test("Whop routing honors the account limit without losing a variant's receipt mapping", () => {
+  const limited = whopConfigFromEnv("vidlash", {
+    ...env, WHOP_ENVIRONMENT: "live", WHOP_USD_PAYOUT_VERIFIED: "1", WHOP_CHECKOUT_LIMIT_CENTS: "250000",
+    WHOP_VARIANT_CREDIT_50000: "plan_large",
+  });
+  assert.ok(limited);
+  const gateway = new WhopGateway(limited);
+  assert.equal(gateway.canStartCheckout(CREDIT_PACKS[0]), true);
+  assert.equal(gateway.canStartCheckout(CREDIT_PACKS[1]), false);
+  assert.equal(gateway.productId(CREDIT_PACKS[1]), "plan_large");
 });

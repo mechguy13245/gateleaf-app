@@ -47,10 +47,10 @@ function setup(app: "vidlash" | "gateleaf" | "siftwake") {
       offer = input.planIdentifier;
       assert.equal(input.currencyCode, "USD");
       assert.equal(input.customization.visibility.planSelector, false);
-      if (offer.endsWith("credit-100")) {
+      if (offer.endsWith("credit-10000")) {
         assert.equal(input.chargePeriod, "ONE_TIME");
-        hostedAmount = "9.99";
-        amount = 999;
+        hostedAmount = "999.00";
+        amount = 99_900;
         orderId = null;
       } else {
         assert.equal(input.chargePeriod, "MONTHLY");
@@ -60,7 +60,7 @@ function setup(app: "vidlash" | "gateleaf" | "siftwake") {
     if (url.pathname.includes("/checkout/sessions/")) {
       return Response.json({ id: url.pathname.split("/").at(-2), metadata,
         amount: hostedAmount, currency, status: orderId ? "success" : "open", order: orderId ? { id: orderId } : null,
-        subscription: offer.endsWith("credit-100") ? null : subscription });
+        subscription: offer.endsWith("credit-10000") ? null : subscription });
     }
     if (url.pathname.endsWith("/orders/")) {
       assert.equal(url.searchParams.get("search"), "kelviq-customer");
@@ -80,7 +80,7 @@ function setup(app: "vidlash" | "gateleaf" | "siftwake") {
     if (url.pathname.includes("/orders/")) {
       return Response.json({ id: url.pathname.split("/").at(-2), customer: { customerId: "kelviq-customer" },
         saleCurrency: currency, amountTotalUnits: amount, amountTaxUnits: 0, refundedTotalUnits: refunded, status: orderStatus,
-        plan: { identifier: offer }, billingType: offer.endsWith("credit-100") ? "ONE_TIME" : "SUBSCRIPTION",
+        plan: { identifier: offer }, billingType: offer.endsWith("credit-10000") ? "ONE_TIME" : "SUBSCRIPTION",
         subscription: { id: subscription.id }, paidAt: orderPaidAt });
     }
     if (url.pathname.includes("/subscriptions/")) return Response.json({ ...subscription, status: subStatus });
@@ -200,14 +200,14 @@ describe("Kelviq USD checkout", () => {
     const plan = await h.begin();
     h.setOrderId("ORD-initial");
     await h.billing.confirmCheckout(h.owner.id, plan.checkoutId);
-    const purchase = await h.begin("credit-100");
+    const purchase = await h.begin("credit-10000");
     h.setOrderId("ORD-credits");
-    const event = { id: "cs_vidlash-credit-100" };
+    const event = { id: "cs_vidlash-credit-10000" };
     assert.match((await h.hook("credit", "checkout.completed", event)).outcome, /recorded/);
-    assert.equal((await h.billing.confirmCheckout(h.owner.id, purchase.checkoutId)).credits, 100);
+    assert.equal((await h.billing.confirmCheckout(h.owner.id, purchase.checkoutId)).credits, 10_000);
     assert.equal((await h.hook("credit-retry", "checkout.completed", event)).outcome, "duplicate payment");
-    assert.equal(await h.store.creditBalance(h.owner.id, false), 100);
-    h.refund(999, "REFUNDED");
+    assert.equal(await h.store.creditBalance(h.owner.id, false), 10_000);
+    h.refund(99_900, "REFUNDED");
     await h.hook("credit-refund", "order.refunded", { id: "ORD-credits" });
     assert.equal(await h.store.creditBalance(h.owner.id, false), 0);
   });

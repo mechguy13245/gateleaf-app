@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { paymentAnalytics } from "./analytics";
-import { CREDIT_PACKS } from "./catalog";
+import { CREDIT_PACKS, receiptedCreditPack } from "./catalog";
 import { parseRouting, pickGateway, type Weights } from "./router";
 import { WebhookSignatureError } from "./standard-webhooks";
 import {
@@ -190,7 +190,7 @@ export class BillingService {
 
   private async gatewaysForOffer(plan: CheckoutOffer) {
     const configured = this.routedGateways().filter(
-      (gateway) => gateway.productId(plan),
+      (gateway) => gateway.productId(plan) && (gateway.canStartCheckout?.(plan) ?? true),
     );
     const approvals = await Promise.all(configured.map((gateway) => this.approval(gateway)));
     const eligible = configured.filter((_, i) => approvals[i] === "approved");
@@ -338,7 +338,7 @@ export class BillingService {
   }): Promise<CheckoutLaunch & { checkoutId: string }> {
     const plan = this.offer(input.planId);
     if (!plan) {
-      throw new BillingError(400, "unknown_plan", "Choose an available monthly plan.");
+      throw new BillingError(400, "unknown_plan", "Choose an available plan or credit pack.");
     }
     const at = this.at();
     const buyingCredits = "credits" in plan;
@@ -527,7 +527,7 @@ export class BillingService {
     if (!checkout || checkout.userId !== userId || checkout.live !== this.live) {
       throw new BillingError(404, "checkout_not_found", "This checkout was not found.");
     }
-    const plan = this.offer(checkout.planId);
+    const plan = this.offer(checkout.planId) ?? receiptedCreditPack(checkout.planId);
     const gateway = this.gateway(checkout.gateway);
     const last = this.confirmedAt.get(checkoutId);
     const due = force || last === undefined || this.now().getTime() - last >= 1_500;
@@ -809,7 +809,7 @@ export class BillingService {
     if (!payment.subscriptionId) {
       const owner = await this.owner(gateway, payment);
       const checkout = owner?.checkout;
-      const pack = checkout && CREDIT_PACKS.find((item) => item.id === checkout.planId);
+      const pack = checkout && receiptedCreditPack(checkout.planId);
       if (!checkout || !pack || !gateway.productId(pack))
         return "ignored: not this app's credit payment";
       return this.applyCreditPayment(gateway, payment, checkout, pack);
@@ -1011,7 +1011,7 @@ export class BillingService {
   }
 
   private captureFailure(gateway: PaymentGateway, payment: GatewayPayment, checkout: CheckoutRecord) {
-    const offer = this.offer(checkout.planId);
+    const offer = this.offer(checkout.planId) ?? receiptedCreditPack(checkout.planId);
     if (!offer) return;
     paymentAnalytics({
       event: "payment failed", app: this.app, gateway, payment, checkout,

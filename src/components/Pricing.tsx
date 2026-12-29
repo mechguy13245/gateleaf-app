@@ -142,7 +142,7 @@ export function PricingContent({
                     <div className={css.info}>
                       <strong>
                         {pack.name}
-                        {pack.credits === 500 && (
+                        {pack.id === CREDIT_PACKS[1].id && (
                           <span className={css.recommended}>Recommended</span>
                         )}
                       </strong>

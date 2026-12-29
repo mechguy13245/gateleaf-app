@@ -904,3 +904,7 @@ Local acceptance on 29 December, around 17:30 IST, used the working tree based o
 ## GL-106 — Stage Whop hosted USD checkout
 
 On 29 December 2026 the user supplied Whop production and sandbox keys for the three payment apps. Gateleaf adds Whop to its existing gateway router and shared ledger. It retains the Starter, Business and Enterprise prices and the signed-in credit purchase requirement. An unfinished Whop checkout remains resumable because the link can still collect a payment. The provider accepted all six Gateleaf sandbox checkout configurations and a signed test event. Sandbox card collection and live USD payouts still require verification before routing traffic. This extends GL-103 and GL-104. [Whop release evidence](payments/whop.md#release-evidence)
+
+## GL-107 — Replace the credit pack catalog
+
+On 29 December 2026 the user requested new packs of 10,000, 50,000 and 100,000 credits for $999, $4,999 and $9,999 USD. The three new offer IDs apply to new checkouts. The previous offer values remain available to settle or reverse existing purchases. Subscription prices and the current-plan requirement for buying credits carry forward. The [provider evidence](payments/credit-packs.md) records the sandbox checks and the two production gateway limits. This extends GL-106.

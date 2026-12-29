@@ -1,25 +1,35 @@
+import { z } from "zod";
 import { CREDIT_PACKS, MONTHLY_PLANS } from "../catalog";
 import { createWhopClient } from "../providers/whop";
 
 const apps = { vidlash: "VidLash", gateleaf: "Gateleaf", siftwake: "Siftwake" } as const;
 async function main() {
-  const [mode, selected] = process.argv.slice(2);
+  const [mode, selected, option] = process.argv.slice(2);
+  const creditsOnly = option === "--credits-only";
   const apiKey = process.env.WHOP_API_KEY;
   const accountId = process.env.WHOP_ACCOUNT_ID;
   if (!apiKey || !accountId || (mode !== "sandbox" && mode !== "live") ||
-      !(selected === "all" || Object.hasOwn(apps, selected ?? ""))) {
-    throw new Error("Usage: WHOP_API_KEY and WHOP_ACCOUNT_ID, then whop-catalog.ts <sandbox|live> <app|all>.");
+      !(selected === "all" || Object.hasOwn(apps, selected ?? "")) || (option && !creditsOnly)) {
+    throw new Error("Usage: WHOP_API_KEY and WHOP_ACCOUNT_ID, then whop-catalog.ts <sandbox|live> <app|all> [--credits-only].");
   }
   const client = createWhopClient(apiKey, mode === "live");
+  const account = await client.accounts.retrieve({ id: accountId });
+  const controls = z.object({
+    checkout_limit: z.object({ currency: z.literal("usd"), amount: z.string() }),
+  }).safeParse(account.payment_controls);
+  const limitCents = controls.success ? Math.round(Number(controls.data.checkout_limit.amount) * 100) : 0;
+  if (!Number.isSafeInteger(limitCents) || limitCents <= 0)
+    throw new Error("Whop did not report the account’s USD checkout limit.");
   const appNames = selected === "all" ? Object.keys(apps) : [selected];
   const results: Record<string, Record<string, string>> = {};
+  const skipped: { app: string; offer: string; priceCents: number }[] = [];
 
   for (const name of appNames as (keyof typeof apps)[]) {
     const bindings: Record<string, string> = {};
     const groups = [
       { label: "Subscriptions", monthly: true, offers: MONTHLY_PLANS.map((plan) => ({ ...plan, id: plan.key })) },
-      ...(name === "siftwake" ? [] : [{ label: "Credits", monthly: false, offers: CREDIT_PACKS }]),
-    ];
+      { label: "Credits", monthly: false, offers: CREDIT_PACKS },
+    ].filter((group) => !creditsOnly || !group.monthly);
     for (const { label, monthly, offers } of groups) {
       const title = `${apps[name]} ${label}`;
       const matches = [];
@@ -40,6 +50,10 @@ async function main() {
 
       for (const offer of offers) {
         const price = offer.priceCents / 100;
+        if (offer.priceCents > limitCents) {
+          skipped.push({ app: name, offer: offer.id, priceCents: offer.priceCents });
+          continue;
+        }
         const sku = `helion-${name}-${offer.id}`;
         const sameOffer = existing.filter((variant) => variant.sku === sku || variant.title === offer.name);
         if (sameOffer.length > 1) throw new Error(`${sku} matches multiple Whop variants.`);
@@ -67,7 +81,7 @@ async function main() {
     results[name] = bindings;
   }
 
-  console.log(JSON.stringify({ mode, accountId, apps: results }, null, 2));
+  console.log(JSON.stringify({ mode, accountId, limitCents, apps: results, skipped }, null, 2));
 }
 
 main().catch((error: unknown) => {

@@ -12,7 +12,7 @@
 
 import { chmodSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { MONTHLY_PLANS } from "../catalog";
+import { CREDIT_PACKS, MONTHLY_PLANS } from "../catalog";
 import { DODO_ENV, DODO_WEBHOOK_EVENTS } from "../dodo";
 import { BILLING_PATHS } from "../http";
 
@@ -27,6 +27,8 @@ const { values } = parseArgs({
     "webhook-url": { type: "string" },
     "support-email": { type: "string" },
     "no-brand": { type: "boolean", default: false },
+    "credits-only": { type: "boolean", default: false },
+    "credit-limit-cents": { type: "string" },
   },
 });
 
@@ -99,6 +101,7 @@ async function brandId() {
   const brands = list(await api("GET", "/brands"), "items");
   const found = brands.find((brand) => brand.name === brandName && !brand.archived_at);
   if (found) return String(found.brand_id);
+  if (values["credits-only"]) throw new Error(`The existing Dodo brand ${brandName} was not found.`);
   try {
     const created = await api("POST", "/brands", {
       name: brandName,
@@ -170,6 +173,55 @@ async function products(brand: string | null) {
   return ids;
 }
 
+async function creditProducts(brand: string | null) {
+  const limit = Number(values["credit-limit-cents"] ?? Number.MAX_SAFE_INTEGER);
+  if (!Number.isSafeInteger(limit) || limit < 1) throw new Error("Invalid Dodo credit price limit.");
+  const existing: Json[] = [];
+  for (let page = 0; page < 20; page++) {
+    const items = list(
+      await api("GET", `/products?page_size=100&page_number=${page}&recurring=false`),
+      "items",
+    );
+    existing.push(...items);
+    if (items.length < 100) break;
+    if (page === 19) throw new Error("The Dodo product list exceeds the catalog search limit.");
+  }
+
+  const ids: Record<string, string> = {};
+  for (const pack of CREDIT_PACKS) {
+    if (pack.priceCents > limit) {
+      console.log(`Dodo: skipping ${app}/${pack.id} above the selected account price limit.`);
+      continue;
+    }
+    const matches = existing.filter((product) => {
+      const fields = product.metadata as Json | undefined;
+      return fields?.app === app && fields.credit_pack === pack.id;
+    });
+    if (matches.length > 1) throw new Error(`Dodo has multiple products for ${app}/${pack.id}.`);
+    const created = matches[0] ?? await api("POST", "/products", {
+      name: `${brandName} ${pack.name}`,
+      description: `One-time ${brandName} usage credit pack in US dollars.`,
+      tax_category: "saas",
+      ...(brand ? { brand_id: brand } : {}),
+      metadata: { app, credit_pack: pack.id },
+      price: {
+        type: "one_time_price", currency: "USD", price: pack.priceCents,
+        tax_inclusive: false, purchasing_power_parity: false, pay_what_you_want: false, discount: 0,
+      },
+    });
+    const product = await api("GET", `/products/${encodeURIComponent(String(created.product_id))}`);
+    const price = product.price as Json | undefined;
+    if (product.is_recurring !== false || (brand && product.brand_id !== brand) ||
+        price?.type !== "one_time_price" || price.currency !== "USD" || price.price !== pack.priceCents ||
+        price.pay_what_you_want !== false || price.purchasing_power_parity !== false ||
+        price.tax_inclusive !== false || price.discount !== 0) {
+      throw new Error(`Dodo did not confirm the new USD price for ${app}/${pack.id}.`);
+    }
+    ids[DODO_ENV.credits(pack.credits)] = String(product.product_id);
+  }
+  return ids;
+}
+
 async function webhook() {
   // A tunnel for local sandbox runs can be given explicitly; by default the
   // webhook is the app's own public route.
@@ -199,6 +251,13 @@ async function webhook() {
 
 async function main() {
   const brand = await brandId();
+  if (values["credits-only"]) {
+    const bindings = await creditProducts(brand);
+    writeFileSync(values.out!, Object.entries(bindings).map(([key, id]) => `${key}=${id}\n`).join(""), { mode: 0o600 });
+    chmodSync(values.out!, 0o600);
+    console.log(`${app}: verified ${Object.keys(bindings).length} new Dodo USD credit variants in ${environment}.`);
+    return;
+  }
   const ids = await products(brand);
   const hook = await webhook();
   const lines = [

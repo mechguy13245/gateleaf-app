@@ -4,6 +4,7 @@ Start here before changing checkout, onboarding a gateway, or investigating a mi
 
 - [Dodo implementation and incident history](dodo-history.md) records the customer-facing failures, fixes, and regression tests.
 - [Gateway acceptance](gateway-acceptance.md) is the test plan for each new adapter.
+- [Credit pack replacement](credit-packs.md) records the new USD offers and gateway limits.
 - [Whop setup and release checks](whop.md) covers hosted checkout, variant pricing and provider verification.
 - [Operations and release status](operations.md) covers environments, verification, recovery, and the most recent evidence.
 
@@ -20,7 +21,7 @@ The three payment core directories are byte-for-byte copies. Update one copy, sy
 ## Catalog and payment ownership
 
 - Monthly subscriptions are Starter **$99**, Business **$499**, and Enterprise **$999**, in USD before applicable tax. Stable app IDs come from each app's binding of `catalog.ts`. VidLash keeps its original IDs for existing paid periods.
-- One-time credit packs are **100 / $9.99**, **500 / $49.99**, and **1,000 / $99.99**. Buying or resuming a pack requires a signed-in account and a current paid period. Public landing pages sell subscriptions. VidLash spends credits in its creation/export workflows. Gateleaf records top-ups in its own ledger. Siftwake has paused new top-ups because its research tools do not spend credits.
+- One-time credit packs are **10,000 / $999**, **50,000 / $4,999**, and **100,000 / $9,999**. Buying or resuming a pack requires a signed-in account and a current paid period. Public landing pages sell subscriptions. VidLash spends credits in its creation/export workflows. Gateleaf records top-ups in its own ledger. Siftwake has paused new top-ups because its research tools do not spend credits.
 - Both customer charge and merchant payout must be USD. A checkout displaying dollars is evidence of charge currency only. Verify the provider ledger currency and the real payout account separately.
 - `PAYMENT_GATEWAYS` weights choose among eligible providers on a **new** checkout. The selected provider stays attached to that checkout, subscription, invoices, refunds, disputes, and management portal. Configuration can remove a provider from new routing while its existing subscriptions still reconcile.
 - Test and live credentials, catalog IDs, webhooks, payment rows, and entitlements are separated. Hosted billing requires the restricted database connection. Local isolated rehearsals can use the in-memory store.

@@ -407,7 +407,7 @@ function contract(name: string, makeStore: () => Promise<BillingStore>) {
         await assert.rejects(
           h.service.startCheckout({
             user: user(),
-            planId: "credit-100",
+            planId: "credit-10000",
             returnUrl: () => "https://app.example/billing/return",
             cancelUrl: "https://app.example/",
           }),
@@ -420,107 +420,120 @@ function contract(name: string, makeStore: () => Promise<BillingStore>) {
       }
     });
 
-    it("reports a rejected credit payment for review and grants a verified pack once", async (test) => {
-      const h = await harness(makeStore, { webhooks: false });
-      try {
-        const subscription = await subscribe(h);
-        assert.equal(
-          (await h.service.confirmCheckout(user().id, subscription.checkoutId)).status,
-          "paid",
-        );
-        const pack = "credit-100";
-        const checkoutId = "27e7a4af-5901-4113-b5a5-dfcc08549f15";
-        const sessionId = "credit-session";
-        const productId = "credit-product";
-        const at = new Date().toISOString();
-        const gateway = new DodoGateway({ ...h.config, creditProducts: { [pack]: productId } });
-        assert.equal(
-          (
-            await h.store.reserveCheckout({
-              id: checkoutId,
-              userId: user().id,
-              planId: pack,
-              gateway: "dodo",
-              live: false,
-              sessionId: null,
-              launch: null,
-              paymentId: null,
-              status: "open",
-              createdAt: at,
-              updatedAt: at,
-            })
-          )?.id,
-          checkoutId,
-        );
-        await h.store.setCheckoutSession(
-          checkoutId,
-          sessionId,
-          { url: "https://example.test" },
-          at,
-        );
-        const payment = {
-          paymentId: "paid-credits",
-          status: "succeeded" as const,
-          checkoutSessionId: sessionId,
-          subscriptionId: null,
-          customerId: "customer",
-          currency: "USD",
-          settlementCurrency: "USD",
-          totalCents: 1099,
-          taxCents: 100,
-          chargeType: null,
-          servicePeriods: [],
-          metadata: { app: "testapp", checkout_id: checkoutId, user_id: user().id, plan_id: pack },
-          products: [{ productId, quantity: 1 }],
-          refundedCents: 0,
-          disputeLost: false,
-          createdAt: at,
-        };
-        test.mock.method(gateway, "checkoutPaymentId", async () => payment.paymentId);
-        test.mock.method(gateway, "getPayment", async () => ({ ...payment, currency: "INR" }));
-        const reviewService = new BillingService({ app: "testapp", plans, store: h.store, gateways: [gateway] });
-        const review = await reviewService.confirmCheckout(user().id, checkoutId);
-        assert.equal(review.status, "review");
-        assert.equal(review.credits, undefined);
-        assert.match(
-          await h.service.applyPayment(gateway, { ...payment, currency: "INR" }),
-          /^rejected:/,
-        );
-        assert.match(
-          await h.service.applyPayment(gateway, { ...payment, totalCents: 1100 }),
-          /^rejected:/,
-        );
-        assert.match(
-          await h.service.applyPayment(gateway, {
-            ...payment,
-            products: [{ productId, quantity: 2 }],
-          }),
-          /^rejected:/,
-        );
-        assert.equal(await h.store.creditBalance(user().id, false), 0);
-        await Promise.all(
-          Array.from({ length: 4 }, () => h.service.applyPayment(gateway, payment)),
-        );
-        assert.equal(await h.store.creditBalance(user().id, false), 100);
-        assert.equal(await h.store.creditBalance(user().id, true), 0);
-        const receipt = await h.service.confirmCheckout(user().id, checkoutId);
-        assert.equal(receipt.credits, 100);
-        assert.equal(receipt.period, null);
-        await Promise.all(
-          Array.from({ length: 4 }, () =>
-            h.service.applyPayment(gateway, {
+    for (const { pack, priceCents, credits, retired } of [
+      { pack: "credit-100", priceCents: 999, credits: 100, retired: true },
+      { pack: "credit-10000", priceCents: 99_900, credits: 10_000, retired: false },
+      { pack: "credit-50000", priceCents: 499_900, credits: 50_000, retired: false },
+      { pack: "credit-100000", priceCents: 999_900, credits: 100_000, retired: false },
+    ]) {
+      it(`reports a rejected ${pack} purchase and grants the verified pack once`, async (test) => {
+        const h = await harness(makeStore, { webhooks: false });
+        try {
+          const subscription = await subscribe(h);
+          assert.equal(
+            (await h.service.confirmCheckout(user().id, subscription.checkoutId)).status,
+            "paid",
+          );
+          if (retired) {
+            await assert.rejects(
+              h.service.startCheckout({ user: user(), planId: pack,
+                returnUrl: () => "https://app.example/billing/return", cancelUrl: "https://app.example/" }),
+              { status: 400, code: "unknown_plan" },
+            );
+          }
+          const checkoutId = "27e7a4af-5901-4113-b5a5-dfcc08549f15";
+          const sessionId = "credit-session";
+          const productId = "credit-product";
+          const at = new Date().toISOString();
+          const gateway = new DodoGateway({ ...h.config, creditProducts: { [pack]: productId } });
+          assert.equal(
+            (
+              await h.store.reserveCheckout({
+                id: checkoutId,
+                userId: user().id,
+                planId: pack,
+                gateway: "dodo",
+                live: false,
+                sessionId: null,
+                launch: null,
+                paymentId: null,
+                status: "open",
+                createdAt: at,
+                updatedAt: at,
+              })
+            )?.id,
+            checkoutId,
+          );
+          await h.store.setCheckoutSession(
+            checkoutId,
+            sessionId,
+            { url: "https://example.test" },
+            at,
+          );
+          const payment = {
+            paymentId: "paid-credits",
+            status: "succeeded" as const,
+            checkoutSessionId: sessionId,
+            subscriptionId: null,
+            customerId: "customer",
+            currency: "USD",
+            settlementCurrency: "USD",
+            totalCents: priceCents + 100,
+            taxCents: 100,
+            chargeType: null,
+            servicePeriods: [],
+            metadata: { app: "testapp", checkout_id: checkoutId, user_id: user().id, plan_id: pack },
+            products: [{ productId, quantity: 1 }],
+            refundedCents: 0,
+            disputeLost: false,
+            createdAt: at,
+          };
+          test.mock.method(gateway, "checkoutPaymentId", async () => payment.paymentId);
+          test.mock.method(gateway, "getPayment", async () => ({ ...payment, currency: "INR" }));
+          const reviewService = new BillingService({ app: "testapp", plans, store: h.store, gateways: [gateway] });
+          const review = await reviewService.confirmCheckout(user().id, checkoutId);
+          assert.equal(review.status, "review");
+          assert.equal(review.credits, undefined);
+          assert.match(
+            await h.service.applyPayment(gateway, { ...payment, currency: "INR" }),
+            /^rejected:/,
+          );
+          assert.match(
+            await h.service.applyPayment(gateway, { ...payment, totalCents: priceCents + 101 }),
+            /^rejected:/,
+          );
+          assert.match(
+            await h.service.applyPayment(gateway, {
               ...payment,
-              refundedCents: payment.totalCents,
+              products: [{ productId, quantity: 2 }],
             }),
-          ),
-        );
-        await h.service.applyPayment(gateway, payment);
-        assert.equal(await h.store.creditBalance(user().id, false), 0);
-        assert.equal((await h.service.confirmCheckout(user().id, checkoutId)).status, "inactive");
-      } finally {
-        await h.close();
-      }
-    });
+            /^rejected:/,
+          );
+          assert.equal(await h.store.creditBalance(user().id, false), 0);
+          await Promise.all(
+            Array.from({ length: 4 }, () => h.service.applyPayment(gateway, payment)),
+          );
+          assert.equal(await h.store.creditBalance(user().id, false), credits);
+          assert.equal(await h.store.creditBalance(user().id, true), 0);
+          const receipt = await h.service.confirmCheckout(user().id, checkoutId);
+          assert.equal(receipt.credits, credits);
+          assert.equal(receipt.period, null);
+          await Promise.all(
+            Array.from({ length: 4 }, () =>
+              h.service.applyPayment(gateway, {
+                ...payment,
+                refundedCents: payment.totalCents,
+              }),
+            ),
+          );
+          await h.service.applyPayment(gateway, payment);
+          assert.equal(await h.store.creditBalance(user().id, false), 0);
+          assert.equal((await h.service.confirmCheckout(user().id, checkoutId)).status, "inactive");
+        } finally {
+          await h.close();
+        }
+      });
+    }
 
     it("creates a USD-only hosted checkout with app metadata", async () => {
       const h = await harness(makeStore);
@@ -565,7 +578,7 @@ function contract(name: string, makeStore: () => Promise<BillingStore>) {
             returnUrl: () => "https://x/",
             cancelUrl: "https://x/",
           }),
-          /available monthly plan/,
+          { code: "unknown_plan" },
         );
       } finally {
         await h.close();

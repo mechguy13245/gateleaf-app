@@ -100,7 +100,7 @@ export class KelviqGateway implements PaymentGateway {
 
   productId(plan: CheckoutOffer): string | null {
     if ("credits" in plan) {
-      return this.config.app === "siftwake" ? null : `${this.config.app}-${plan.id}`;
+      return `${this.config.app}-${plan.id}`;
     }
     return `${this.config.app}-${plan.key}`;
   }

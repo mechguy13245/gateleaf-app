@@ -8,10 +8,10 @@ export function CreditPackCards() {
       <p>One-time purchases in USD. Credits are added to this app after payment.</p>
       <div>
         {CREDIT_PACKS.map((pack) => (
-          <article key={pack.id} data-featured={pack.id === "credit-500"}>
+          <article key={pack.id} data-featured={pack.id === CREDIT_PACKS[1].id}>
             <div className={css.packTitle}>
               <h3>{pack.name}</h3>
-              {pack.id === "credit-500" && <span className={css.packBadge}>Recommended</span>}
+              {pack.id === CREDIT_PACKS[1].id && <span className={css.packBadge}>Recommended</span>}
             </div>
             <p className={css.packPrice}><strong>{formatUsd(pack.priceCents)}</strong> <span>USD</span></p>
             <a

@@ -1,7 +1,7 @@
 import { WhopClient, WhopEnvironment, type Whop } from "@whop/sdk";
 import { unwrapWebhook } from "@whop/sdk/helpers";
 import { z } from "zod";
-import { CREDIT_PACKS } from "../../catalog";
+import { CREDIT_PACKS_FOR_RECONCILIATION } from "../../catalog";
 import { WebhookSignatureError } from "../../standard-webhooks";
 import {
   GatewayError, PLAN_KEYS, type ChargeType, type CheckoutOffer, type GatewayCheckoutInput, type GatewayEvent,
@@ -48,6 +48,7 @@ type Config = {
   apiKey: string;
   signingSecret: string;
   variants: ReadonlyMap<string, string>;
+  checkoutLimitCents?: number;
 };
 
 export function whopConfigFromEnv(app: string | undefined, env: Record<string, string | undefined>): Config | null {
@@ -59,15 +60,21 @@ export function whopConfigFromEnv(app: string | undefined, env: Record<string, s
       !whopId(accountId, "biz_") || !signingSecret?.startsWith("ws_") ||
       (mode === "live" && env.WHOP_USD_PAYOUT_VERIFIED !== "1")) return null;
 
+  const rawLimit = env.WHOP_CHECKOUT_LIMIT_CENTS?.trim();
+  const checkoutLimitCents = rawLimit === undefined ? undefined : Number(rawLimit);
+  if (checkoutLimitCents !== undefined &&
+      (!Number.isSafeInteger(checkoutLimitCents) || checkoutLimitCents <= 0)) return null;
   const variants = new Map<string, string>();
-  for (const offer of [...PLAN_KEYS, ...CREDIT_PACKS.map((pack) => pack.id)]) {
+  for (const offer of [...PLAN_KEYS, ...CREDIT_PACKS_FOR_RECONCILIATION.map((pack) => pack.id)]) {
     const value = env[`WHOP_VARIANT_${offer.toUpperCase().replaceAll("-", "_")}`]?.trim();
     if (!value) continue;
     if (!whopId(value, "plan_") || [...variants.values()].includes(value)) return null;
     variants.set(offer, value);
   }
   return PLAN_KEYS.every((plan) => variants.has(plan))
-    ? { app, live: mode === "live", apiKey, accountId, signingSecret, variants }
+    ? {
+      app, live: mode === "live", apiKey, accountId, signingSecret, variants, checkoutLimitCents,
+    }
     : null;
 }
 
@@ -146,7 +153,15 @@ export class WhopGateway implements PaymentGateway {
     }
   }
 
+  canStartCheckout(offer: CheckoutOffer) {
+    const limit = this.config.checkoutLimitCents;
+    return limit === undefined ? !this.live || !("credits" in offer) : offer.priceCents <= limit;
+  }
+
   async createCheckout(input: GatewayCheckoutInput) {
+    if (!this.canStartCheckout(input.plan)) {
+      throw new GatewayError("The offer exceeds Whop’s verified checkout limit.", 422);
+    }
     const checkout = await this.request(() => this.client.checkoutConfigurations.create({
       account_id: this.brandId,
       variant_id: input.productId,

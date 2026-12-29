@@ -198,6 +198,7 @@ export interface PaymentGateway {
   productId(plan: CheckoutOffer): string | null;
   /** The plan key a gateway product belongs to, or null for a product another app sells. */
   planKeyForProduct(productId: string): PlanKey | null;
+  canStartCheckout?(offer: CheckoutOffer): boolean;
   createCheckout(input: GatewayCheckoutInput): Promise<CheckoutLaunch & { sessionId: string }>;
   /** The payment created by a checkout session, or null while the customer is still paying. */
   checkoutPaymentId(sessionId: string): Promise<string | null>;

@@ -1,3 +1,5 @@
+import { redirect } from "next/navigation";
+import { isCreditOffer } from "@/lib/payments/types";
 import { CREDIT_PACKS } from "@/lib/payments/catalog";
 import { CheckoutStart } from "../../../lib/payments/checkout-start";
 
@@ -12,13 +14,15 @@ export default async function Checkout({
 }) {
   const { plan, resuming } = await searchParams;
   const selected = typeof plan === "string" ? plan : "";
+  const creditPack = CREDIT_PACKS.find((pack) => pack.id === selected);
+  if (!creditPack && isCreditOffer(selected)) redirect(`/billing?plan=${CREDIT_PACKS[0].id}`);
   return (
     <CheckoutStart
       key={selected}
       selected={selected}
       resuming={resuming === "1"}
       login="/#signin"
-      confirm={CREDIT_PACKS.some(pack => pack.id === selected)}
+      confirm={Boolean(creditPack)}
     />
   );
 }
