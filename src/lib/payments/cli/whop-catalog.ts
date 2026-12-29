@@ -55,7 +55,7 @@ async function main() {
           continue;
         }
         const sku = `helion-${name}-${offer.id}`;
-        const sameOffer = existing.filter((variant) => variant.sku === sku || variant.title === offer.name);
+        const sameOffer = existing.filter((variant) => variant.sku === sku || (monthly && variant.title === offer.name));
         if (sameOffer.length > 1) throw new Error(`${sku} matches multiple Whop variants.`);
         const variant = sameOffer[0] ?? await client.variants.create({
           account_id: accountId, product_id: product.id, title: offer.name, sku,

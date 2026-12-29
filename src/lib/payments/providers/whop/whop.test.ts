@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
-import { CREDIT_PACKS, definePlans } from "../../catalog";
+import { CREDIT_PACKS, definePlans, receiptedCreditPack } from "../../catalog";
 import { MemoryBillingStore } from "../../memory-store";
 import { BillingService } from "../../service";
 import { WebhookSignatureError } from "../../standard-webhooks";
@@ -207,11 +207,13 @@ test("Whop credit readback validates the exact variant and excludes completed on
 test("Whop routing honors the account limit without losing a variant's receipt mapping", () => {
   const limited = whopConfigFromEnv("vidlash", {
     ...env, WHOP_ENVIRONMENT: "live", WHOP_USD_PAYOUT_VERIFIED: "1", WHOP_CHECKOUT_LIMIT_CENTS: "250000",
-    WHOP_VARIANT_CREDIT_50000: "plan_large",
+    WHOP_VARIANT_CREDIT_50000_2999: "plan_large",
+    WHOP_VARIANT_CREDIT_50000: "plan_retired",
   });
   assert.ok(limited);
   const gateway = new WhopGateway(limited);
   assert.equal(gateway.canStartCheckout(CREDIT_PACKS[0]), true);
   assert.equal(gateway.canStartCheckout(CREDIT_PACKS[1]), false);
   assert.equal(gateway.productId(CREDIT_PACKS[1]), "plan_large");
+  assert.equal(gateway.productId(receiptedCreditPack("credit-50000")!), "plan_retired");
 });

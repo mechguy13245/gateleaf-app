@@ -16,13 +16,21 @@ const RETIRED_CREDIT_PACKS = [
   { id: "credit-100", name: "100 credits", priceCents: 999, credits: 100 },
   { id: "credit-500", name: "500 credits", priceCents: 4999, credits: 500 },
   { id: "credit-1000", name: "1,000 credits", priceCents: 9999, credits: 1000 },
-] as const satisfies readonly CreditPack[];
-
-export const CREDIT_PACKS = [
-  { id: "credit-10000", name: "10,000 credits", priceCents: 99_900, credits: 10_000 },
   { id: "credit-50000", name: "50,000 credits", priceCents: 499_900, credits: 50_000 },
   { id: "credit-100000", name: "100,000 credits", priceCents: 999_900, credits: 100_000 },
 ] as const satisfies readonly CreditPack[];
+
+export const CREDIT_PACKS: readonly CreditPack[] = [
+  { id: "credit-10000", name: "10,000 credits", priceCents: 99_900, credits: 10_000 },
+  { id: "credit-50000-2999", name: "50,000 credits", priceCents: 299_900, credits: 50_000 },
+  {
+    id: "credit-100000-4998",
+    name: "100,000 credits",
+    priceCents: 499_800,
+    displayPriceCents: 499_900,
+    credits: 100_000,
+  },
+];
 
 export const CREDIT_PACKS_FOR_RECONCILIATION: readonly CreditPack[] = [
   ...CREDIT_PACKS,

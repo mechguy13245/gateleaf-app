@@ -908,3 +908,7 @@ On 29 December 2026 the user supplied Whop production and sandbox keys for the t
 ## GL-107 — Replace the credit pack catalog
 
 On 29 December 2026 the user requested new packs of 10,000, 50,000 and 100,000 credits for $999, $4,999 and $9,999 USD. The three new offer IDs apply to new checkouts. The previous offer values remain available to settle or reverse existing purchases. Subscription prices and the current-plan requirement for buying credits carry forward. The [provider evidence](payments/credit-packs.md) records the sandbox checks and the two production gateway limits. This extends GL-106.
+
+## GL-108 — Revise credit checkout prices
+
+On 29 December 2026 the user set the checkout prices to $999, $2,999 and $4,998 USD while keeping $4,999 on the largest pack’s price display. Gateleaf discloses its $4,998 checkout amount alongside the listed price. Credits per pack, subscriber eligibility and one-click checkout carry forward. The two repriced packs have new offer IDs so previous receipts can still reconcile at their original prices. The pricing browser suite verifies the display and exact offer submitted on double click. Dodo verified the first two live quotes and rejected the largest pack. Kelviq verified all three live quotes, with routing gated on approval and USD payout verification. This supersedes the two larger prices in GL-107. [Provider evidence](payments/credit-packs.md)

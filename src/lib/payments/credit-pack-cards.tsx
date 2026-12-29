@@ -13,7 +13,10 @@ export function CreditPackCards() {
               <h3>{pack.name}</h3>
               {pack.id === CREDIT_PACKS[1].id && <span className={css.packBadge}>Recommended</span>}
             </div>
-            <p className={css.packPrice}><strong>{formatUsd(pack.priceCents)}</strong> <span>USD</span></p>
+            <p className={css.packPrice}>
+              <strong>{formatUsd(pack.displayPriceCents ?? pack.priceCents)}</strong> <span>USD</span>
+            </p>
+            {pack.displayPriceCents && <p>Pay {formatUsd(pack.priceCents)} at checkout before tax.</p>}
             <a
               className={css.action}
               href={"/billing/start?plan=" + pack.id}

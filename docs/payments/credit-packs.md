@@ -1,29 +1,29 @@
 # USD credit pack replacement
 
-| New offer | Credits | USD price before tax |
-| --- | ---: | ---: |
-| `credit-10000` | 10,000 | $999 |
-| `credit-50000` | 50,000 | $4,999 |
-| `credit-100000` | 100,000 | $9,999 |
+| New offer | Credits | Listed in USD | Checkout in USD before tax |
+| --- | ---: | ---: | ---: |
+| `credit-10000` | 10,000 | $999 | $999 |
+| `credit-50000-2999` | 50,000 | $2,999 | $2,999 |
+| `credit-100000-4998` | 100,000 | $4,999 | $4,998 |
 
-The apps use fresh IDs for new checkouts. The ledger preserves previous balances and uses the old prices and quantities to settle or reverse existing purchases. The previous Dodo and Whop credit environment bindings remain available for those receipts. Customers still need a signed-in account with active access to buy top-ups. Siftwake displays the planned packs in its credit terms and retains the sales pause while research features have no credit spending.
+The repriced offers use fresh IDs for new checkouts. The ledger preserves previous balances and uses the original prices and quantities to settle or reverse existing purchases. Keep the previous Dodo and Whop credit environment bindings for those receipts. The largest pack discloses both the listed price and the checkout price. Its provider catalog and grant verification use 499,800 USD cents before tax. Customers need a signed-in account with active access to buy top-ups. Siftwake displays the planned packs in its credit terms and retains the sales pause while research features have no credit spending.
 
 ## Provider setup and evidence
 
 | Gateway | Sandbox | Production |
 | --- | --- | --- |
-| Dodo | Created all nine app-specific USD products and verified hosted session creation. | Created the new $999 product for each app. The API refused $4,999 because of the business’s cart limit. The larger offers stay off Dodo routing. |
-| Kelviq | Created all nine app-specific one-time USD plans. Verified all six VidLash and Gateleaf hosted quotes. Siftwake variants remain drafts. | Created all nine plans in the same publication state. Live checkout still depends on Kelviq business approval and verified USD payouts. |
-| Whop | Created all nine hidden USD variants and verified hosted session creation. | Created the $999 variant for all three apps. The account’s $2,500 limit blocked the larger variants, including the bank-only creation request. Whop remains disabled for live routing pending verified USD payouts and successful sandbox card collection. |
+| Dodo | Verified all nine USD quotes and hosted session links. | Verified the $999 and $2,999 USD quotes for all three apps. Product creation at $4,998 returned HTTP 422 because of the business’s cart limit. |
+| Kelviq | Verified all six VidLash and Gateleaf USD hosted quotes. Siftwake plans are drafts. | Verified all six VidLash and Gateleaf USD hosted quotes, including $4,998. Siftwake plans are drafts. Live routing requires verified approval and USD payouts. |
+| Whop | Verified all nine USD hosted checkout configurations. | Verified the $999 variant for all three apps. The account’s $2,500 limit excludes both larger offers. Live routing requires verified USD payouts and successful sandbox card collection. |
 | Razorpay | The app’s Razorpay adapter accepts recurring plans. A USD one-time order integration and qualifying account are required for top-ups. | Credit checkout is unavailable. |
 | Cashfree | The existing route settles to INR. | Credit checkout is unavailable under the USD-only settlement requirement. |
 
 Run the provider’s catalog command from an app worktree. Gateleaf’s commands live in `src/lib/payments/cli`. Inject keys from private storage.
 
-- Dodo uses `dodo-setup.ts --credits-only` with the existing brand and a private output file. Use `--credit-limit-cents` to seed only variants the account can accept. The command verifies each new product’s exact USD price and leaves subscriptions and webhooks alone.
+- Dodo uses `dodo-setup.ts --credits-only` with the existing brand and a private output file. Use `--credit-limit-cents` to seed only variants the account can accept. Use the new `DODO_PAYMENTS_CREDITS_50000_2999` binding for the middle pack. Set `DODO_PAYMENTS_CREDITS_100000_4998` only after Dodo accepts that product. The command verifies each product’s exact USD price and leaves subscriptions and webhooks alone.
 - Kelviq uses `kelviq-credits.ts sandbox` or `kelviq-credits.ts live`. The script validates the one-time USD price before publishing and keeps Siftwake plans as drafts.
 - Whop uses `whop-catalog.ts sandbox all --credits-only` or its `live` equivalent. The command reads the account’s checkout limit and records skipped variants. Keep the verified USD limit in `WHOP_CHECKOUT_LIMIT_CENTS` and configure only the app’s provisioned variant IDs.
 
-Keep other gateway routing weights and payout approval flags as configured. Hosted session checks establish the product and price sent to checkout. A successful charge and ledger grant require separate payment evidence.
+Keep gateway routing weights and payout approval flags as configured until the release conditions are met. Hosted session checks establish the product and price sent to checkout. A successful charge and ledger grant require separate payment evidence. The automated billing suite checks that the ledger accepts 499,800 cents and rejects 499,900 cents for the latest largest pack.
 
 [Dodo products](https://docs.dodopayments.com/api-reference/products/create-product) · [Kelviq plan pricing](https://docs.kelviq.com/api-reference/plans/update-plan-prices) · [Whop go-live checks](https://docs.whop.com/developer/payments/go-live-with-payments)

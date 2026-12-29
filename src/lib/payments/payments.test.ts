@@ -423,8 +423,10 @@ function contract(name: string, makeStore: () => Promise<BillingStore>) {
     for (const { pack, priceCents, credits, retired } of [
       { pack: "credit-100", priceCents: 999, credits: 100, retired: true },
       { pack: "credit-10000", priceCents: 99_900, credits: 10_000, retired: false },
-      { pack: "credit-50000", priceCents: 499_900, credits: 50_000, retired: false },
-      { pack: "credit-100000", priceCents: 999_900, credits: 100_000, retired: false },
+      { pack: "credit-50000", priceCents: 499_900, credits: 50_000, retired: true },
+      { pack: "credit-100000", priceCents: 999_900, credits: 100_000, retired: true },
+      { pack: "credit-50000-2999", priceCents: 299_900, credits: 50_000, retired: false },
+      { pack: "credit-100000-4998", priceCents: 499_800, credits: 100_000, retired: false },
     ]) {
       it(`reports a rejected ${pack} purchase and grants the verified pack once`, async (test) => {
         const h = await harness(makeStore, { webhooks: false });
@@ -502,6 +504,12 @@ function contract(name: string, makeStore: () => Promise<BillingStore>) {
             await h.service.applyPayment(gateway, { ...payment, totalCents: priceCents + 101 }),
             /^rejected:/,
           );
+          if (pack === "credit-100000-4998") {
+            assert.match(
+              await h.service.applyPayment(gateway, { ...payment, totalCents: 499_900 + payment.taxCents }),
+              /^rejected:/,
+            );
+          }
           assert.match(
             await h.service.applyPayment(gateway, {
               ...payment,

@@ -135,11 +135,14 @@ test("pricing shows the credit balance and current plan before purchase choices"
   await expect(dialog.getByRole("button", { name: "Monthly plans" })).toHaveAttribute("aria-pressed", "true");
   await dialog.getByRole("button", { name: "Buy credits" }).click();
   await expect(dialog.getByRole("button", { name: "Buy credits" })).toHaveAttribute("aria-pressed", "true");
-  for (const [count, price] of [["10,000", "$999"], ["50,000", "$4,999"], ["100,000", "$9,999"]]) {
+  for (const [count, price] of [["10,000", "$999"], ["50,000", "$2,999"]]) {
     const buy = dialog.getByRole("button", { name: `Buy for ${price}, ${count} credits` });
     await expect(buy).toBeEnabled();
     await expect(buy).toContainText(price);
   }
+  const largestPack = dialog.getByRole("article", { name: "100,000 credits" });
+  await expect(largestPack).toContainText("$4,999 USD · Pay $4,998 at checkout before tax");
+  await expect(largestPack.getByRole("button", { name: "Buy now, 100,000 credits" })).toBeEnabled();
   await expect(dialog.getByRole("article").filter({ hasText: "50,000 credits" })).toContainText("Recommended");
   await dialog.getByRole("button", { name: "Monthly plans" }).click();
   await expect(business.getByText("Current plan")).toBeVisible();
@@ -157,12 +160,12 @@ test("one click opens the exact credit pack without a review hop or a second che
   await page.route("**/test-payment", route => route.fulfill({ body: "Hosted test payment" }));
   await page.goto("/#pricing");
   await page.getByRole("button", { name: "Buy credits" }).click();
-  await expect(page.getByText("550 credits after purchase")).toBeVisible();
-  await page.getByRole("button", { name: "Buy for $4,999, 50,000 credits" })
+  await expect(page.getByText("100,050 credits after purchase")).toBeVisible();
+  await page.getByRole("button", { name: "Buy now, 100,000 credits" })
     .evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
   await expect(page).toHaveURL(/\/test-payment$/);
-  expect(requests).toEqual(["credit-500"]);
+  expect(requests).toEqual(["credit-100000-4998"]);
   await page.goBack();
   await page.reload();
-  expect(requests).toEqual(["credit-500"]);
+  expect(requests).toEqual(["credit-100000-4998"]);
 });

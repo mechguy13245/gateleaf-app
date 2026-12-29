@@ -217,7 +217,7 @@ async function creditProducts(brand: string | null) {
         price.tax_inclusive !== false || price.discount !== 0) {
       throw new Error(`Dodo did not confirm the new USD price for ${app}/${pack.id}.`);
     }
-    ids[DODO_ENV.credits(pack.credits)] = String(product.product_id);
+    ids[DODO_ENV.credits(pack.id)] = String(product.product_id);
   }
   return ids;
 }

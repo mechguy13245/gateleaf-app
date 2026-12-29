@@ -68,7 +68,8 @@ export const DODO_ENV = {
   environment: "DODO_PAYMENTS_ENVIRONMENT",
   brandId: "DODO_PAYMENTS_BRAND_ID",
   baseUrl: "DODO_PAYMENTS_BASE_URL",
-  credits: (credits: number) => `DODO_PAYMENTS_CREDITS_${credits}`,
+  credits: (offerId: string) =>
+    `DODO_PAYMENTS_CREDITS_${offerId.replace(/^credit-/, "").replaceAll("-", "_")}`,
   product: (key: PlanKey) => `DODO_PAYMENTS_PRODUCT_${key.toUpperCase()}`,
 } as const;
 
@@ -98,7 +99,7 @@ export function dodoConfigFromEnv(
   if (!missing.length && new Set(Object.values(products)).size !== PLAN_KEYS.length)
     missing.push("distinct Dodo product IDs");
   const creditProducts = Object.fromEntries(
-    CREDIT_PACKS_FOR_RECONCILIATION.map((pack) => [pack.id, value(DODO_ENV.credits(pack.credits))]),
+    CREDIT_PACKS_FOR_RECONCILIATION.map((pack) => [pack.id, value(DODO_ENV.credits(pack.id))]),
   );
   const ids = [...Object.values(products), ...Object.values(creditProducts).filter(Boolean)];
   if (!missing.length && new Set(ids).size !== ids.length)
