@@ -12,40 +12,46 @@ export function CheckoutStart({
   selected,
   login,
   resuming,
+  confirm = false,
 }: {
   selected: string;
   login: string;
   resuming: boolean;
+  confirm?: boolean;
 }) {
   const pack = CREDIT_PACKS.find((item) => item.id === selected);
   const offer = pack ?? MONTHLY_PLANS.find((plan) => plan.key === selected);
   const started = useRef(false);
   const busy = useRef(false);
+  const [opening, setOpening] = useState(!confirm);
   const [problem, setProblem] = useState<{ message: string; code: string | null } | null>(null);
 
   const launch = useCallback(async () => {
     if (!offer || busy.current) return;
     busy.current = true;
+    setOpening(true);
     setProblem(null);
     const failure = await startCheckout(selected, { replace: true });
     if (!failure) return;
-    if (failure.code === "sign_in_required" && !resuming) {
+    if (failure.code === "sign_in_required" && !resuming && !confirm) {
       rememberPlan(selected);
       window.location.replace(login);
       return;
     }
     busy.current = false;
+    setOpening(false);
     setProblem(failure);
-  }, [offer, selected, login, resuming]);
+  }, [offer, selected, login, resuming, confirm]);
 
   useEffect(() => {
+    if (confirm) return;
     const timer = window.setTimeout(() => {
       if (started.current) return;
       started.current = true;
       void launch();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [launch]);
+  }, [confirm, launch]);
 
   const needsSignIn = problem?.code === "sign_in_required";
   const mustManage = problem?.code === "already_subscribed" || problem?.code === "active_plan_required" ||
@@ -67,11 +73,16 @@ export function CheckoutStart({
             <p className={css.checkoutTax}>Plus applicable taxes</p>
           </>
         )}
-        {offer && !problem && (
+        {offer && opening && !problem && (
           <div role="status" className={css.checkoutStatus}>
             <span className={css.spinner} aria-hidden="true" />
             <span>Opening secure checkout…</span>
           </div>
+        )}
+        {offer && confirm && !opening && !problem && (
+          <button className={css.checkoutPrimary} type="button" onClick={() => void launch()}>
+            Continue to checkout
+          </button>
         )}
         {problem && (
           <div role="alert" className={css.checkoutWarning}>
@@ -94,7 +105,7 @@ export function CheckoutStart({
           </a>
         )}
         <footer className={css.checkoutFooter}>
-          <Link href="/billing"><ArrowLeft size={16} aria-hidden="true" />{mustManage ? "Go to billing" : "Back to plans"}</Link>
+          <Link href={confirm && !mustManage ? "/billing/credits" : "/billing"}><ArrowLeft size={16} aria-hidden="true" />{mustManage ? "Go to billing" : confirm ? "Back to credit packs" : "Back to plans"}</Link>
           {problem && <a href="mailto:team@helion.agency">Billing support</a>}
         </footer>
       </section>

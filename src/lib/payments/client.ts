@@ -39,6 +39,7 @@ export type ReturnState =
   | "processing"
   | "open"
   | "inactive"
+  | "review"
   | "failed"
   | "signed_out"
   | "missing"
@@ -190,7 +191,7 @@ type Outcome = {
   live: boolean;
   planId: string;
   credits?: number;
-  status: "paid" | "processing" | "open" | "inactive" | "failed";
+  status: "paid" | "processing" | "open" | "inactive" | "failed" | "review";
   planName: string;
   period: { startsAt: string; endsAt: string } | null;
 };

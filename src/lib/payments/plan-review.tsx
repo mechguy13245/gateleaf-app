@@ -9,11 +9,13 @@ import css from "./plan-review.module.css";
 
 export function PlanReview({
   app,
+  activePlanName,
   selected,
   site,
   summary,
 }: {
   app: string;
+  activePlanName?: string;
   selected: string;
   site: string;
   summary: string;
@@ -22,7 +24,8 @@ export function PlanReview({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const plan = MONTHLY_PLANS.find((item) => item.key === selected);
-  const pack = status?.current ? CREDIT_PACKS.find((item) => item.id === selected) : null;
+  const currentPlan = activePlanName ?? status?.current?.planName;
+  const pack = currentPlan ? CREDIT_PACKS.find((item) => item.id === selected) : null;
 
   async function manage() {
     if (busy) return;
@@ -72,14 +75,13 @@ export function PlanReview({
           </p>
         )}
         <div aria-live="polite">
+          {currentPlan && !pack && <p>Your current plan is {currentPlan}.</p>}
           {failed ? (
             <>
               <p>{BILLING_COPY.error}</p>
               <button onClick={() => void refresh()}>Check again</button>
             </>
-          ) : status?.current && !pack ? (
-            <p>Your current plan is {status.current.planName}.</p>
-          ) : plan || pack ? (
+          ) : (plan || pack) && (!currentPlan || pack) ? (
             <Link
               className={css.action}
               href={"/billing/start?plan=" + selected}
@@ -99,7 +101,7 @@ export function PlanReview({
           Confirm the total in secure checkout before paying.
         </p>
       </section>
-      {status?.signedIn && status.current && <CreditPackCards />}
+      {currentPlan && <CreditPackCards />}
       <footer>
         <Link href="/">Back to {app}</Link>
         <a href={site + "/#pricing"}>Plan details</a>

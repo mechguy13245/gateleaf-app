@@ -419,7 +419,7 @@ function contract(name: string, makeStore: () => Promise<BillingStore>) {
       }
     });
 
-    it("grants a subscriber's verified credit pack once and reverses it once", async () => {
+    it("reports a rejected credit payment for review and grants a verified pack once", async (test) => {
       const h = await harness(makeStore, { webhooks: false });
       try {
         const subscription = await subscribe(h);
@@ -475,6 +475,12 @@ function contract(name: string, makeStore: () => Promise<BillingStore>) {
           disputeLost: false,
           createdAt: at,
         };
+        test.mock.method(gateway, "checkoutPaymentId", async () => payment.paymentId);
+        test.mock.method(gateway, "getPayment", async () => ({ ...payment, currency: "INR" }));
+        const reviewService = new BillingService({ app: "testapp", plans, store: h.store, gateways: [gateway] });
+        const review = await reviewService.confirmCheckout(user().id, checkoutId);
+        assert.equal(review.status, "review");
+        assert.equal(review.credits, undefined);
         assert.match(
           await h.service.applyPayment(gateway, { ...payment, currency: "INR" }),
           /^rejected:/,
