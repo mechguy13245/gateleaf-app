@@ -1689,3 +1689,16 @@ details p {
   --pricing-wash: #edf3e8;
   --pricing-surface: #fffefb;
 }
+
+.nav .top-up { min-height: 44px; padding: 8px 14px; border-radius: 10px; background: var(--green); color: white; }
+@media (min-width: 721px) and (max-width: 950px) {
+  .bar .nav:has(.top-up), .nav:has(.top-up) .nav-items { gap: 12px; }
+  .nav:has(.top-up) .account .user { display: none; }
+}
+@media (max-width: 580px) {
+  .nav .top-up { font-size: 13px; padding-inline: 9px; }
+}
+@media (max-width: 355px) {
+  .bar:has(.top-up) .brand svg { display: none; }
+  .bar:has(.top-up) > .shell { gap: 4px; }
+}

@@ -3,8 +3,8 @@
 import { useId, useState, type ReactNode } from "react";
 import styles from "./pricing-section.module.css";
 
-export function PricingTab({ plans, credits }: { plans: ReactNode; credits?: ReactNode }) {
-  const [selected, setSelected] = useState<"plans" | "credits">("plans");
+export function PricingTab({ plans, credits, startWithCredits }: { plans: ReactNode; credits?: ReactNode; startWithCredits?: boolean }) {
+  const [selected, setSelected] = useState<"plans" | "credits">(startWithCredits ? "credits" : "plans");
   const panelId = useId();
   const showCredits = Boolean(credits) && selected === "credits";
 

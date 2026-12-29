@@ -41,7 +41,7 @@
 .planHeading { gap: 6px 12px; margin-bottom: 8px; }
 .planHeading span:first-child { font-size: 14px; font-weight: 680; }
 .planHeading span:last-child { font-size: 12px; color: var(--muted); }
-.choose, .current, .manage {
+.manage {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -57,11 +57,7 @@
   font-size: 13px;
   font-weight: 660;
 }
-.choose svg { flex: none; }
-.choose:hover, .manage:hover { background: #f0f3eb; }
-.choose.primary { border-color: var(--green); background: var(--green); color: #fff; }
-.choose.primary:hover { background: var(--ink); }
-.current { background: var(--soft); color: var(--muted); }
+.manage:hover { background: #f0f3eb; }
 .manage:disabled { opacity: .6; }
 
 .body .fees {
@@ -111,3 +107,8 @@
 @media (max-width: 610px) {
   .included ul { grid-template-columns: 1fr; }
 }
+
+.page { width: min(700px, calc(100% - 32px)); margin: 32px auto; }
+.page header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.page a { color: var(--green); font-weight: 650; min-height: 44px; display: inline-flex; align-items: center; }
+.page h1 { margin: 36px 0 24px; }

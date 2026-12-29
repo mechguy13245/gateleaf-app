@@ -85,6 +85,7 @@ import Checks from "./Checks";
 import Schedule from "./Schedule";
 import { People, Filing, InvitationPreview } from "./People";
 import Pricing from "./Pricing";
+import { useBillingPreview } from "./useBillingPreview";
 import AccountDialog from "./AccountDialog";
 import {
   Mark,
@@ -229,6 +230,7 @@ export default function Gateleaf() {
     }
   }, [dialog]);
   const pricingButton = useRef<HTMLButtonElement>(null);
+  const packsButton = useRef<HTMLButtonElement>(null);
   const accountButton = useRef<HTMLButtonElement>(null);
   const pricingFromAccount = useRef(false);
   const [invite, setInvite] = useState("");
@@ -272,6 +274,8 @@ export default function Gateleaf() {
     (result: string, username?: string) => Promise<void>
   >(async () => {});
   const active = workspace.user;
+  const billingPreview = useBillingPreview(active?.username);
+  const [showPacks, setShowPacks] = useState(false);
   const expiry = selected ? workspace.expires?.[selected.id] : undefined;
   // Refreshing the trip list can remove an expired row while its last copy
   // is still open in this tab. Keep that copy available for a local backup.
@@ -293,6 +297,7 @@ export default function Gateleaf() {
     setProblem("");
     setGoogleLosing(null);
     if (key === "login" || key === "register") setAuthContext("signin");
+    setShowPacks(false);
     setDialog(key);
   };
   // A guest saving, an invitation or a feature gate starts with an account;
@@ -1442,6 +1447,8 @@ export default function Gateleaf() {
                 <span>Help</span>
               </button>
             </div>
+            {billingPreview?.current && <button ref={packsButton} className="primary top-up" type="button" aria-haspopup="dialog"
+              onClick={() => { open("pricing"); setShowPacks(true); }}>Buy credits</button>}
             <button
               className={active ? "account" : "border-btn"}
               onClick={() => open(active ? "account" : "login")}
@@ -1806,12 +1813,15 @@ export default function Gateleaf() {
       <ResumeLandingCheckout enabled={!!active} />
       {dialog === "pricing" && (
         <Pricing
+          preview={billingPreview}
+          startWithCredits={showPacks}
+          signIn={() => open("login")}
           close={() => {
             open(null);
             const fromAccount = pricingFromAccount.current;
             pricingFromAccount.current = false;
             requestAnimationFrame(() => {
-              const opener = fromAccount ? accountButton.current : pricingButton.current;
+              const opener = showPacks ? packsButton.current : fromAccount ? accountButton.current : pricingButton.current;
               // On a phone, the menu holds the Pricing action.
               (opener?.getClientRects().length ? opener : menuToggle.current)?.focus();
             });

@@ -1,3 +1,4 @@
+import { CREDIT_PACKS } from "@/lib/payments/catalog";
 import { CheckoutStart } from "../../../lib/payments/checkout-start";
 
 export const metadata = {
@@ -17,6 +18,7 @@ export default async function Checkout({
       selected={selected}
       resuming={resuming === "1"}
       login="/#signin"
+      confirm={CREDIT_PACKS.some(pack => pack.id === selected)}
     />
   );
 }

@@ -307,7 +307,7 @@ test("the mobile Google account menu opens pricing and restores focus without sh
   await account.getByRole("button", { name: "Plans and pricing" }).click();
   const pricing = page.getByRole("dialog", { name: "Gateleaf pricing" });
   await expect(pricing).toBeVisible();
-  await expect(pricing.getByRole("link", { name: "Choose Starter" })).toBeVisible();
+  await expect(pricing.getByRole("button", { name: "Choose Starter" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(pricing).toHaveCount(0);
   await expect(opener).toBeFocused();

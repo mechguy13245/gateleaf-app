@@ -1,10 +1,18 @@
-import { PricingCard } from "@/components/ui/pricing-card";
-import { PricingSection } from "@/components/ui/pricing-section";
+"use client";
+
 import { PricingTab } from "@/components/ui/pricing-tab";
-import { CreditPackCards } from "@/lib/payments/credit-pack-cards";
+import { PurchaseButton, PurchaseOptions } from "./Purchase";
+import type { BillingPreview } from "./useBillingPreview";
+import css from "./PaymentOptions.module.css";
 import { useState } from "react";
-import { ArrowRight, Check, ChevronDown, Coins } from "lucide-react";
-import { formatUsd } from "@/lib/payments/catalog";
+import {
+  Check,
+  ChevronDown,
+  Coins,
+  LockKeyhole,
+  TicketsPlane,
+} from "lucide-react";
+import { CREDIT_PACKS, formatUsd } from "@/lib/payments/catalog";
 import {
   formatPlanDate,
   openBillingPortal,
@@ -14,11 +22,35 @@ import { pilotFeatures, plans, visaFeeContext } from "@/lib/pricing";
 import { Modal } from "./shared";
 import styles from "./Pricing.module.css";
 
-export default function Pricing({ close }: { close: () => void }) {
-  const { status } = useBillingStatus();
+type PricingProps = {
+  signIn?: () => void;
+  startWithCredits?: boolean;
+  preview?: BillingPreview;
+};
+
+export default function Pricing({
+  close,
+  ...props
+}: PricingProps & { close: () => void }) {
+  return (
+    <Modal title="Gateleaf pricing" close={close} className={styles.dialog}>
+      <PricingContent {...props} close={close} />
+    </Modal>
+  );
+}
+
+export function PricingContent({
+  close,
+  preview,
+  signIn,
+  startWithCredits,
+}: PricingProps & { close?: () => void }) {
+  const { status, failed, refresh } = useBillingStatus();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
-  const current = status?.current ?? null;
+  const current = status ? status.current : preview?.current;
+  const signedIn = status?.signedIn ?? Boolean(preview);
+  const balance = status ? status.creditBalance : preview?.creditBalance;
 
   async function go(action: () => Promise<{ message: string } | null>) {
     if (busy) return;
@@ -32,85 +64,183 @@ export default function Pricing({ close }: { close: () => void }) {
   }
 
   return (
-    <Modal title="Gateleaf pricing" close={close} className={styles.dialog}>
-      <div className={styles.body}>
-        {problem && (
-          <p className={styles.problem} role="alert">
-            {problem}
-          </p>
-        )}
-        {status?.signedIn && (
-          <div className={styles.balance} role="group" aria-label="Credit balance">
-            <span className={styles.coin}><Coins size={20} aria-hidden="true" /></span>
-            <div className={styles.balanceText}>
-              <strong>{(status.creditBalance ?? 0).toLocaleString("en-US")} credits</strong>
-              {current ? (
-                <span>
-                  {current.planName} ·{" "}
-                  {status.subscription?.cancelAtPeriodEnd || status.subscription?.status === "cancelled"
-                    ? "Ends" : "Renews"}{" "}{formatPlanDate(current.endsAt)}
-                </span>
-              ) : <span>Credit balance</span>}
-            </div>
-            {status.canManage && (
-              <button className={styles.manage} type="button" disabled={busy} onClick={() => void go(openBillingPortal)}>
-                {busy ? "Opening billing…" : "Manage billing"}
-              </button>
+    <div className={styles.body}>
+      {failed && (
+        <p role="alert">
+          Couldn’t refresh billing. <button onClick={refresh}>Try again</button>
+        </p>
+      )}
+      {problem && (
+        <p className={styles.problem} role="alert">
+          {problem}
+        </p>
+      )}
+      {signedIn && (
+        <div
+          className={styles.balance}
+          role="group"
+          aria-label="Credit balance"
+        >
+          <span className={styles.coin}>
+            <Coins size={20} aria-hidden="true" />
+          </span>
+          <div className={styles.balanceText}>
+            <strong>
+              {balance === undefined
+                ? "Credit balance unavailable"
+                : balance.toLocaleString("en-US") + " credits"}
+            </strong>
+            {current ? (
+              <span>
+                {current.planName} ·{" "}
+                {status?.subscription?.cancelAtPeriodEnd ||
+                status?.subscription?.status === "cancelled"
+                  ? "Ends"
+                  : status?.subscription
+                    ? "Renews"
+                    : "Paid through"}{" "}
+                {formatPlanDate(current.endsAt)}
+              </span>
+            ) : (
+              <span>No active plan</span>
             )}
           </div>
-        )}
-        {status?.subscription?.status === "on_hold" && (
-          <p className={styles.problem} role="alert">
-            Your last renewal payment failed. Update your card in Manage
-            billing.
-          </p>
-        )}
-        <PricingTab
-          credits={status?.signedIn && current ? <CreditPackCards /> : undefined}
-          plans={
-            <div className={styles.body}>
-              <section aria-label="Monthly plans">
-                <div className={styles.planHeading}>
-                  <span>Monthly plans</span>
-                  <span>Prices in USD</span>
-                </div>
-                <PricingSection>
-                  {plans.map((plan) => (
-                    <PricingCard
-                      key={plan.key}
-                      name={plan.name}
-                      price={formatUsd(plan.priceCents)}
-                      period="USD / month"
-                      description={plan.description}
-                      badge={plan.featured ? "Recommended" : undefined}
-                      action={current?.planId === plan.key ? <span className={styles.current}>Current plan</span> : (
-                        <a className={plan.featured ? `${styles.choose} ${styles.primary}` : styles.choose} href={`/billing/start?plan=${plan.key}`}>
-                          Choose {plan.name} <ArrowRight size={15} aria-hidden="true" />
-                        </a>
-                      )}
-                    />
-                  ))}
-                </PricingSection>
-              </section>
-              <p className={styles.fees}>{visaFeeContext}</p>
-              <details className={styles.included}>
-                <summary>Included in every plan <ChevronDown size={16} aria-hidden="true" /></summary>
-                <ul>
-                  {pilotFeatures.map((feature) => (
-                    <li key={feature}>
-                      <Check aria-hidden size={16} /> {feature}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            </div>
-          }
-        />
-        <div className={styles.footer}>
-          <span>Cancel anytime in Manage billing.</span>
-          <button type="button" onClick={close}>Continue to workspace</button>
+          {status?.canManage && (
+            <button
+              className={styles.manage}
+              type="button"
+              disabled={busy}
+              onClick={() => void go(openBillingPortal)}
+            >
+              {busy ? "Opening billing…" : "Manage billing"}
+            </button>
+          )}
         </div>
+      )}
+      {status?.subscription?.status === "on_hold" && (
+        <p className={styles.problem} role="alert">
+          Your last renewal payment failed. Update your card in Manage billing.
+        </p>
+      )}
+      <PricingTab
+        startWithCredits={startWithCredits}
+        credits={
+          signedIn && current ? (
+            <section className={css.offers} aria-label="Credit packs">
+              <PurchaseOptions signIn={signIn}>
+                {CREDIT_PACKS.map((pack) => (
+                  <article
+                    key={pack.id}
+                    className={css.row}
+                    aria-label={pack.name}
+                  >
+                    <TicketsPlane
+                      size={32}
+                      className={css.symbol}
+                      aria-hidden="true"
+                    />
+                    <div className={css.info}>
+                      <strong>
+                        {pack.name}
+                        {pack.credits === 500 && (
+                          <span className={css.recommended}>Recommended</span>
+                        )}
+                      </strong>
+                      {balance !== undefined && (
+                        <span>
+                          {(balance + pack.credits).toLocaleString("en-US")}{" "}
+                          credits after purchase
+                        </span>
+                      )}
+                    </div>
+                    <PurchaseButton
+                      offer={pack.id}
+                      label={`Buy for ${formatUsd(pack.priceCents)}, ${pack.name}`}
+                      className={css.buy}
+                    >
+                      Buy for {formatUsd(pack.priceCents)}
+                    </PurchaseButton>
+                  </article>
+                ))}
+              </PurchaseOptions>
+              <p className={css.terms}>
+                <LockKeyhole size={15} aria-hidden="true" /> One-time payment in
+                USD. Tax may apply.
+              </p>
+            </section>
+          ) : undefined
+        }
+        plans={
+          <div className={styles.body}>
+            <section aria-label="Monthly plans">
+              <div className={styles.planHeading}>
+                <span>Monthly plans</span>
+                <span>Prices in USD</span>
+              </div>
+              <div className={css.offers}>
+                <PurchaseOptions signIn={signIn}>
+                  {plans.map((plan) => (
+                    <article
+                      key={plan.key}
+                      className={css.row}
+                      aria-label={plan.name + " plan"}
+                    >
+                      <div className={css.info}>
+                        <strong>
+                          {plan.name}
+                          {plan.featured && (
+                            <span className={css.recommended}>Recommended</span>
+                          )}
+                        </strong>
+                        <span>{plan.description}</span>
+                      </div>
+                      <div className={css.price}>
+                        <strong>{formatUsd(plan.priceCents)}</strong>
+                        <span>USD / month</span>
+                      </div>
+                      {current?.planId === plan.key ? (
+                        <span className={css.current}>Current plan</span>
+                      ) : (
+                        !current && (
+                          <PurchaseButton
+                            offer={plan.key}
+                            label={`Choose ${plan.name}`}
+                            className={css.buy}
+                          >
+                            Choose {plan.name}
+                          </PurchaseButton>
+                        )
+                      )}
+                    </article>
+                  ))}
+                </PurchaseOptions>
+              </div>
+            </section>
+            <p className={styles.fees}>{visaFeeContext} Plans renew monthly until you cancel.</p>
+            <details className={styles.included}>
+              <summary>
+                Included in every plan{" "}
+                <ChevronDown size={16} aria-hidden="true" />
+              </summary>
+              <ul>
+                {pilotFeatures.map((feature) => (
+                  <li key={feature}>
+                    <Check aria-hidden size={16} /> {feature}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </div>
+        }
+      />
+      <div className={styles.footer}>
+
+        {close && (
+          <button type="button" onClick={close}>
+            Continue to workspace
+          </button>
+        )}
       </div>
-    </Modal>
+    </div>
   );
 }
