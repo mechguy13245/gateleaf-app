@@ -2,7 +2,7 @@
 // Siftwake; see README.md before changing any file here.
 
 /** Gateways this core can route a new checkout to. */
-export const GATEWAY_IDS = ["dodo", "razorpay", "cashfree"] as const;
+export const GATEWAY_IDS = ["dodo", "razorpay", "cashfree", "kelviq"] as const;
 export type GatewayId = (typeof GATEWAY_IDS)[number];
 
 /** A failed delivery may retry immediately. A crashed worker's claim expires. */
@@ -176,6 +176,7 @@ export type GatewayEvent = {
   type: string;
   occurredAt: string;
   paymentId: string | null;
+  checkoutSessionId?: string;
   disputeId?: string;
   refundId?: string;
   subscriptionId: string | null;
@@ -199,7 +200,7 @@ export interface PaymentGateway {
   expireCheckout?(sessionId: string): Promise<boolean>;
   checkoutApproval?(host: string): Promise<CheckoutApproval>;
   latestPaymentId?(subscriptionId: string): Promise<string | null>;
-  getPayment(paymentId: string): Promise<GatewayPayment>;
+  getPayment(paymentId: string, checkoutSessionId?: string): Promise<GatewayPayment>;
   getSubscription(subscriptionId: string): Promise<GatewaySubscription>;
   /** A short-lived link to the gateway's hosted billing portal. */
   portalUrl?(customerId: string, returnUrl: string): Promise<string>;

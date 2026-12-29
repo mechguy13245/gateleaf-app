@@ -1,6 +1,7 @@
 // Shared payments contract tests. The same file runs in every app.
 import assert from "node:assert/strict";
 import "./providers/razorpay/razorpay.test";
+import "./providers/kelviq/kelviq.test";
 
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";

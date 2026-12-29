@@ -116,7 +116,7 @@ export async function startCheckout(
     } else if (launch.url) {
       const hostname = new URL(launch.url).hostname;
       trackCheckout("checkout opened", planId, {
-        gateway: hostname.endsWith(".dodopayments.com") ? "dodo" : undefined,
+        gateway: hostname.endsWith(".dodopayments.com") ? "dodo" : hostname.endsWith(".kelviq.com") ? "kelviq" : undefined,
       });
       if (replace) window.location.replace(launch.url);
       else window.location.assign(launch.url);

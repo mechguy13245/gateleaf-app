@@ -82,8 +82,11 @@ export class MemoryBillingStore implements BillingStore {
         )
           return null;
       }
-      const open = !fresh && this.accountCheckouts(record.userId, record.live).find(
-        (c) => c.status === "open" && c.planId === record.planId,
+      const open = this.accountCheckouts(record.userId, record.live).find((c) =>
+        c.status === "open" && (
+          (!fresh && c.planId === record.planId) ||
+          ((c.gateway === "kelviq" || record.gateway === "kelviq") && isCreditOffer(c.planId) === credits)
+        ),
       );
       if (open) return { ...open };
       if (this.checkouts.has(record.id)) throw new Error("Duplicate checkout ID");

@@ -142,3 +142,31 @@ request and response shapes. They exercise USD plan preflight, weighted
 selection, return confirmation, signed events, renewal, declines, cancellation,
 refunds and disputes. A provider sandbox run requires merchant test
 credentials and hosted webhooks.
+
+## Kelviq hosted checkout
+
+Kelviq is opt-in via `PAYMENT_GATEWAYS`. In an isolated sandbox use
+`KELVIQ_ENVIRONMENT=sandbox`, `KELVIQ_SERVER_API_KEY`, `KELVIQ_WEBHOOK_SECRET`
+and `PAYMENT_GATEWAYS=kelviq:1`. Leave live gateway credentials out of that
+environment. Hosted checkout does not use a browser API key.
+
+Each app has its own Kelviq product and plan identifiers, such as
+`vidlash-starter`, `gateleaf-business`, and `siftwake-enterprise`. Publish only a
+USD monthly price for each subscription, with no trial, discounts or bundled
+add-ons. VidLash and Gateleaf also support the app-prefixed one-time
+`credit-100`, `credit-500` and `credit-1000` offers. Siftwake subscriptions do
+not spend credits and its credit checkout remains paused.
+
+Register the events exported by `KELVIQ_WEBHOOK_EVENTS` at each app's
+`/api/billing/webhooks/kelviq` endpoint. Save the endpoint's signing secret in
+that app's server environment. The first purchase is linked to the app through
+the provider's checkout-session readback. Renewal orders are linked through
+the existing subscription. The order and plan are checked server-side before
+applying a grant. An outstanding Kelviq checkout must finish or expire before
+a different link is opened, because Kelviq cannot expire it on demand.
+
+For live, verify that the connected bank account receives USD and that
+Kelviq's account review allows live sales. Set `KELVIQ_ENVIRONMENT=live`
+and `KELVIQ_USD_PAYOUT_VERIFIED=1` only with that evidence. Use the live
+server key and the live endpoint's signing secret. A paid live order also
+requires a matching USD charge in Kelviq's financial transaction API.

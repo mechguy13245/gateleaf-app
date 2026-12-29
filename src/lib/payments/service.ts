@@ -189,7 +189,7 @@ export class BillingService {
 
   private async gatewaysForOffer(plan: CheckoutOffer) {
     const configured = this.routedGateways().filter(
-      (gateway) => gateway.productId(plan) && (!("credits" in plan) || gateway.id === "dodo"),
+      (gateway) => gateway.productId(plan),
     );
     const approvals = await Promise.all(configured.map((gateway) => this.approval(gateway)));
     const eligible = configured.filter((_, i) => approvals[i] === "approved");
@@ -416,15 +416,29 @@ export class BillingService {
         }
       }
       const provider = this.gateway(previous.gateway);
-      if (previous.sessionId && previous.launch?.url && provider && eligible.includes(provider) &&
+      if (previous.planId === plan.id && previous.sessionId && previous.launch?.url && provider && eligible.includes(provider) &&
           (this.weights.get(previous.gateway) ?? 0) > 0 && age < DAY_MS) {
         const outcome = await this.confirmCheckout(input.user.id, previous.id, true).catch(() => null);
-        if (outcome?.status === "open") return { ...previous.launch, checkoutId: previous.id };
+        const expired = outcome?.status === "open" && previous.gateway === "kelviq" &&
+          await provider.expireCheckout?.(previous.sessionId).catch(() => false);
+        if (expired) {
+          await this.store.setCheckoutStatus(previous.id, "failed", this.at());
+          previous = { ...previous, status: "failed" };
+        } else if (outcome?.status === "open") return { ...previous.launch, checkoutId: previous.id };
         if (outcome?.status === "processing") {
           throw new BillingError(409, "payment_processing", "Your payment is being confirmed. Check billing for an update.");
         }
       }
-      if (!(await this.store.reserveCheckout(record, true))) throw blocked();
+      if ((record.gateway === "kelviq" || previous.gateway === "kelviq") && previous.status === "open") {
+        if (!previous.sessionId && age >= 60_000) {
+          await this.store.abandonCheckout(previous.id, this.at());
+        } else if (previous.sessionId && await provider?.expireCheckout?.(previous.sessionId).catch(() => false)) {
+          await this.store.setCheckoutStatus(previous.id, "failed", this.at());
+        } else {
+          throw new BillingError(409, "checkout_in_progress", "Finish your open checkout before choosing another offer.");
+        }
+      }
+      if ((await this.store.reserveCheckout(record, true))?.id !== record.id) throw blocked();
     }
 
     const customerId = await this.store.getCustomer(input.user.id, gateway.id, gateway.live);
@@ -511,7 +525,7 @@ export class BillingService {
       if (this.confirmedAt.size > 1_000) this.confirmedAt.clear();
       const paymentId = await gateway.checkoutPaymentId(checkout.sessionId);
       if (paymentId) {
-        const payment = await gateway.getPayment(paymentId);
+        const payment = await gateway.getPayment(paymentId, checkout.sessionId);
         if (payment.checkoutSessionId !== checkout.sessionId) {
           throw new GatewayError("Payment does not belong to this checkout.", 502);
         }
@@ -691,6 +705,17 @@ export class BillingService {
 
   private async dispatch(gateway: PaymentGateway, event: GatewayEvent) {
     switch (event.type) {
+      case "checkout.completed": {
+        if (!event.checkoutSessionId) return "ignored: no checkout session";
+        const checkout = await this.store.findCheckoutBySession(gateway.id, event.checkoutSessionId);
+        if (!checkout || checkout.live !== gateway.live) return "ignored: not this app's checkout";
+        const paymentId = await gateway.checkoutPaymentId(event.checkoutSessionId);
+        if (!paymentId) throw new GatewayError("Checkout order is not confirmed yet.", 502);
+        const payment = await gateway.getPayment(paymentId, event.checkoutSessionId);
+        if (payment.checkoutSessionId !== event.checkoutSessionId || payment.status !== "succeeded")
+          throw new GatewayError("Checkout payment is not confirmed yet.", 502);
+        return this.applyPayment(gateway, payment);
+      }
       case "payment.succeeded": {
         if (!event.paymentId) throw new GatewayError("Success event lacks a payment ID.", 502);
         const payment = await gateway.getPayment(event.paymentId);
@@ -766,7 +791,7 @@ export class BillingService {
       const owner = await this.owner(gateway, payment);
       const checkout = owner?.checkout;
       const pack = checkout && CREDIT_PACKS.find((item) => item.id === checkout.planId);
-      if (!checkout || !pack || gateway.id !== "dodo")
+      if (!checkout || !pack || !gateway.productId(pack))
         return "ignored: not this app's credit payment";
       return this.applyCreditPayment(gateway, payment, checkout, pack);
     }
@@ -915,7 +940,7 @@ export class BillingService {
       return this.reverseVerified(gateway, payment, payment.disputeLost);
     }
     if (!payment.settlementCurrency || !payment.products)
-      throw new GatewayError("Dodo has not confirmed the credit purchase details yet.", 502);
+      throw new GatewayError("The payment provider has not confirmed the credit purchase details yet.", 502);
     const [item] = payment.products;
     if (
       payment.currency !== CURRENCY ||
@@ -1017,7 +1042,8 @@ export class BillingService {
 
   private async reverseVerified(gateway: PaymentGateway, payment: GatewayPayment, lost: boolean) {
     const period = await this.store.findPeriod(gateway.id, payment.paymentId);
-    if (period ? period.live !== gateway.live : !(await this.owner(gateway, payment))) {
+    const grant = period ?? await this.store.findCredits(gateway.id, payment.paymentId);
+    if (grant ? grant.live !== gateway.live : !(await this.owner(gateway, payment))) {
       return "ignored: not this app's payment";
     }
     if (period?.revokedAt) return "already revoked";

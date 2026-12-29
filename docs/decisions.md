@@ -881,3 +881,12 @@ On 26 December 2026 the user requested a US default across the three payment app
 ## GL-102 — Switch plans while a checkout is open
 
 On 26 December 2026 the user reported that an unused Starter checkout blocked Business. An open checkout for a different plan now allows the new checkout. Gateleaf asks Dodo to expire the prior link after the new checkout is saved. An expiration error still lets the buyer proceed. The handoff shows the selected price, progress and recovery actions. This updates GL-094. The existing rules for paid plans and credit top-ups continue to apply. The shared fake-gateway tests cover switching, expiration failure and repeated same-plan requests in memory and Postgres. No live charge was made.
+
+## GL-103 — Add Kelviq hosted USD checkout
+
+- **Date and source.** On 29 December 2026 the user supplied Kelviq sandbox and live credentials and requested the integration for all three apps, with sandbox verification before live use.
+- **Decision.** Use the shared gateway router and paid-period ledger for Kelviq. Keep monthly prices and Gateleaf credit packs in USD. An outstanding Kelviq checkout must finish or expire before opening a different offer.
+- **User consequence.** Checkout opens on the selected offer. A verified order grants the paid period once. The Kelviq portal manages recurring billing.
+- **Acceptance.** The sandbox hosted card checkout for Gateleaf Business returned over HTTPS and granted a single USD monthly period. Provider-signed checkout and invoice events reconciled the same purchase. The sandbox portal returned a signed session link.
+- **Production dependency.** Kelviq live routing requires the verified organization and a connected USD bank payout account. Until that dependency is satisfied, the configured production routing continues to serve the existing gateways.
+- **Supersession.** Extends GL-091 and narrows the plan-switching behavior in GL-102 for open Kelviq sessions.

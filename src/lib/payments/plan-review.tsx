@@ -96,7 +96,7 @@ export function PlanReview({
           {error && <p role="alert">{error}</p>}
         </div>
         <p className={css.help}>
-          Dodo Payments handles checkout. You confirm the amount before payment.
+          Confirm the total in secure checkout before paying.
         </p>
       </section>
       {status?.signedIn && status.current && <CreditPackCards />}

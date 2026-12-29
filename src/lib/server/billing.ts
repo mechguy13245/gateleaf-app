@@ -71,7 +71,7 @@ async function build(): Promise<BillingService> {
     app: "gateleaf",
     checkoutHost: new URL(GATELEAF_APP_ORIGIN).hostname,
     plans: GATELEAF_PLANS,
-    gateways: gatewaysFromEnv(process.env, log),
+    gateways: gatewaysFromEnv(process.env, log, "gateleaf"),
     store,
     routing: process.env.PAYMENT_GATEWAYS,
     log,

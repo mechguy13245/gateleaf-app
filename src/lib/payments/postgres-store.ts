@@ -331,10 +331,13 @@ export class PostgresBillingStore implements BillingStore {
             [r.userId, r.live, r.createdAt],
           );
       if (held.length) return null;
-      const open = fresh ? [] : await tx.query(
+      const open = await tx.query(
         `SELECT * FROM ${this.t("billing_checkouts")} WHERE user_id = $1 AND livemode = $2
-         AND status = 'open' AND plan_id = $3 ORDER BY created_at DESC, updated_at DESC LIMIT 1`,
-        [r.userId, r.live, r.planId],
+         AND status = 'open'
+         AND ((NOT $4::boolean AND plan_id = $3)
+           OR ((gateway = 'kelviq' OR $5 = 'kelviq') AND (plan_id LIKE 'credit-%') = $6))
+         ORDER BY created_at DESC, updated_at DESC LIMIT 1`,
+        [r.userId, r.live, r.planId, fresh, r.gateway, credits],
       );
       if (open.length) return checkout(open[0]);
       await tx.query(
