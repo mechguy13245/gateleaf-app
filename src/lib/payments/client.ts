@@ -92,12 +92,12 @@ function trackCheckout(event: string, offer: string, details: { reason?: string;
 /** Starts a hosted checkout and leaves the app for the gateway's page. */
 export async function startCheckout(
   planId: string,
-  { replace = false }: { replace?: boolean } = {},
+  { replace = false, signal }: { replace?: boolean; signal?: AbortSignal } = {},
 ): Promise<{ message: string; code: string | null } | null> {
   trackCheckout("checkout attempted", planId);
   try {
     const response = await fetch("/api/billing/checkout", {
-      signal: AbortSignal.timeout(45_000),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(45_000)]) : AbortSignal.timeout(45_000),
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ planId }),
@@ -109,6 +109,7 @@ export async function startCheckout(
       return failure;
     }
     const launch = (await response.json()) as CheckoutLaunch;
+    signal?.throwIfAborted();
     if (launch.razorpay) {
       trackCheckout("checkout opened", planId, { gateway: "razorpay" });
       if (!(await openRazorpayCheckout(launch))) {

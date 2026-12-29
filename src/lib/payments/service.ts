@@ -385,7 +385,11 @@ export class BillingService {
         "Open billing on the official app domain.",
       );
     }
-    const eligible = await this.gatewaysForOffer(plan);
+    // Both reads must complete before reserving or creating a checkout.
+    const [eligible, prior] = await Promise.all([
+      this.gatewaysForOffer(plan),
+      this.store.latestCheckout(input.user.id, this.live, buyingCredits),
+    ]);
     const gateway = pickGateway(eligible, this.weights, this.random);
     const productId = gateway?.productId(plan);
     if (!gateway || !productId) {
@@ -404,7 +408,6 @@ export class BillingService {
       createdAt: at,
       updatedAt: at,
     };
-    const prior = await this.store.latestCheckout(input.user.id, this.live, buyingCredits);
     const blocked = () => buyingCredits
       ? new BillingError(403, "active_plan_required", "An active paid plan is required to buy credits.")
       : new BillingError(409, "already_subscribed", "You already have a plan. Manage it from billing.");
