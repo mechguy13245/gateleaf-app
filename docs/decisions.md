@@ -916,3 +916,7 @@ On 29 December 2026 the user set the checkout prices to $999, $2,999 and $4,998 
 ## GL-109 — Release the verified USD credit pack prices
 
 On 29 December 2026 the user requested production rollout. An active subscriber can buy a pack when billing reports an eligible provider for that offer. An unavailable pack shows its price without a purchase button. Dodo approved `app.gateleaf.org` and hosts the first two packs. Gateleaf retains the $4,998 checkout amount and waits for an eligible live gateway for the largest pack. The browser suite covers that unavailable state and the one-click flow with an eligible gateway. This extends GL-108.
+
+## GL-110 — Set credit checkout prices within the Dodo limit
+
+On 30 December 2026 the user requested $999, $1,999 and $2,999 USD for 10,000, 50,000 and 100,000 credits across all three apps. Display and checkout share one price. New identifiers preserve earlier receipts. Dodo verified all three production quotes, and the browser tests cover one-click purchase and a missing gateway. This supersedes the prices in GL-108 and retains GL-109’s eligibility checks.

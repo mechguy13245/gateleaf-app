@@ -207,13 +207,14 @@ test("Whop credit readback validates the exact variant and excludes completed on
 test("Whop routing honors the account limit without losing a variant's receipt mapping", () => {
   const limited = whopConfigFromEnv("vidlash", {
     ...env, WHOP_ENVIRONMENT: "live", WHOP_USD_PAYOUT_VERIFIED: "1", WHOP_CHECKOUT_LIMIT_CENTS: "250000",
-    WHOP_VARIANT_CREDIT_50000_2999: "plan_large",
+    WHOP_VARIANT_CREDIT_50000_1999: "plan_large",
     WHOP_VARIANT_CREDIT_50000: "plan_retired",
   });
   assert.ok(limited);
   const gateway = new WhopGateway(limited);
   assert.equal(gateway.canStartCheckout(CREDIT_PACKS[0]), true);
-  assert.equal(gateway.canStartCheckout(CREDIT_PACKS[1]), false);
+  assert.equal(gateway.canStartCheckout(CREDIT_PACKS[1]), true);
+  assert.equal(gateway.canStartCheckout(CREDIT_PACKS[2]), false);
   assert.equal(gateway.productId(CREDIT_PACKS[1]), "plan_large");
   assert.equal(gateway.productId(receiptedCreditPack("credit-50000")!), "plan_retired");
 });

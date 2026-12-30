@@ -136,7 +136,7 @@ describe("standard webhooks", () => {
       webhookKey: SECRET,
       brandId: "my_brand",
       products: { starter: "s", business: "b", enterprise: "e" },
-      creditProducts: { "credit-10000": "credits_low", "credit-50000-2999": "credits_mid" },
+      creditProducts: { "credit-10000": "credits_low", "credit-50000-1999": "credits_mid" },
       fetch: async () =>
         Response.json({
           items: [{ brand_id: "my_brand", enabled: true, verification_status: "Success" }],
@@ -152,7 +152,7 @@ describe("standard webhooks", () => {
     assert.equal(await gateway.checkoutApproval("example.com"), "approved");
     const store = new MemoryBillingStore();
     const approved = new BillingService({ app: "testapp", store, plans, gateways: [gateway], checkoutHost: "example.com" });
-    assert.deepEqual((await approved.status(null)).creditPackIds, ["credit-10000", "credit-50000-2999"]);
+    assert.deepEqual((await approved.status(null)).creditPackIds, ["credit-10000", "credit-50000-1999"]);
     const blocked = new BillingService({ app: "testapp", store, plans, gateways: [gateway], checkoutHost: "app.example.com" });
     assert.deepEqual((await blocked.status(null)).creditPackIds, []);
   });
@@ -431,8 +431,10 @@ function contract(name: string, makeStore: () => Promise<BillingStore>) {
       { pack: "credit-10000", priceCents: 99_900, credits: 10_000, retired: false },
       { pack: "credit-50000", priceCents: 499_900, credits: 50_000, retired: true },
       { pack: "credit-100000", priceCents: 999_900, credits: 100_000, retired: true },
-      { pack: "credit-50000-2999", priceCents: 299_900, credits: 50_000, retired: false },
-      { pack: "credit-100000-4998", priceCents: 499_800, credits: 100_000, retired: false },
+      { pack: "credit-50000-2999", priceCents: 299_900, credits: 50_000, retired: true },
+      { pack: "credit-100000-4998", priceCents: 499_800, credits: 100_000, retired: true },
+      { pack: "credit-50000-1999", priceCents: 199_900, credits: 50_000, retired: false },
+      { pack: "credit-100000-2999", priceCents: 299_900, credits: 100_000, retired: false },
     ]) {
       it(`reports a rejected ${pack} purchase and grants the verified pack once`, async (test) => {
         const h = await harness(makeStore, { webhooks: false });
@@ -510,7 +512,7 @@ function contract(name: string, makeStore: () => Promise<BillingStore>) {
             await h.service.applyPayment(gateway, { ...payment, totalCents: priceCents + 101 }),
             /^rejected:/,
           );
-          if (pack === "credit-100000-4998") {
+          if (pack === "credit-100000-2999") {
             assert.match(
               await h.service.applyPayment(gateway, { ...payment, totalCents: 499_900 + payment.taxCents }),
               /^rejected:/,

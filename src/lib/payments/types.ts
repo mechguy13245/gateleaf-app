@@ -36,8 +36,6 @@ export type CreditPack = {
   name: string;
   /** Amount charged in USD cents before tax. */
   priceCents: number;
-  /** Optional listed price. The UI also discloses the amount charged. */
-  displayPriceCents?: number;
   credits: number;
 };
 export type CheckoutOffer = Plan | CreditPack;

@@ -116,7 +116,7 @@ test("pricing shows the credit balance and current plan before purchase choices"
     json: {
       signedIn: true,
       checkoutAvailable: true,
-      creditPackIds: ["credit-10000", "credit-50000-2999"],
+      creditPackIds: ["credit-10000", "credit-50000-1999"],
       creditBalance: 50,
       current: { planId: "business", planName: "Business", endsAt: "2027-01-24T12:00:00.000Z" },
       subscription: { status: "active", cancelAtPeriodEnd: true },
@@ -136,13 +136,13 @@ test("pricing shows the credit balance and current plan before purchase choices"
   await expect(dialog.getByRole("button", { name: "Monthly plans" })).toHaveAttribute("aria-pressed", "true");
   await dialog.getByRole("button", { name: "Buy credits" }).click();
   await expect(dialog.getByRole("button", { name: "Buy credits" })).toHaveAttribute("aria-pressed", "true");
-  for (const [count, price] of [["10,000", "$999"], ["50,000", "$2,999"]]) {
+  for (const [count, price] of [["10,000", "$999"], ["50,000", "$1,999"]]) {
     const buy = dialog.getByRole("button", { name: `Buy for ${price}, ${count} credits` });
     await expect(buy).toBeEnabled();
     await expect(buy).toContainText(price);
   }
   const largestPack = dialog.getByRole("article", { name: "100,000 credits" });
-  await expect(largestPack).toContainText("$4,999 USD · Pay $4,998 at checkout before tax");
+  await expect(largestPack).toContainText("$2,999 USD");
   await expect(largestPack).toContainText("Unavailable");
   await expect(largestPack.getByRole("button")).toHaveCount(0);
   await expect(dialog.getByRole("article").filter({ hasText: "50,000 credits" })).toContainText("Recommended");
@@ -153,7 +153,7 @@ test("pricing shows the credit balance and current plan before purchase choices"
 test("one click opens the exact credit pack without a review hop or a second checkout", async ({ page }) => {
   const requests: string[] = [];
   await page.route("**/api/billing/status", route => route.fulfill({
-    json: { signedIn: true, current: { planId: "business", planName: "Business", endsAt: "2027-01-24T00:00:00Z" }, creditBalance: 50, creditPackIds: ["credit-100000-4998"] },
+    json: { signedIn: true, current: { planId: "business", planName: "Business", endsAt: "2027-01-24T00:00:00Z" }, creditBalance: 50, creditPackIds: ["credit-100000-2999"] },
   }));
   await page.route("**/api/billing/checkout", async route => {
     requests.push(route.request().postDataJSON().planId);
@@ -163,11 +163,11 @@ test("one click opens the exact credit pack without a review hop or a second che
   await page.goto("/#pricing");
   await page.getByRole("button", { name: "Buy credits" }).click();
   await expect(page.getByText("100,050 credits after purchase")).toBeVisible();
-  await page.getByRole("button", { name: "Buy now, 100,000 credits" })
+  await page.getByRole("button", { name: "Buy for $2,999, 100,000 credits" })
     .evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
   await expect(page).toHaveURL(/\/test-payment$/);
-  expect(requests).toEqual(["credit-100000-4998"]);
+  expect(requests).toEqual(["credit-100000-2999"]);
   await page.goBack();
   await page.reload();
-  expect(requests).toEqual(["credit-100000-4998"]);
+  expect(requests).toEqual(["credit-100000-2999"]);
 });

@@ -154,7 +154,7 @@ Each app has its own Kelviq product and plan identifiers, such as
 `vidlash-starter`, `gateleaf-business`, and `siftwake-enterprise`. Publish only a
 USD monthly price for each subscription, with no trial, discounts or bundled
 add-ons. VidLash and Gateleaf also support the app-prefixed one-time
-`credit-10000`, `credit-50000-2999` and `credit-100000-4998` offers. Keep the older
+`credit-10000`, `credit-50000-1999` and `credit-100000-2999` offers. Keep the older
 product mappings for receipt reconciliation. Siftwake discloses that credit
 purchases only increase its balance until the research tools can spend them.
 

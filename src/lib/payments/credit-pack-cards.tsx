@@ -14,9 +14,8 @@ export function CreditPackCards({ available }: { available: readonly string[] })
               {pack.id === CREDIT_PACKS[1].id && <span className={css.packBadge}>Recommended</span>}
             </div>
             <p className={css.packPrice}>
-              <strong>{formatUsd(pack.displayPriceCents ?? pack.priceCents)}</strong> <span>USD</span>
+              <strong>{formatUsd(pack.priceCents)}</strong> <span>USD</span>
             </p>
-            {pack.displayPriceCents && <p>Pay {formatUsd(pack.priceCents)} at checkout before tax.</p>}
             {available.includes(pack.id) ? <a
               className={css.action}
               href={"/billing/start?plan=" + pack.id}

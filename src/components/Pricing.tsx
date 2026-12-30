@@ -152,19 +152,16 @@ export function PricingContent({
                           credits after purchase
                         </span>
                       )}
-                      {pack.displayPriceCents && (
-                        <span>{formatUsd(pack.displayPriceCents)} USD · Pay {formatUsd(pack.priceCents)} at checkout before tax</span>
-                      )}
                     </div>
                     {status?.creditPackIds?.includes(pack.id) ? <PurchaseButton
                       offer={pack.id}
-                      label={pack.displayPriceCents ? `Buy now, ${pack.name}` : `Buy for ${formatUsd(pack.priceCents)}, ${pack.name}`}
+                      label={`Buy for ${formatUsd(pack.priceCents)}, ${pack.name}`}
                       className={css.buy}
                     >
-                      {pack.displayPriceCents ? "Buy now" : `Buy for ${formatUsd(pack.priceCents)}`}
+                      {`Buy for ${formatUsd(pack.priceCents)}`}
                     </PurchaseButton> : (
                       <div className={css.info}>
-                        {!pack.displayPriceCents && <strong>{formatUsd(pack.priceCents)} USD</strong>}
+                        <strong>{formatUsd(pack.priceCents)} USD</strong>
                         <span>Unavailable</span>
                       </div>
                     )}
