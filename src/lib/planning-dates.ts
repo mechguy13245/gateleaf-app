@@ -115,7 +115,6 @@ function clean(timing: string) {
         " ",
       )
       .replace(/\bof\b/g, " ")
-      .replace(/\([^)]*\)/g, " ")
       .replace(/,/g, " ")
       .replace(/^\s*(?:dates?\s*:?|travel(?:l)?ing|trip|on|from)\s+/, "")
       .replace(/\s+(?:inclusive|both days included)\s*\.?$/, "")

@@ -318,3 +318,10 @@ test("a flight home from Osaka Itami, which has no international flights, is fou
     0,
   );
 });
+
+test("an explicit new length supersedes the old brief and is checked", () => {
+  const plan = outline([{ day: 1, place: "Tokyo", activity: "Explore Ueno." }]);
+  const input = { request: "Japan for one day\n\nMake it three days", context: context({ duration: "1 day" }), refining: true };
+  const length = checkPlan(plan, input).find((issue) => issue.kind === "length");
+  assert.match(length?.caution ?? "", /brief says 3/);
+});

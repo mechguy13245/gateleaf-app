@@ -102,3 +102,10 @@ test("open answers, dates, lengths and budgets stay honest and short", () => {
     assert.doesNotMatch(label, /clubbing/);
   }
 });
+
+test("range budgets preserve both endpoints and the unit of spend", () => {
+  for (const budget of ["₹80,000–₹1,20,000 total", "₹80k–₹120k total"])
+    assert.deepEqual(briefChips({ budget }), ["≈ $870–1,300 total"]);
+  assert.deepEqual(briefChips({ budget: "$1.5k–$2k per person" }), ["$1,500–2,000 per person"]);
+  assert.deepEqual(briefChips({ budget: "₹1 lakh to $2k total" }), ["₹1 lakh to $2k total"]);
+});

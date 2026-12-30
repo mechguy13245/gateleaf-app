@@ -1,3 +1,4 @@
+import { count } from "./planning-count";
 import type { PlanningContext, PlanningPlan } from "./planning";
 import {
   cities,
@@ -29,6 +30,7 @@ export type PlanIssue = {
     | "mobility"
     | "diet";
   day?: number;
+  expectedDays?: number;
   // A precise instruction for the repair request.
   detail: string;
   // A short note for the traveler if the repair does not resolve it.
@@ -231,13 +233,13 @@ function list(names: string[]) {
     : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
-function contextDays(context?: PlanningContext) {
-  const value = context?.duration.trim().toLowerCase() ?? "";
-  const days = value.match(/^(?:about |around )?(\d{1,3})\s*days?\b/);
-  if (days) return Number(days[1]);
-  const weeks = value.match(/^(?:about |around )?(\d|one|two|three)\s*weeks?\b/);
-  if (weeks) return ({ one: 1, two: 2, three: 3 }[weeks[1]] ?? Number(weeks[1])) * 7;
-  return null;
+function durationDays(value: string) {
+  const match = value.trim().toLowerCase().match(
+    /^(?:about |around |roughly |approx\.? )?(\d{1,3}|[a-z]+)[\s-]*(day|week)s?\b(?!\s*(?:or|to|and)\s)/,
+  );
+  if (!match) return null;
+  const n = count(match[1]);
+  return n ? n * (match[2] === "week" ? 7 : 1) : null;
 }
 
 const lowWalking =
@@ -588,7 +590,6 @@ export function checkPlan(plan: PlanningPlan, input: CheckInput): PlanIssue[] {
     });
 
   // 4. Trip length: the brief's length up to the 21-day draft limit.
-  const wanted = contextDays(input.context);
   // A refinement's latest change is its final paragraph.
   const latest = input.refining
     ? (input.request.split(/\n\s*\n/).at(-1) ?? input.request)
@@ -598,11 +599,15 @@ export function checkPlan(plan: PlanningPlan, input: CheckInput): PlanIssue[] {
     /\b\d+\s*(?:days?|nights?|weeks?)\b|\b(?:shorter|longer|extend|cut|fewer days|more days|add (?:a|one) day|remove (?:a|one) day|drop (?:a|one) day)\b/i.test(
       latest,
     );
-  if (wanted && !changesLength) {
+  const revised = latest.match(/^(?:please )?(?:make (?:it|this|the trip)|(?:extend|shorten|change|cut)(?: it| the trip)? to)\s+(.+)$/i);
+  const wanted = (revised && durationDays(revised[1])) ||
+    (!changesLength && durationDays(input.context?.duration ?? ""));
+  if (wanted) {
     const expected = Math.min(wanted, 21);
     if (days.length !== expected)
       issues.push({
         kind: "length",
+        expectedDays: expected,
         detail: `The brief asks for ${wanted} days, so the outline needs ${expected} numbered days${wanted > 21 ? " (the first 21 days, with that limit disclosed)" : ""}, but it has ${days.length}. Add or remove days to match.`,
         caution: `This draft has ${days.length} days, but your brief says ${wanted}.`,
       });

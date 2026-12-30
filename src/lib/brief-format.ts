@@ -1,3 +1,4 @@
+import { count } from "./planning-count";
 import type { PlanningContext } from "./planning";
 import { formatTripDates, localToday, parseTripDates } from "./planning-dates";
 import { dollarRange, dollars, legacyInrPerUsd } from "./money";
@@ -26,27 +27,6 @@ export function briefChips(
 
 const unsure = /^(?:not sure(?: yet)?|unsure|undecided|don'?t know(?: yet)?|no idea|tbd|tbc|later)$/i;
 const flexible = /^(?:flexible|any ?time|whenever|open|not fixed)$/i;
-const numberWords: Record<string, number> = {
-  a: 1,
-  an: 1,
-  one: 1,
-  two: 2,
-  three: 3,
-  four: 4,
-  five: 5,
-  six: 6,
-  seven: 7,
-  eight: 8,
-  nine: 9,
-  ten: 10,
-  eleven: 11,
-  twelve: 12,
-  thirteen: 13,
-  fourteen: 14,
-  fifteen: 15,
-  twenty: 20,
-  thirty: 30,
-};
 const monthWords =
   /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|spring|summer|autumn|fall|winter|diwali|holi|christmas|new year)\b/gi;
 
@@ -61,10 +41,6 @@ function clip(text: string, max = 32) {
   const cut = value.slice(0, max - 1);
   const space = cut.lastIndexOf(" ");
   return `${(space > max * 0.5 ? cut.slice(0, space) : cut).replace(/[\s,;:·–-]+$/, "")}…`;
-}
-
-function count(word: string) {
-  return /^\d+$/.test(word) ? Number(word) : numberWords[word.toLowerCase()];
 }
 
 function timingChip(timing: string, today: string) {
@@ -227,15 +203,31 @@ function budgetChip(budget: string) {
   const rupee = /₹|\brs\b\.?|\binr\b|\brupees?\b/.test(text);
   const dollar = /\$|\busd\b|\bdollars?\b/.test(text);
   const yen = /¥|\byen\b|\bjpy\b/.test(text);
-  const lakh = text.match(
-    /(\d+(?:\.\d+)?)(?:\s*-\s*(\d+(?:\.\d+)?))?\s*(?:lakhs?|lacs?)\b(\+)?/,
-  );
+  // Parse both bounds before any single-amount shorthand can swallow one.
+  if (/\d.*(?:-|\bto\b).*\d/.test(text)) {
+    const range = text.match(
+      /^(?:₹|rs\.?|inr|\$|usd)?\s*([\d,]+(?:\.\d+)?)\s*(k|lakhs?|lacs?)?\s*(?:-|to)\s*(?:₹|rs\.?|inr|\$|usd)?\s*([\d,]+(?:\.\d+)?)\s*(k|lakhs?|lacs?)?(?=\s|$)/,
+    );
+    if (!range || yen || under || over) return budget;
+    const [, first, lowUnit, second, highUnit] = range;
+    const inRupees = rupee || /lac|lakh/.test(text);
+    if (inRupees === dollar || (lowUnit && !highUnit)) return budget;
+    const value = (digits: string, unit?: string) =>
+      Number(digits.replace(/,/g, "")) * (!unit ? 1 : unit === "k" ? 1_000 : 100_000);
+    const low = value(first, lowUnit ?? highUnit);
+    const high = value(second, highUnit);
+    if (!(low > 0 && high >= low) || !Number.isFinite(high)) return budget;
+    return inRupees
+      ? rupeeChip(low, high, "", "", suffix)
+      : dollarRange(low, high) + suffix;
+  }
+  const lakh = text.match(/(\d+(?:\.\d+)?)\s*(?:lakhs?|lacs?)\b(\+)?/);
   if (lakh)
     return rupeeChip(
       Number(lakh[1]) * 100_000,
-      lakh[2] ? Number(lakh[2]) * 100_000 : null,
+      null,
       under,
-      plus(lakh[3]),
+      plus(lakh[2]),
       suffix,
     );
   const thousand = text.match(/(\d+(?:\.\d+)?)\s*(?:k|thousand)\b(\+)?/);
@@ -245,12 +237,6 @@ function budgetChip(budget: string) {
     // A bare "50k" names no currency, so the chip names none either.
     const symbol = dollar ? "$" : yen ? "¥" : "";
     return `${under}${symbol}${thousand[1]}k${plus(thousand[2])}${suffix}`;
-  }
-  const range = text.match(/(?:\$|usd)\s*([\d,]+)\s*-\s*\$?\s*([\d,]+)/);
-  if (range) {
-    const [low, high] = [range[1], range[2]].map((part) => Number(part.replace(/,/g, "")));
-    if (low > 0 && high >= low)
-      return `${under}${dollarRange(low, high)}${plus()}${suffix}`;
   }
   const amount = text.match(
     /(₹|\brs\b\.?|\binr\b|\$|\busd\b|¥|\byen\b|\bjpy\b)\s*([\d,]+)(\+)?|([\d,]{4,})(\+)?\s*(₹|\brs\b\.?|\binr\b|\brupees?\b|\busd\b|\bdollars?\b|\byen\b|\bjpy\b)/,
