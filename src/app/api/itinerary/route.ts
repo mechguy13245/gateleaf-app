@@ -1,3 +1,6 @@
+import { reserveAI } from "@/lib/server/ai-credit";
+import type { Settle } from "@/lib/server/usage-store";
+import { StoreError } from "@/lib/server/db";
 import {
   ItineraryError,
   itineraryStatus,
@@ -100,6 +103,7 @@ async function readBody(req: Request) {
 }
 
 export async function POST(req: Request) {
+  let settle: Settle | undefined;
   let lease: string | undefined;
   try {
     if (!sameOrigin(req))
@@ -118,9 +122,13 @@ export async function POST(req: Request) {
         "itinerary_access",
       );
     lease = await acquirePlanning(planningNetwork(req));
+    settle = await reserveAI(req, "rewrite");
     const result = await rewriteItinerary(input, req.signal);
+    req.signal.throwIfAborted();
+    await settle(result.days.length > 0);
     return Response.json(result, { headers });
   } catch (error) {
+    await settle?.(false);
     if (error instanceof PlanningAdmissionError)
       return Response.json(
         {
@@ -133,6 +141,11 @@ export async function POST(req: Request) {
           status: error.status,
           headers: { ...headers, "Retry-After": String(error.retryAfter) },
         },
+      );
+    if (error instanceof StoreError)
+      return Response.json(
+        { error: error.message, code: "credit_check" },
+        { status: error.status, headers },
       );
     if (error instanceof ItineraryError)
       return Response.json(

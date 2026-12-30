@@ -57,12 +57,14 @@ function dayHeading(day: Day, index: number) {
 // Preview every proposed change; the traveler accepts or rejects each one
 // (GL-048). Hotels and contacts come only from confirmed stays.
 export function EmbassyReady({
+  username,
   trip,
   days,
   provider,
   close,
   apply,
 }: {
+  username?: string;
   trip: Trip;
   days: Day[];
   provider: string;
@@ -106,7 +108,11 @@ export function EmbassyReady({
       try {
         const response = await fetch("/api/itinerary", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "X-Gateleaf-User": encodeURIComponent(username ?? ""),
+            "Idempotency-Key": crypto.randomUUID(),
+          },
           body: JSON.stringify(request),
           signal: AbortSignal.any([ask.signal, AbortSignal.timeout(80_000)]),
         });
@@ -145,7 +151,7 @@ export function EmbassyReady({
       }
     })();
     return () => ask.abort();
-  }, [request, flagged, days, attempt]);
+  }, [request, flagged, days, attempt, username]);
 
   function stop() {
     controller.current?.abort();

@@ -129,7 +129,7 @@ export default function Schedule({ app }: { app: App }) {
   const [loading, setLoading] = useState("");
   const [exportError, setExportError] = useState("");
   // A snapshot, so a background save cannot restart or redirect the preview.
-  const [embassy, setEmbassy] = useState<{ trip: Trip; days: Day[] } | null>(
+  const [embassy, setEmbassy] = useState<{ trip: Trip; days: Day[]; username?: string } | null>(
     null,
   );
   const [provider, setProvider] = useState("the configured AI provider");
@@ -300,10 +300,10 @@ export default function Schedule({ app }: { app: App }) {
                 className="link"
                 id="schedule-embassy-link"
                 disabled={app.busy || !!loading}
-                onClick={() => setEmbassy({ trip: working, days })}
+                onClick={() => setEmbassy({ trip: working, days, username: app.workspace.user?.username })}
               >
                 <Stamp />
-                Make it embassy-ready
+                Make it embassy-ready{app.workspace.user && " · 1 credit per successful rewrite"}
               </button>
             )}
             {template.length > 0 && (
@@ -622,12 +622,13 @@ export default function Schedule({ app }: { app: App }) {
               Rewrites each day as one or two definite lines with {provider},
               and fills hotels and contacts from your confirmed stays, never
               from AI. You review every change first.
+              {app.workspace.user && " A successful rewrite costs 1 credit for the whole itinerary."}
             </p>
             <button
               className={(hint ? "primary " : "border-btn ") + styles.action}
               id="schedule-embassy"
               disabled={app.busy || !!loading}
-              onClick={() => setEmbassy({ trip: working, days })}
+              onClick={() => setEmbassy({ trip: working, days, username: app.workspace.user?.username })}
             >
               <Stamp />
               Make it embassy-ready
@@ -845,6 +846,7 @@ export default function Schedule({ app }: { app: App }) {
       )}
       {embassy && (
         <EmbassyReady
+          username={embassy.username}
           trip={embassy.trip}
           days={embassy.days}
           provider={provider}

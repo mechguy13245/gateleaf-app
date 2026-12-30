@@ -171,3 +171,17 @@ test("one click opens the exact credit pack without a review hop or a second che
   await page.reload();
   expect(requests).toEqual(["credit-100000-4998"]);
 });
+
+test("dismissing stop renewal leaves billing usable without reopening pricing",async({page})=>{
+  await page.route("**/api/billing/status",r=>r.fulfill({json:{signedIn:true,canManage:true,current:{planId:"starter",planName:"Starter",endsAt:"2027-02-01T12:00:00Z"},subscription:{status:"active",cancelAtPeriodEnd:false},creditBalance:0}}));
+  const methods:string[]=[];
+  await page.route("**/api/billing/portal",r=>{methods.push(r.request().method());return r.fulfill({json:{stopRenewal:true,subscriptionId:"fixture"}})});
+  page.on("dialog",d=>d.dismiss());
+  await page.goto("/#pricing");
+  const manage=page.getByRole("button",{name:"Manage billing"});
+  for(let attempt=1;attempt<=2;attempt++){
+    await Promise.all([page.waitForEvent("dialog"),manage.click()]);
+    await expect(manage).toBeEnabled();
+    expect(methods).toEqual(Array(attempt).fill("POST"));
+  }
+});

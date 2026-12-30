@@ -50,15 +50,17 @@ export function PricingContent({
   const [problem, setProblem] = useState("");
   const current = status ? status.current : preview?.current;
   const signedIn = status?.signedIn ?? Boolean(preview);
-  const balance = status ? status.creditBalance : preview?.creditBalance;
+  // The workspace preview predates any AI work in this tab.
+  const balance = status?.creditBalance;
 
   async function go(action: () => Promise<{ message: string } | null>) {
     if (busy) return;
     setBusy(true);
     setProblem("");
-    const failure = await action();
-    if (failure) {
-      setProblem(failure.message);
+    try {
+      const failure = await action();
+      if (failure) setProblem(failure.message);
+    } finally {
       setBusy(false);
     }
   }
@@ -87,7 +89,7 @@ export function PricingContent({
           <div className={styles.balanceText}>
             <strong>
               {balance === undefined
-                ? "Credit balance unavailable"
+                ? failed ? "Credit balance unavailable" : "Checking credits…"
                 : balance.toLocaleString("en-US") + " credits"}
             </strong>
             {current ? (
@@ -122,6 +124,11 @@ export function PricingContent({
           Your last renewal payment failed. Update your card in Manage billing.
         </p>
       )}
+      <p className={css.terms}>
+        Signed in, each successful plan or refinement, document or note review,
+        and itinerary rewrite costs 1 credit. Briefs and guest planning are free.
+        Credits are sold separately to active subscribers.
+      </p>
       <PricingTab
         startWithCredits={startWithCredits}
         credits={

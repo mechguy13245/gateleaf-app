@@ -114,6 +114,7 @@ function apply(id: number, event: PlanEvent) {
 export async function sendPlanRequest(
   body: Record<string, unknown>,
   signal: AbortSignal,
+  owner?: string,
 ): Promise<{ ok: boolean; result: Record<string, unknown> | null }> {
   const id = ++next;
   const streamed = body.mode === "plan";
@@ -126,6 +127,8 @@ export async function sendPlanRequest(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        "X-Gateleaf-User": encodeURIComponent(owner ?? ""),
+        "Idempotency-Key": crypto.randomUUID(),
         ...(streamed
           ? { Accept: "application/x-ndjson, application/json" }
           : {}),

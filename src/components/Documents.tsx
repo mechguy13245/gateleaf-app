@@ -581,7 +581,7 @@ const pausesQueue = (code: unknown, status: number) =>
   code === "reader_access" ||
   code === "reader_expired" ||
   code === "reader_busy" ||
-  [401, 409, 429].includes(status);
+  [401, 402, 409, 429].includes(status);
 const stopNote =
   "Your notes and selected files are unchanged. Retry when ready.";
 const secondsSince = (from = 0, to = Date.now()) =>
@@ -941,6 +941,7 @@ export default function Documents({
             method: "POST",
             headers: {
               "X-Gateleaf-User": encodeURIComponent(workspace.user.username),
+              "Idempotency-Key": crypto.randomUUID(),
             },
             body: form,
             signal: controller.signal,
@@ -1437,6 +1438,7 @@ export default function Documents({
                         </div>
                       </div>
                     )}
+                    {!planning && <small>Each successfully reviewed file or pasted note costs 1 credit.</small>}
                     <button
                       ref={reviewButton}
                       className="primary full"

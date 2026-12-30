@@ -13,6 +13,7 @@ import {
   signInGoogle,
 } from "../src/lib/server/auth";
 import { database, StoreError } from "../src/lib/server/db";
+import { billing } from "../src/lib/server/billing";
 import { handleWorkspace } from "../src/lib/store";
 import { newTrip } from "../src/lib/trip";
 import type { Reply } from "../src/lib/types";
@@ -156,6 +157,16 @@ test("Google erasure requires explicit confirmation and a fresh sign-in in this 
   const recent = await signInGoogle(request(), issuer, subject);
   await send(stale, erase, 403);
   assert.equal((await send(stale)).trips.length, 1);
+  const {store} = await billing();
+  const renewal = {
+    gateway: "dodo" as const, live: false, planId: "starter", customerId: "fixture",
+    subscriptionId: randomUUID(), userId: recent.user.id, status: "pending" as const,
+    cancelAtPeriodEnd: false, currentPeriodEnd: null, syncedAt: new Date().toISOString(),
+  };
+  await store.saveSubscription(renewal);
+  await send(recent, erase, 409);
+  assert.equal((await send(recent)).trips.length, 1);
+  await store.saveSubscription({...renewal, status: "cancelled", syncedAt: new Date(Date.now()+1).toISOString()});
   assert.equal((await send(recent, erase)).user, null);
   assert.equal((await send(stale)).user, null);
   assert.equal((await send(recent)).user, null);

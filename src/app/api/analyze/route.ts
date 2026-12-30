@@ -1,5 +1,8 @@
+import { prepareDocument } from "@/lib/ai/media";
+import { reserveAI } from "@/lib/server/ai-credit";
+import type { Settle } from "@/lib/server/usage-store";
 import {
-  readDocument,
+  readPreparedDocument,
   modelInfo,
   readerIssue,
   ExtractionError,
@@ -36,6 +39,7 @@ export async function POST(req: Request) {
       { error: "Choose a file under 4 MiB or paste a shorter note." },
       413,
     );
+  let settle: Settle | undefined;
   let lease: string | undefined;
   try {
     let form: FormData;
@@ -70,9 +74,18 @@ export async function POST(req: Request) {
             },
           }
         : { text: String(note).trim() };
-    const { extraction, textPages } = await readDocument(input, req.signal);
-    return json({ ...extractionSchema.parse(extraction), textPages });
+    const prepared = await prepareDocument(input, req.signal);
+    settle = await reserveAI(req, "review", user);
+    const { extraction, textPages } = await readPreparedDocument(
+      prepared,
+      req.signal,
+    );
+    const response = json({ ...extractionSchema.parse(extraction), textPages });
+    req.signal.throwIfAborted();
+    await settle(true);
+    return response;
   } catch (error) {
+    await settle?.(false);
     if (error instanceof StoreError)
       return json({ error: error.message }, error.status);
     if (error instanceof ExtractionError)
