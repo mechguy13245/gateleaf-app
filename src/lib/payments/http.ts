@@ -39,7 +39,7 @@ const startBody = z.object({ planId: z.string().min(1).max(40) }).strict();
 const checkoutId = z.uuid();
 const stopRenewalBody = z
   .object({
-    subscriptionId: z.string().regex(/^sub_[a-z0-9]+$/i),
+    subscriptionId: z.string().regex(/^(?:sub_[a-z0-9]+|mem_[a-z0-9_]+)$/i),
   })
   .strict();
 
