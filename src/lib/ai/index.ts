@@ -193,6 +193,13 @@ export async function extractDocument(
 }
 
 export async function readDocument(input: DocumentInput, signal?: AbortSignal) {
+  return readPreparedDocument(await prepareDocument(input, signal), signal);
+}
+
+export async function readPreparedDocument(
+  prepared: Prepared,
+  signal?: AbortSignal,
+) {
   const info = modelInfo();
   const { provider, model } = info;
   if (provider === "unknown")
@@ -202,7 +209,6 @@ export async function readDocument(input: DocumentInput, signal?: AbortSignal) {
       "reader_access",
     );
   try {
-    const prepared = await prepareDocument(input, signal);
     if (readerIssue(info) === "reader_expired")
       throw noAccess("reader_expired");
     signal?.throwIfAborted();

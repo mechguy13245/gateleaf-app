@@ -1,3 +1,4 @@
+import { safeTripTitle } from "../draft-privacy";
 import { randomBytes, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { tripSchema, type Action, type Reply, type Trip } from "../types";
@@ -169,7 +170,7 @@ async function issueInvite(row: RecordRow) {
       key,
       row.room,
       row.account,
-      encrypt("invite/" + key, readTrip(row).title),
+      encrypt("invite/" + key, safeTripTitle(readTrip(row).title)),
       Date.now() + day,
     );
   return token;
@@ -216,7 +217,8 @@ async function invitationFor(user: User | null, token: string) {
     id: invite.id,
     key,
     room: invite.room,
-    title: decrypt("invite/" + key, invite.title),
+    // Invitations issued before title filtering may still be valid.
+    title: safeTripTitle(decrypt("invite/" + key, invite.title)),
     organizer: decrypt("user/" + invite.account, invite.name),
     shares: Boolean(invite.shared),
   };

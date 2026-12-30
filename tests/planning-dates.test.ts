@@ -127,3 +127,11 @@ test("short labels read like a person wrote them", () => {
   );
   assert.equal(formatTripDates({ start: "2027-05-01", end: "2027-05-01" }), "1 May 2027");
 });
+
+test("parenthetical alternatives and uncertainty leave the duration open", () => {
+  for (const timing of ["3–13 April 2027 (tentative)", "3–13 April 2027 (or May)"]) {
+    assert.equal(parseTripDates(timing, today), null);
+    assert.equal(completeDateDuration({ ...empty(), timing }, today).duration, "");
+    assert.equal(completeDateDuration({ ...empty(), timing, duration: "9 days" }, today).duration, "9 days");
+  }
+});

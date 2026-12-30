@@ -917,6 +917,24 @@ On 29 December 2026 the user set the checkout prices to $999, $2,999 and $4,998 
 
 On 29 December 2026 the user requested production rollout. An active subscriber can buy a pack when billing reports an eligible provider for that offer. An unavailable pack shows its price without a purchase button. Dodo approved `app.gateleaf.org` and hosts the first two packs. Gateleaf retains the $4,998 checkout amount and waits for an eligible live gateway for the largest pack. The browser suite covers that unavailable state and the one-click flow with an eligible gateway. This extends GL-108.
 
-## GL-110 — Set credit checkout prices within the Dodo limit
+## GL-110 — Spend one credit per successful signed-in AI task
+
+On 30 December 2026 the user selected one credit per successful signed-in plan, document review or itinerary rewrite after the pstack review found that purchased balances had no use. This extends GL-109 and supersedes the earlier balance-only behavior. Existing balances and purchase eligibility carry forward. A refinement counts as one plan, each reviewed input counts separately, and a rewrite with any usable changes costs one credit for the preview. Briefs, guest use and failed tasks remain free.
+
+Implemented locally in the AI routes and Gateleaf billing stores. The [operating procedure](payments.md#ai-credit-use) defines completion, retries, holds and reversals. The [usage tests](../tests/usage.test.ts) exercise the final credit under contention in memory and PGlite, replay, release, live/test separation, free briefs, streamed plans, document validation and empty rewrites. The hosted migration and live acceptance are outstanding.
+
+## GL-111 — Preserve access until billing is settled
+
+On 30 December 2026 the user requested fixes for the pstack account deletion and cancellation findings. An unresolved renewal or checkout must leave the traveller able to manage billing. After password or Google verification, check billing before erasure and serialize new checkout reservations against the same workspace transaction. A confirmed cancellation at period end allows deletion. Show a support path when the ledger is unavailable or checkout remains unresolved. Dismissing a renewal prompt restores the button. This amends the account deletion workflow and retains GL-090 billing management. Implemented locally with coverage in the usage, Google identity and pricing browser tests. No provider setting changed.
+
+## GL-112 — Protect names and consent across views
+
+On 30 December 2026 the user requested fixes for trip name exposure and stale analytics consent. Extend GL-022 and GL-041 to filter separately edited titles in tab recovery, invitations and accepted copies, including old cached values. Keep the owner's original in the private workspace. Both sites check consent and visitor identity for each event and recognize the current gateway and offer catalog. The tab recovery, store and browser analytics tests cover old titles, opt-out, fresh opt-in and unknown values. Implemented locally.
+
+## GL-113 — Keep the traveller's stated range and trip length
+
+On 30 December 2026 the user requested fixes to the planning review. Extend GL-028 and the plan checks to recognize written and hyphenated lengths, permit a complete validated day replacement for count errors, preserve uncertainty in parenthetical dates, and show both bounds of supported budget ranges. Leave unrecognized ranges in the traveller's words. The 21-day outline cap stays. Implemented locally and exercised by date, brief, plan-check and mocked planning-engine tests. Live model verification remains separate.
+
+## GL-114 — Set credit checkout prices within the Dodo limit
 
 On 30 December 2026 the user requested $999, $1,999 and $2,999 USD for 10,000, 50,000 and 100,000 credits across all three apps. Display and checkout share one price. New identifiers preserve earlier receipts. Dodo verified all three production quotes, and the browser tests cover one-click purchase and a missing gateway. This supersedes the prices in GL-108 and retains GL-109’s eligibility checks.

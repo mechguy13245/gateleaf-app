@@ -23,8 +23,21 @@ records why Gateleaf sells the same plans as the other two apps.
 Prices are in **US dollars only**. Checkout sends `billing_currency: USD`,
 turns off currency selection and discount codes, and every payment is read back
 from Dodo and checked for USD and the exact plan amount before the plan turns
-on. Tax may be added on top by Dodo as merchant of record. A paid plan is shown
-in the pricing dialog; it does not yet unlock or limit any Gateleaf feature.
+on. Tax may be added on top by Dodo as merchant of record. Active subscribers can buy separate credit packs. The monthly price does not include a credit grant.
+
+## AI credit use
+
+Apply [the usage migration](../supabase/migrations/202612300001_gateleaf_ai_usage.sql) after the billing migration and **before deploying this app**. It runs under the migration administrator. Only the billing role needs runtime table access. Existing grants, receipts, offers and prices stay intact. There is no retroactive charge. Check the balance in Pricing before and after a synthetic request in test mode.
+
+- A signed-in traveller spends one credit for each completed plan or refinement, each successfully reviewed file or pasted note, and each itinerary rewrite that returns one or more usable changes. A rewrite is charged once for the preview, regardless of how many days the traveller accepts.
+- Guest planning and guest rewrites remain free. Collecting a brief, manual edits, local cleanup and export do not spend credits. The sign-in requirement for document review remains. A signed-in traveller without an available credit gets HTTP 402 before inference. A subscription is required to buy a pack. Previously purchased credits remain usable after cancellation.
+- Each request reserves one credit. Provider retries and outline repairs share the same reservation. Failure or cancellation before completion releases the hold. An abandoned hold expires after three minutes. The available balance subtracts completed charges and unexpired holds from unrevoked grants in the same billing mode. A reversal can leave past use above grants. The displayed balance bottoms out at zero.
+- A client can reuse the same UUID v4 in the Idempotency-Key header for a transport retry. Active and completed duplicates return HTTP 409. A new explicit submission has a new key. A lost response after server completion may still have incurred a charge. The ledger records no AI output to replay.
+- For local testing use the isolated fixtures in [usage.test.ts](../tests/usage.test.ts). Test-mode balances in local memory reset on restart. Do not give a hosted deployment a memory fallback.
+
+## Account closure
+
+The deletion form directs subscribers to Pricing and Manage billing. The server checks the billing ledger after reauthentication. It blocks deletion for open checkouts, potentially renewing subscriptions and paid periods missing their subscription. A confirmed stop at period end permits deletion. A failed lookup leaves the workspace intact. For an unresolved checkout, verify the provider status and reconcile it before retrying deletion. Contact team@helion.agency for assistance. Deleting a workspace removes access to the remaining balance and does not erase accounting records.
 
 ## Flow
 

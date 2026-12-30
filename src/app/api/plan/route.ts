@@ -1,3 +1,6 @@
+import { reserveAI } from "@/lib/server/ai-credit";
+import type { Settle } from "@/lib/server/usage-store";
+import { StoreError } from "@/lib/server/db";
 import {
   assertPlanningContextComplete,
   assertPlanningPrivacy,
@@ -126,11 +129,13 @@ function streamPlan(
   req: Request,
   input: Awaited<ReturnType<typeof readPlanningRequest>>,
   lease: string,
+  settle: Settle,
 ) {
   const encoder = new TextEncoder();
   const stop = new AbortController();
   const disconnect = () => stop.abort();
-  req.signal.addEventListener("abort", disconnect, { once: true });
+  if (req.signal.aborted) disconnect();
+  else req.signal.addEventListener("abort", disconnect, { once: true });
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
       let open = true;
@@ -150,14 +155,23 @@ function streamPlan(
           input.context,
           send,
         );
+        stop.signal.throwIfAborted();
+        await settle(true);
         send({ type: "plan", plan });
       } catch (error) {
+        await settle(false);
         const failure =
-          error instanceof PlanningError
-            ? error
-            : new PlanningError(
-                "The planner is temporarily unavailable. Your request is still here; try again in a moment.",
-              );
+          error instanceof StoreError
+            ? {
+                status: error.status,
+                code: "credit_check",
+                message: error.message,
+              }
+            : error instanceof PlanningError
+              ? error
+              : new PlanningError(
+                  "The planner is temporarily unavailable. Your request is still here; try again in a moment.",
+                );
         send({
           type: "error",
           status: failure.status,
@@ -192,6 +206,7 @@ function streamPlan(
 }
 
 export async function POST(req: Request) {
+  let settle: Settle | undefined;
   let lease: string | undefined;
   let streaming = false;
   try {
@@ -216,10 +231,12 @@ export async function POST(req: Request) {
       const brief = await preparePlanningBrief(input.prompt, req.signal);
       return Response.json({ brief }, { headers });
     }
+    settle = await reserveAI(req, "plan");
     if (wantsStream(req)) {
       // The stream releases the lease when the plan finishes or stops.
+      const response = streamPlan(req, input, lease, settle);
       streaming = true;
-      return streamPlan(req, input, lease);
+      return response;
     }
     const plan = await planJourney(
       input.prompt,
@@ -227,8 +244,11 @@ export async function POST(req: Request) {
       input.previousPlan,
       input.context,
     );
+    req.signal.throwIfAborted();
+    await settle(true);
     return Response.json({ plan }, { headers });
   } catch (error) {
+    await settle?.(false);
     if (error instanceof PlanningAdmissionError)
       return Response.json(
         { error: error.message, code: "planning_limit" },
@@ -236,6 +256,11 @@ export async function POST(req: Request) {
           status: error.status,
           headers: { ...headers, "Retry-After": String(error.retryAfter) },
         },
+      );
+    if (error instanceof StoreError)
+      return Response.json(
+        { error: error.message, code: "credit_check" },
+        { status: error.status, headers },
       );
     if (error instanceof PlanningError)
       return Response.json(

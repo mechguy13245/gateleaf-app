@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
 import { CREDIT_PACKS, definePlans, receiptedCreditPack } from "../../catalog";
+import { billingRoutes } from "../../http";
 import { MemoryBillingStore } from "../../memory-store";
 import { BillingService } from "../../service";
 import { WebhookSignatureError } from "../../standard-webhooks";
@@ -77,7 +78,11 @@ function fixture() {
         return Response.json(responses.checkout);
       case "/api/v1/payments/pay_fixture": return Response.json(responses.payment);
       case "/api/v1/payments": return Response.json({ data: responses.payments(), page_info: { has_next_page: false } });
-      case "/api/v1/memberships/mem_fixture": return Response.json(responses.membership);
+      case "/api/v1/memberships/mem_fixture":
+        if (input.method === "PATCH") {
+          responses.membership.cancel_at_period_end = JSON.parse(requests.at(-1)!.body!).cancel_at_period_end;
+        }
+        return Response.json(responses.membership);
       default: assert.fail(`Unexpected Whop call: ${url.pathname}`);
     }
   };
@@ -217,4 +222,29 @@ test("Whop routing honors the account limit without losing a variant's receipt m
   assert.equal(gateway.canStartCheckout(CREDIT_PACKS[2]), false);
   assert.equal(gateway.productId(CREDIT_PACKS[1]), "plan_large");
   assert.equal(gateway.productId(receiptedCreditPack("credit-50000")!), "plan_retired");
+});
+
+test("Whop portal stops renewal only for the account's membership and keeps the paid month", async () => {
+  const { service, start, responses } = fixture();
+  const checkout = await start();
+  await service.confirmCheckout(tags.user_id, checkout.checkoutId);
+  const origin = "https://app.vidlash.si";
+  const { portal } = billingRoutes({
+    service: async () => service,
+    user: async () => ({ id: tags.user_id }),
+    origin: () => origin,
+  });
+  const url = origin + "/api/billing/portal";
+  const management = await portal.POST(new Request(url, { method: "POST" }));
+  assert.deepEqual(await management.json(), { stopRenewal: true, subscriptionId: "mem_fixture" });
+  const cancel = (subscriptionId: string) => portal.DELETE(new Request(url, {
+    method: "DELETE",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ subscriptionId }),
+  }));
+  assert.equal((await cancel("mem_other")).status, 404);
+  assert.equal(responses.membership.cancel_at_period_end, false);
+  assert.equal((await cancel("mem_fixture")).status, 200);
+  assert.equal(responses.membership.cancel_at_period_end, true);
+  assert.equal((await service.status(tags.user_id)).current?.endsAt, endsAt);
 });

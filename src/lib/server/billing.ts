@@ -5,13 +5,13 @@ import {
   billingStorage,
   gatewaysFromEnv,
   definePlans,
-  MemoryBillingStore,
   nodePgClient,
-  PostgresBillingStore,
   type BillingLog,
   BillingService,
 } from "@/lib/payments";
 import { currentUser, expectedOrigin, GATELEAF_APP_ORIGIN } from "./auth";
+import { LocalBillingStore, HostedBillingStore } from "./usage-store";
+import { StoreError } from "./db";
 import { postgresConnectionOptions } from "./postgres-config";
 
 // Gateleaf's wiring of the shared payments core (src/lib/payments). Billing
@@ -30,12 +30,23 @@ const log: BillingLog = (level, message, details) =>
     details ?? {},
   );
 
+type GateleafStore = LocalBillingStore | HostedBillingStore;
+class GateleafBilling extends BillingService {
+  declare readonly store: GateleafStore;
+  constructor(
+    options: ConstructorParameters<typeof BillingService>[0] & {
+      store: GateleafStore;
+    },
+  ) {
+    super(options);
+  }
+}
 const state = globalThis as typeof globalThis & {
-  gateleafBilling?: Promise<BillingService>;
-  gateleafBillingMemory?: MemoryBillingStore;
+  gateleafBilling?: Promise<GateleafBilling>;
+  gateleafBillingMemory?: LocalBillingStore;
 };
 
-async function build(): Promise<BillingService> {
+async function build(): Promise<GateleafBilling> {
   const storage = billingStorage();
   if (storage === "unavailable") {
     throw new BillingError(
@@ -47,7 +58,7 @@ async function build(): Promise<BillingService> {
   let store;
   if (storage === "memory") {
     // Local runs only; billing rows reset when the server restarts.
-    store = state.gateleafBillingMemory ??= new MemoryBillingStore();
+    store = state.gateleafBillingMemory ??= new LocalBillingStore();
   } else {
     const { Pool } = await import("pg");
     const pool = new Pool({
@@ -65,9 +76,9 @@ async function build(): Promise<BillingService> {
     pool.on("error", () => {
       /* Request failures are reported per request; no connection strings in logs. */
     });
-    store = new PostgresBillingStore(nodePgClient(pool), "gateleaf");
+    store = new HostedBillingStore(nodePgClient(pool));
   }
-  return new BillingService({
+  return new GateleafBilling({
     app: "gateleaf",
     checkoutHost: new URL(GATELEAF_APP_ORIGIN).hostname,
     plans: GATELEAF_PLANS,
@@ -79,7 +90,7 @@ async function build(): Promise<BillingService> {
 }
 
 /** The configured billing service, created once per server instance. */
-export function billing(): Promise<BillingService> {
+export function billing(): Promise<GateleafBilling> {
   return (state.gateleafBilling ??= build().catch((error: unknown) => {
     delete state.gateleafBilling;
     throw error;
@@ -107,3 +118,19 @@ export const billingHandlers = billingRoutes({
   portalReturnPath: "/#pricing",
   log,
 });
+
+export async function requireSettledBilling(id: string) {
+  try {
+    const service = await billing();
+    if (!(await service.store.pendingBilling(id))) return;
+  } catch {
+    throw new StoreError(
+      503,
+      "We couldn’t verify your billing. Your account is still open. Try again or email team@helion.agency for deletion.",
+    );
+  }
+  throw new StoreError(
+    409,
+    "Stop renewal in Pricing → Manage billing and resolve any pending checkout before deleting your account. For help with deletion, email team@helion.agency.",
+  );
+}

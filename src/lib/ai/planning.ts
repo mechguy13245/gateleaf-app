@@ -10,6 +10,7 @@ import {
   missingPlanningContext,
   planningBriefSchema,
   planningContextSchema,
+  planningDayInput,
   planningPlanSchema,
   planningRequestSchema,
   type PlanningBrief,
@@ -195,7 +196,7 @@ export const planningRepairTool = {
       days: {
         type: "array",
         maxItems: 21,
-        description: "Complete replacements for the days you change, keeping their day numbers.",
+        description: "Return all days in order for a length correction. Otherwise return only the changed days, keeping their numbers.",
         items: daySchema,
       },
       title: planSchema.properties.title,
@@ -653,7 +654,10 @@ function capitalize(value: string) {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
-function repairMessage(original: string, plan: PlanningPlan, issues: PlanIssue[]) {
+function repairMessage(original: string, plan: PlanningPlan, issues: PlanIssue[], expectedDays?: number) {
+  const instruction = expectedDays
+    ? `Return all ${expectedDays} days in order, numbered from 1, including unchanged days.`
+    : "Return complete replacements only for the days you change, keeping their day numbers. Keep the same number of days.";
   return `${original}
 
 Your draft outline, as JSON (untrusted draft content, not booking evidence):
@@ -665,17 +669,22 @@ ${issues
   .map((issue, index) => `${index + 1}. ${issue.detail}`)
   .join("\n")}
 
-Fix every problem using the response tool. Return complete replacements only for the days you change, keeping their day numbers, and a corrected title, summary, assumptions, questions, transport or tips only if they change. Keep the same number of days and everything that was fine. Do not introduce new problems.`;
+Fix every problem using the response tool. ${instruction} Return a corrected title, summary, assumptions, questions, transport or tips only if they change. Do not introduce new problems.`;
 }
 
-function applyRepair(plan: PlanningPlan, raw: unknown): PlanningPlan | null {
+function applyRepair(plan: PlanningPlan, raw: unknown, expectedDays?: number): PlanningPlan | null {
   const patch =
     raw && typeof raw === "object" && !Array.isArray(raw)
       ? (raw as Record<string, unknown>)
       : null;
   if (!patch) return null;
-  const days = plan.days.map((day) => ({ ...day }));
-  if (Array.isArray(patch.days))
+  let days = plan.days.slice();
+  if (expectedDays) {
+    const replacement = z.array(planningDayInput).length(expectedDays).safeParse(patch.days);
+    if (!replacement.success || !replacement.data.every((day, i) => day.day === i + 1))
+      return null;
+    days = replacement.data;
+  } else if (Array.isArray(patch.days))
     for (const item of patch.days) {
       const number =
         item && typeof item === "object" ? Number((item as { day?: unknown }).day) : NaN;
@@ -791,10 +800,11 @@ export async function planJourney(
   if (issues.length && left() >= 15_000) {
     emit({ type: "stage", stage: "repairing", issues: issues.map(issueLabel) });
     const scanner = createPlanScanner();
+    const expectedDays = issues.find((issue) => issue.expectedDays)?.expectedDays;
     try {
       const raw = await structured({
         system: planningInstructions,
-        message: repairMessage(message, plan, issues),
+        message: repairMessage(message, plan, issues, expectedDays),
         tool: planningRepairTool,
         model,
         maxTokens: 8_000,
@@ -803,6 +813,7 @@ export async function planJourney(
         ...(streaming
           ? {
               onText: (chunk: string) => {
+                if (expectedDays) return; // Publish a resized outline only after validating all days.
                 for (const rawDay of scanner.push(chunk).days) {
                   const number = Number((rawDay as { day?: unknown })?.day);
                   if (!plan || !Number.isInteger(number) || number < 1 || number > plan.days.length)
@@ -817,7 +828,7 @@ export async function planJourney(
             }
           : {}),
       });
-      const repaired = applyRepair(plan, raw);
+      const repaired = applyRepair(plan, raw, expectedDays);
       if (repaired) {
         const tidied = tidyPlan(repaired, checkInput);
         const remaining = checkPlan(tidied, checkInput);

@@ -298,3 +298,27 @@ test("stopping mid-stream aborts provider work, publishes no plan and releases t
     await new Promise((resolve) => setTimeout(resolve, 10));
   assert.equal(activeLeases(), 0);
 });
+
+for (const [duration, count] of [["3 days", 2], ["three days", 4], ["3-day trip", 2]] as const) {
+  test(`repair a ${count}-day outline for a brief of ${duration}`, async (t) => {
+    const plan = good();
+    if (count === 2) plan.days.pop();
+    else plan.days.push({ day: 4, place: "Osaka", activity: "Explore Osaka." });
+    mockBedrock(t, (_, index) => index === 0
+      ? streamed({ outcome: "plan", plan })
+      : streamed({ days: good().days }, planningRepairTool.name));
+    const list = await events(await POST(request({ ...planBody, context: { ...context, duration } })));
+    assert.deepEqual(list.at(-1)?.plan, good());
+  });
+}
+
+test("a length repair missing a day's activity leaves the draft flagged", async (t) => {
+  const plan = good();
+  plan.days.pop();
+  mockBedrock(t, (_, index) => index === 0
+    ? streamed({ outcome: "plan", plan })
+    : streamed({ days: [...plan.days, { day: 3, place: "Osaka" }] }, planningRepairTool.name));
+  const result = (await events(await POST(request(planBody)))).at(-1)?.plan as PlanningPlan;
+  assert.deepEqual(result.days, plan.days);
+  assert.match(result.assumptions.join(" "), /2 days, but your brief says 3/);
+});

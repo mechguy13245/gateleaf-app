@@ -216,6 +216,7 @@ export default function Planner({
           request.signal,
           AbortSignal.timeout(action === "brief" ? 35000 : 95000),
         ]),
+        owner,
       );
       if (!ok)
         throw Error(
@@ -327,6 +328,7 @@ export default function Planner({
     : [];
   const disclosures = (
     <div className={styles.disclosures}>
+      {app.workspace.user && <small>Briefs are free. Each successful plan or refinement costs 1 credit.</small>}
       <small id="planning-storage" className="muted">
         {privateDraft({ ...app.trip, intake: undefined })
           ? "Private identifiers were detected. This unfinished text stays in the current page; remove them before saving, reloading or planning."
@@ -772,6 +774,7 @@ export default function Planner({
               onSubmit={(event) => void plan("refine", event)}
             >
               <h3>Rework this plan</h3>
+              {app.workspace.user && <small>1 credit per successful refinement.</small>}
               <p>
                 Tell us what to change and we’ll keep the rest.
                 {outline.questions.length

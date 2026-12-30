@@ -11,7 +11,8 @@ import {
   issueRecoveryCode,
   resetPassword,
 } from "./server/auth";
-import { rateLimit, StoreError } from "./server/db";
+import { requireSettledBilling } from "./server/billing";
+import { rateLimit, StoreError, transaction } from "./server/db";
 import {
   eraseAccount,
   mutate,
@@ -183,7 +184,10 @@ export async function handleWorkspace(req: Request) {
           throw new StoreError(400, "Enter your Gateleaf password.");
         await verifyPassword(req, user, input.password);
       }
-      await eraseAccount(user);
+      await transaction(async () => {
+        await requireSettledBilling(user.id);
+        await eraseAccount(user);
+      });
       return json(await workspace(null), 200, await signOut(req));
     }
     if (

@@ -13,11 +13,13 @@ export function CheckoutStart({
   login,
   resuming,
   confirm = false,
+  manageHref = "/billing",
 }: {
   selected: string;
   login: string;
   resuming: boolean;
   confirm?: boolean;
+  manageHref?: string;
 }) {
   const pack = CREDIT_PACKS.find((item) => item.id === selected);
   const offer = pack ?? MONTHLY_PLANS.find((plan) => plan.key === selected);
@@ -105,7 +107,7 @@ export function CheckoutStart({
           </a>
         )}
         <footer className={css.checkoutFooter}>
-          <Link href={confirm && !mustManage ? "/billing/credits" : "/billing"}><ArrowLeft size={16} aria-hidden="true" />{mustManage ? "Go to billing" : confirm ? "Back to credit packs" : "Back to plans"}</Link>
+          <Link href={mustManage ? manageHref : confirm ? "/billing/credits" : "/billing"}><ArrowLeft size={16} aria-hidden="true" />{mustManage ? "Go to billing" : confirm ? "Back to credit packs" : "Back to plans"}</Link>
           {problem && <a href="mailto:team@helion.agency">Billing support</a>}
         </footer>
       </section>

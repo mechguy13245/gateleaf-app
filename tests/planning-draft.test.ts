@@ -364,3 +364,24 @@ test("unambiguous dates supply inclusive length without replacing an explicit ch
   assert.equal(calendarDays("next spring"), null);
   assert.equal(calendarDays("2027-01-01 to 2027-02-01"), 32);
 });
+
+test("trip names stay safe in new and legacy tab drafts without losing notes", () => {
+  const storage = memory();
+  const trip = {
+    ...newTrip("Japan PNR: DEMO42"),
+    intake: { notes: "Tokyo", reviewRequested: false },
+  };
+  keepDraft(storage, trip, null, "Documents", 100);
+  assert.doesNotMatch(storage.getItem(recoveryKey)!, /DEMO42/);
+  assert.equal(recoverDraft(storage, guest, 101)?.trip.title, "Japan [hidden]");
+  const legacy = JSON.parse(storage.getItem(recoveryKey)!);
+  legacy.trip.title = trip.title;
+  storage.setItem(recoveryKey, JSON.stringify(legacy));
+  const restored = recoverDraft(storage, guest, 102)!;
+  assert.equal(restored.trip.title, "Japan [hidden]");
+  assert.equal(restored.trip.intake?.notes, "Tokyo");
+  assert.doesNotMatch(storage.getItem(recoveryKey)!, /DEMO42/);
+  assert.equal(recoverDraft(storage, guest, 100 + recoveryLifetime), undefined);
+  keepDraft(storage, { ...trip, title: "Spring in Kyoto" }, null, "Plan", 100);
+  assert.equal(recoverDraft(storage, guest, 101)?.trip.title, "Spring in Kyoto");
+});

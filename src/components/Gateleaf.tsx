@@ -85,6 +85,7 @@ import Checks from "./Checks";
 import Schedule from "./Schedule";
 import { People, Filing, InvitationPreview } from "./People";
 import Pricing from "./Pricing";
+import { useBillingStatus } from "@/lib/payments/client";
 import { useBillingPreview } from "./useBillingPreview";
 import AccountDialog from "./AccountDialog";
 import {
@@ -274,6 +275,7 @@ export default function Gateleaf() {
     (result: string, username?: string) => Promise<void>
   >(async () => {});
   const active = workspace.user;
+  const deletionBilling = useBillingStatus(dialog === "erase");
   const billingPreview = useBillingPreview(active?.username);
   const [showPacks, setShowPacks] = useState(false);
   const expiry = selected ? workspace.expires?.[selected.id] : undefined;
@@ -1739,6 +1741,20 @@ export default function Gateleaf() {
           <p>
             All saved documents, filing records and access for this account will
             be removed. Other travelers keep their own copies.
+          </p>
+          <p>
+            {deletionBilling.failed
+              ? "We couldn’t check renewal status. "
+              : deletionBilling.status?.subscription?.cancelAtPeriodEnd
+                ? "Renewal is already stopped. "
+                : deletionBilling.status?.subscription?.status === "active"
+                  ? "Your plan renews automatically. "
+                  : ""}
+            Stop renewal and resolve pending payments before deleting your account.
+            You will lose access to any remaining credits.{" "}
+            <button type="button" className="link" disabled={busy || googlePending}
+              onClick={() => open("pricing")}>Manage billing</button>{" "}
+            or <a href="mailto:team@helion.agency">request deletion by email</a>.
           </p>
           {active?.provider === "google" && (
             <>

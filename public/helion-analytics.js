@@ -16,17 +16,12 @@
     write("helion_analytics_optout", "1", 31_536_000);
     write(visitorCookie, "", 0);
     write(sessionCookie, "", 0);
+    return;
   }
   if (preference === "on") write("helion_analytics_optout", "", 0);
-  if (read("helion_analytics_optout") || navigator.globalPrivacyControl || navigator.doNotTrack === "1") return;
   if (!crypto.randomUUID) return;
 
   const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
-  const persisted = read(visitorCookie);
-  const visitor = uuid.test(persisted ?? "") ? persisted : crypto.randomUUID();
-  // Share the anonymous visitor ID only between a product's own custom subdomains.
-  if (!persisted || persisted !== visitor) write(visitorCookie, visitor, 7_776_000);
-
   const pages = new Set([
     "/", "/account", "/billing", "/billing/start", "/billing/return", "/company", "/error",
     "/forgot-password", "/login", "/pricing", "/privacy", "/privacy-policy", "/refunds",
@@ -49,9 +44,13 @@
     "gateway_unavailable", "active_plan_required", "already_subscribed", "other_checkout",
     "billing_error", "billing_unavailable", "network_error",
   ]);
+  const creditOffers = new Set([
+    "credit-100", "credit-500", "credit-1000", "credit-50000", "credit-100000",
+    "credit-10000", "credit-50000-1999", "credit-100000-2999", "credit-50000-2999", "credit-100000-4998",
+  ]);
   const offer = (value) => typeof value === "string" ?
     value.match(/(?:^|-)(starter|business|enterprise)$/)?.[1] ??
-      (/^credit-(100|500|1000)$/.test(value) ? value : undefined) : undefined;
+      (creditOffers.has(value) ? value : undefined) : undefined;
   function pathname() {
     const path = location.pathname.replace(/\/$/, "") || "/";
     if (pages.has(path)) return path;
@@ -66,7 +65,12 @@
     return tabs.has(key) ? key : undefined;
   }
   function capture(event, data = {}) {
-    if (!events.has(event)) return;
+    // Another tab can revoke consent or replace the visitor ID on a new opt-in.
+    if (!events.has(event) || navigator.globalPrivacyControl || navigator.doNotTrack === "1" ||
+        read("helion_analytics_optout")) return;
+    const persisted = read(visitorCookie);
+    const visitor = uuid.test(persisted ?? "") ? persisted : crypto.randomUUID();
+    if (persisted !== visitor) write(visitorCookie, visitor, 7_776_000);
     const path = pathname();
     const storedSession = read(sessionCookie);
     const session = uuid.test(storedSession ?? "") ? storedSession : crypto.randomUUID();
@@ -79,7 +83,7 @@
       $referrer: referrer, view: tab(),
       ...(plan ? { offer: plan, purchase_type: plan.startsWith("credit-") ? "credits" : "subscription" } : {}),
       ...(checkoutCodes.has(data.reason) ? { reason: data.reason } : {}),
-      ...(["dodo", "razorpay", "cashfree"].includes(data.gateway) ? { gateway: data.gateway } : {}),
+      ...(["dodo", "razorpay", "cashfree", "kelviq", "whop"].includes(data.gateway) ? { gateway: data.gateway } : {}),
     };
     void fetch("https://us.i.posthog.com/i/v0/e/", {
       method: "POST", mode: "no-cors", credentials: "omit", keepalive: true,
