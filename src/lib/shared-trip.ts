@@ -1,3 +1,4 @@
+import { safeTripTitle } from "./draft-privacy";
 import { checkPrivacy } from "./ai/redaction";
 import { makeDays, reopenTasks } from "./trip";
 import { staysFor, validDate, withStays } from "./stays";
@@ -34,7 +35,7 @@ export function shareTrip(trip: Trip, from: string): SharedTrip {
   }
   return {
     from,
-    title: clean(trip.title, 120),
+    title: safeTripTitle(trip.title).slice(0, 120),
     ...(plan
       ? {
           // The outline only. The summary and assumptions restate the

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { tripSchema, type Trip, type Workspace } from "./types";
 import { newTrip } from "./trip";
-import { privateDraft } from "./draft-privacy";
+import { privateDraft, safeTripTitle } from "./draft-privacy";
 
 export const recoveryKey = "gateleaf.intake-draft.v1";
 export const recoveryLifetime = 24 * 60 * 60 * 1000;
@@ -49,7 +49,7 @@ export function keepDraft(
       section,
       trip: {
         id: trip.id,
-        title: trip.title,
+        title: safeTripTitle(trip.title),
         version: trip.version,
         planning: trip.planning,
         intake: trip.intake,
@@ -79,6 +79,12 @@ export function recoverDraft(
       storage.removeItem(recoveryKey);
       return;
     }
+    // Upgrade old tab records without extending their recovery window.
+    const title = safeTripTitle(value.trip.title);
+    if (title !== value.trip.title) {
+      value.trip.title = title;
+      storage.setItem(recoveryKey, JSON.stringify(value));
+    }
     const saved = workspace.trips.find((t) => t.id === value.trip.id);
     // Never resurrect a deleted/expired saved trip or overwrite a newer server copy.
     if (!saved && value.trip.version > 0) {
@@ -88,7 +94,11 @@ export function recoverDraft(
     if (saved && saved.version > value.trip.version)
       return { trip: saved, section: value.section };
     return {
-      trip: { ...(saved ?? newTrip()), ...value.trip } as Trip,
+      trip: {
+        ...(saved ?? newTrip()),
+        ...value.trip,
+        title: saved?.title ?? title,
+      },
       section: value.section,
     };
   } catch {

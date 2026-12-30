@@ -5,7 +5,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { GET, POST } from "../src/app/api/workspace/route";
-import { database } from "../src/lib/server/db";
+import { database, digest, encrypt } from "../src/lib/server/db";
 import { requireUser, sameOrigin } from "../src/lib/store";
 import { copySharedTrip, shareTrip } from "../src/lib/shared-trip";
 import { tripSchema, type Reply, type Trip } from "../src/lib/types";
@@ -912,4 +912,26 @@ test("every save recomputes retention from the trip dates without shortening a c
   assert.ok(undated.expires![id] >= before + 90 * 86400000);
   assert.ok(undated.expires![id] <= Date.now() + 90 * 86400000);
   assert.equal(undated.retention![id], "undated");
+});
+
+test("new and legacy invitation titles hide references in previews and accepted copies", async () => {
+  const owner = await register("TitleOwner");
+  const guest = await register("TitleGuest");
+  for (const legacy of [false, true]) {
+    const trip = { ...fixture(), title: "Japan PNR: DEMO42" };
+    await request(owner, { action: "save", trip });
+    const { token } = await request(owner, { action: "invite", tripId: trip.id });
+    if (legacy) {
+      const key = digest("invite", token!);
+      database()
+        .prepare("UPDATE invitations SET title=? WHERE digest=?")
+        .run(encrypt("invite/" + key, trip.title), key);
+    }
+    const preview = await request({ cookie: "" }, { action: "previewInvite", token });
+    assert.equal(preview.invitation?.title, "Japan [hidden]");
+    const joined = await request(guest, { action: "accept", token });
+    assert.equal(joined.trips.find((t) => t.id === trip.id)?.title, "Japan [hidden]");
+    assert.doesNotMatch(JSON.stringify(joined), /DEMO42/);
+    assert.equal((await request(owner)).trips.find((t) => t.id === trip.id)?.title, trip.title);
+  }
 });
