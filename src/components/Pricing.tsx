@@ -185,6 +185,7 @@ export function PricingContent({
         plans={
           <div className={styles.body}>
             <section aria-label="Monthly plans">
+              {current && <p>Switching starts a new month at full price. Your old plan ends after payment. No prorated refund.</p>}
               <div className={styles.planHeading}>
                 <span>Monthly plans</span>
                 <span>Prices in USD</span>
@@ -213,15 +214,13 @@ export function PricingContent({
                       {current?.planId === plan.key ? (
                         <span className={css.current}>Current plan</span>
                       ) : (
-                        !current && (
-                          <PurchaseButton
-                            offer={plan.key}
-                            label={`Choose ${plan.name}`}
-                            className={css.buy}
-                          >
-                            Choose {plan.name}
-                          </PurchaseButton>
-                        )
+                        <PurchaseButton
+                          offer={plan.key}
+                          label={`Choose ${plan.name}`}
+                          className={css.buy}
+                        >
+                          Choose {plan.name}
+                        </PurchaseButton>
                       )}
                     </article>
                   ))}

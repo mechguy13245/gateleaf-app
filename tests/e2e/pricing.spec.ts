@@ -132,6 +132,7 @@ test("pricing shows the credit balance and current plan before purchase choices"
   const business = dialog.getByRole("article", { name: "Business plan" });
   await expect(business.getByText("Current plan")).toBeVisible();
   await expect(business.getByRole("button", { name: "Choose Business" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: /^Choose / })).toHaveCount(2);
   await expect(business.getByText("Recommended")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Monthly plans" })).toHaveAttribute("aria-pressed", "true");
   await dialog.getByRole("button", { name: "Buy credits" }).click();

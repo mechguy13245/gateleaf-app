@@ -315,7 +315,7 @@ export class PostgresBillingStore implements BillingStore {
       await this.lockAccount(tx, r.userId);
       const credits = isCreditOffer(r.planId);
       const access = await this.hooks.planAccess?.(tx, r.userId, r.createdAt, r.live);
-      if ((credits && access === false) || (!credits && access === true)) return null;
+      if ((credits && access === false) || (!credits && access === true && !r.replacesPaymentId)) return null;
       if (credits && access === undefined) {
         const active = await tx.query(
           `SELECT 1 FROM ${this.t("billing_periods")}
@@ -325,7 +325,16 @@ export class PostgresBillingStore implements BillingStore {
         );
         if (!active.length) return null;
       }
-      const held = credits
+      if (r.replacesPaymentId) {
+        const current = await tx.query(
+          `SELECT 1 FROM ${this.t("billing_periods")} WHERE user_id=$1 AND livemode=$2
+           AND starts_at <= $3 AND ends_at > $3 AND revoked_at IS NULL
+           AND gateway=$4 AND payment_id=$5 AND plan_id <> $6`,
+          [r.userId, r.live, r.createdAt, r.gateway, r.replacesPaymentId, r.planId],
+        );
+        if (!current.length) return null;
+      }
+      const held = credits || r.replacesPaymentId
         ? []
         : await tx.query(
             `SELECT 1 FROM ${this.t("billing_periods")}
@@ -411,6 +420,17 @@ export class PostgresBillingStore implements BillingStore {
         [p.gateway, p.paymentId],
       );
       if (reversed.length) throw new BillingConflict("Payment already reversed");
+      if (p.replacesPaymentId) {
+        const old = await tx.query(
+          `UPDATE ${this.t("billing_periods")} SET revoked_at=$3, revoked_reason=$4
+           WHERE user_id=$1 AND livemode=$2 AND revoked_at IS NULL AND ends_at > $3
+             AND gateway=$5 AND payment_id=$6 AND subscription_id <> $7 AND plan_id <> $8
+           RETURNING *`,
+          [p.userId, p.live, p.startsAt, "switched:" + p.paymentId, p.gateway,
+           p.replacesPaymentId, p.subscriptionId, p.planId],
+        );
+        if (old.length) await this.hooks.periodRevoked?.(tx, period(old[0]));
+      }
       const overlap = await tx.query(
         `SELECT 1 FROM ${this.t("billing_periods")}
          WHERE user_id = $1 AND livemode = $2 AND revoked_at IS NULL
@@ -509,7 +529,7 @@ export class PostgresBillingStore implements BillingStore {
       );
       const rows = await tx.query(
         `UPDATE ${this.t("billing_periods")} SET revoked_at = $3, revoked_reason = $4
-         WHERE gateway = $1 AND payment_id = $2 AND revoked_at IS NULL
+         WHERE gateway = $1 AND payment_id = $2 AND (revoked_at IS NULL OR revoked_reason LIKE 'switched:%')
          RETURNING *`,
         [gateway, paymentId, at, reason],
       );

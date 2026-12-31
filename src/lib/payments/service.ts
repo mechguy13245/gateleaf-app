@@ -359,6 +359,7 @@ export class BillingService {
     }
     const at = this.at();
     const buyingCredits = "credits" in plan;
+    let replacesPaymentId: string | undefined;
     if (buyingCredits) {
       const active = this.store.hasActivePlan
         ? await this.store.hasActivePlan(input.user.id, at, this.live)
@@ -384,11 +385,15 @@ export class BillingService {
         await this.syncSubscription(holder, subscription.subscriptionId);
         subscription = await this.store.latestSubscription(input.user.id, this.live);
       }
-      if (period || (subscription && HOLDS_PLAN.includes(subscription.status))) {
+      const active = period && await this.store.activePeriod(input.user.id, at, this.live);
+      if (active && active.planId !== plan.id && active.gateway === "dodo" &&
+          this.gateway(active.gateway)?.cancelReplaced) {
+        replacesPaymentId = active.paymentId;
+      } else if (period || (subscription && HOLDS_PLAN.includes(subscription.status))) {
         throw new BillingError(
           409,
           "already_subscribed",
-          "You already have a plan. Manage or cancel it from billing.",
+          "This plan is already active or awaiting resolution. Check billing for details.",
         );
       }
     }
@@ -408,12 +413,13 @@ export class BillingService {
       this.gatewaysForOffer(plan),
       this.store.latestCheckout(input.user.id, this.live, buyingCredits),
     ]);
-    const gateway = pickGateway(eligible, this.weights, this.random);
+    const gateway = pickGateway(replacesPaymentId ? eligible.filter(g => g.id === "dodo") : eligible, this.weights, this.random);
     const productId = gateway?.productId(plan);
     if (!gateway || !productId) {
       throw new BillingError(503, "checkout_unavailable", "Payments are temporarily unavailable.");
     }
     const record: CheckoutRecord = {
+      replacesPaymentId,
       id: this.newId(),
       userId: input.user.id,
       planId: plan.id,
@@ -484,6 +490,7 @@ export class BillingService {
         checkout_id: record.id,
         user_id: input.user.id,
         plan_id: plan.id,
+        ...(replacesPaymentId ? { replaces_payment: replacesPaymentId } : {}),
         ...(input.analyticsVisitor && gateway.live ? { analytics_visitor: input.analyticsVisitor } : {}),
       },
     };
@@ -862,6 +869,7 @@ export class BillingService {
           syncedAt,
         );
       }
+      await this.finishSwitch(gateway, payment, existing);
       await this.markCheckoutPaid(gateway, payment);
       return "duplicate payment";
     }
@@ -915,7 +923,11 @@ export class BillingService {
     if (!(days >= 27 && days <= 32)) {
       return reject(`service period of ${days.toFixed(1)} days is not one month`);
     }
+    const replacesPaymentId = gateway.cancelReplaced && owner.checkout &&
+      owner.checkout.sessionId === payment.checkoutSessionId && payment.chargeType === "new"
+      ? payment.metadata.replaces_payment : undefined;
     const period: PaidPeriod = {
+      replacesPaymentId,
       gateway: gateway.id,
       live: gateway.live,
       paymentId: payment.paymentId,
@@ -943,6 +955,7 @@ export class BillingService {
     }
     await this.store.saveCustomer(owner.userId, gateway.id, gateway.live, payment.customerId);
     await this.saveSubscriptionState(gateway, subscription, owner.userId, plan.id, syncedAt);
+    await this.finishSwitch(gateway, payment, period);
     if (owner.checkout && payment.chargeType !== "renewal") {
       await this.store.setCheckoutStatus(owner.checkout.id, "paid", this.at(), payment.paymentId);
       if (owner.checkout.sessionId === payment.checkoutSessionId && payment.checkoutSessionId)
@@ -1015,6 +1028,20 @@ export class BillingService {
       });
     }
     return recorded ? `recorded ${pack.credits} credits` : "duplicate payment";
+  }
+
+  // Retry after a lost provider response without granting another paid month.
+  private async finishSwitch(gateway: PaymentGateway, payment: GatewayPayment, paid: PaidPeriod) {
+    const id = payment.metadata.replaces_payment;
+    if (!id || !gateway.cancelReplaced || payment.chargeType !== "new") return;
+    const old = await this.store.findPeriod(gateway.id, id);
+    if (!old || old.userId !== paid.userId || old.live !== paid.live ||
+        old.subscriptionId === paid.subscriptionId || old.revokedReason !== "switched:" + paid.paymentId) return;
+    const prior = await this.store.getSubscription(gateway.id, old.subscriptionId);
+    if (prior?.status === "cancelled") return;
+    const syncedAt = this.at();
+    const cancelled = await gateway.cancelReplaced(old.subscriptionId);
+    await this.saveSubscriptionState(gateway, cancelled, old.userId, old.planId, syncedAt);
   }
 
   private async markCheckoutPaid(gateway: PaymentGateway, payment: GatewayPayment) {

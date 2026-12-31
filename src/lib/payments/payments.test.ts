@@ -624,7 +624,7 @@ function contract(name: string, makeStore: () => Promise<BillingStore>) {
         await assert.rejects(
           h.service.startCheckout({
             user: user(),
-            planId: "business",
+            planId: "starter",
             returnUrl: () => "https://x/",
             cancelUrl: "https://x/",
           }),
@@ -868,7 +868,19 @@ function contract(name: string, makeStore: () => Promise<BillingStore>) {
         await assert.rejects(h.fake.pay(new URL(first.url).pathname.split("/").pop()!), /expired/);
         await h.fake.pay(new URL(business.url).pathname.split("/").pop()!);
         await h.fake.settle();
-        await assert.rejects(peer.startCheckout(request("tabs")), { code: "already_subscribed" });
+        await assert.rejects(peer.startCheckout(request("tabs", "business")), { code: "already_subscribed" });
+        const old = [...h.fake.subscriptions.values()][0];
+        const replacement = await peer.startCheckout(request("tabs", "enterprise"));
+        assert.equal(old.status, "active");
+        const session = new URL(replacement.url).pathname.split("/").pop()!;
+        await h.fake.pay(session, { card: FAKE_CARDS.declined });
+        await h.fake.settle();
+        assert.equal(old.status, "active");
+        assert.equal((await peer.status("tabs")).current?.planId, "business");
+        await h.fake.pay(session);
+        await h.fake.settle();
+        assert.equal(old.status, "cancelled");
+        assert.equal((await peer.status("tabs")).current?.planId, "enterprise");
       } finally {
         await h.close();
       }

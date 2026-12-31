@@ -75,6 +75,10 @@ export class MemoryBillingStore implements BillingStore {
       const credits = isCreditOffer(record.planId);
       if (credits) {
         if (!(await this.activePeriod(record.userId, record.createdAt, record.live))) return null;
+      } else if (record.replacesPaymentId) {
+        const active = await this.activePeriod(record.userId, record.createdAt, record.live);
+        if (!active || active.gateway !== record.gateway || active.paymentId !== record.replacesPaymentId ||
+            active.planId === record.planId) return null;
       } else {
         const current = await this.latestSubscription(record.userId, record.live);
         if (
@@ -141,6 +145,7 @@ export class MemoryBillingStore implements BillingStore {
       const key = `${period.gateway}:${period.paymentId}`;
       if (this.periods.has(key)) return false;
       if (this.reversals.has(key)) throw new BillingConflict("Payment already reversed");
+      let previous: PaidPeriod | undefined;
       for (const other of this.periods.values()) {
         if (
           other.userId === period.userId &&
@@ -149,10 +154,18 @@ export class MemoryBillingStore implements BillingStore {
           other.startsAt < period.endsAt &&
           other.endsAt > period.startsAt
         ) {
+          if (other.paymentId === period.replacesPaymentId && other.gateway === period.gateway &&
+              other.planId !== period.planId && other.subscriptionId !== period.subscriptionId) {
+            previous = other;
+            continue;
+          }
           throw new BillingConflict("This account already has an overlapping paid month");
         }
       }
       await this.hooks.periodRecorded?.({ ...period });
+      if (previous) this.periods.set(previous.gateway + ":" + previous.paymentId, {
+        ...previous, revokedAt: period.startsAt, revokedReason: "switched:" + period.paymentId,
+      });
       this.periods.set(key, { ...period });
       return true;
     });
@@ -194,7 +207,7 @@ export class MemoryBillingStore implements BillingStore {
         this.grants.set(key, { ...grant, revokedAt: at });
       }
       this.reversals.add(key);
-      if (!period || period.revokedAt) return null;
+      if (!period || (period.revokedAt && !period.revokedReason?.startsWith("switched:"))) return null;
       const revoked = { ...period, revokedAt: at, revokedReason: reason };
       await this.hooks.periodRevoked?.({ ...revoked });
       this.periods.set(`${gateway}:${paymentId}`, revoked);

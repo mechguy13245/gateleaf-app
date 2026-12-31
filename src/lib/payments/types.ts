@@ -64,6 +64,7 @@ export type BillingUser = {
 export type CheckoutStatus = "open" | "paid" | "failed";
 
 export type CheckoutRecord = {
+  replacesPaymentId?: string;
   /** Our ID. It is sent to the gateway as metadata and used in the return URL. */
   id: string;
   userId: string;
@@ -82,6 +83,7 @@ export type CheckoutRecord = {
 
 /** One verified, paid month. Access is granted only from these rows. */
 export type PaidPeriod = {
+  replacesPaymentId?: string;
   gateway: GatewayId;
   live: boolean;
   paymentId: string;
@@ -219,6 +221,7 @@ export interface PaymentGateway {
   /** A short-lived link to the gateway's hosted billing portal. */
   portalUrl?(customerId: string, returnUrl: string): Promise<string>;
   /** Stop future charges when there is no hosted customer portal. */
+  cancelReplaced?(subscriptionId: string): Promise<GatewaySubscription>;
   stopRenewal?(subscriptionId: string): Promise<GatewaySubscription>;
   isLostDispute?(disputeId: string, paymentId: string): Promise<boolean>;
   /** Verifies a webhook signature and parses the delivery. Throws WebhookSignatureError. */

@@ -40,3 +40,9 @@ The checkout dashboard once contained only failed or cancelled sandbox records. 
 - [Changing plans with an unused checkout](https://github.com/mechguy13245/vidlash/commit/81973e0)
 - [Siftwake public review pages and credit-sales pause](https://github.com/mechguy13245/siftwake-app/commit/1cc9de8)
 - [Gateleaf refund and cancellation support](https://github.com/mechguy13245/gateleaf-landing/commit/087f661)
+
+## Switching paid plans
+
+An active Dodo subscriber can choose a different tier at full monthly price. The server pins checkout to Dodo and tags it with the current paid invoice. A verified new payment replaces only that invoice's access in the same transaction as the new grant. Unused credits remain. There is no refund or proration. A decline or abandoned checkout leaves the original subscription alone.
+
+After commit, cancel the replaced subscription. If Dodo cannot confirm cancellation, payment webhook retries repeat that step without granting again. Check both subscription IDs if delivery retries are exhausted. Replay the failed payment event after restoring access. Test a declined switch, successful retry, duplicate delivery and same-tier rejection before enabling this for another provider.

@@ -81,7 +81,7 @@ export function PlanReview({
               <p>{BILLING_COPY.error}</p>
               <button onClick={() => void refresh()}>Check again</button>
             </>
-          ) : (plan || pack) && (!currentPlan || pack) ? (
+          ) : (plan || pack) && (plan?.name !== currentPlan || pack) ? (
             <Link
               className={css.action}
               href={"/billing/start?plan=" + selected}

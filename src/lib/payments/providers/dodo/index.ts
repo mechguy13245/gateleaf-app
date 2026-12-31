@@ -494,6 +494,18 @@ export class DodoGateway implements PaymentGateway {
     return normalizeSubscription(sub);
   }
 
+  async cancelReplaced(subscriptionId: string) {
+    const current = await this.getSubscription(subscriptionId);
+    if (["cancelled", "expired", "failed"].includes(current.status)) return current;
+    const sub = await this.read(
+      this.sdk.subscriptions.update(subscriptionId, { status: "cancelled" }),
+      subscriptionSchema,
+    );
+    if (sub.subscription_id !== subscriptionId || sub.status !== "cancelled")
+      throw new GatewayError("Previous subscription cancellation unconfirmed.", 502);
+    return normalizeSubscription(sub);
+  }
+
   async portalUrl(customerId: string, returnUrl: string) {
     const portal = await this.read(
       this.sdk.customers.customerPortal.create(customerId, {
