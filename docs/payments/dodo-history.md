@@ -46,3 +46,7 @@ The checkout dashboard once contained only failed or cancelled sandbox records. 
 An active Dodo subscriber can choose a different tier at full monthly price. The server pins checkout to Dodo and tags it with the current paid invoice. A verified new payment replaces only that invoice's access in the same transaction as the new grant. Unused credits remain. There is no refund or proration. A decline or abandoned checkout leaves the original subscription alone.
 
 After commit, cancel the replaced subscription. If Dodo cannot confirm cancellation, payment webhook retries repeat that step without granting again. Check both subscription IDs if delivery retries are exhausted. Replay the failed payment event after restoring access. Test a declined switch, successful retry, duplicate delivery and same-tier rejection before enabling this for another provider.
+
+## Expired checkout retry, 1 January 2027
+
+An unused $999 VidLash credit session remained open locally after Dodo's expiry time. Asking Dodo to expire it again returned HTTP 409 CHECKOUT_SESSION_NOT_OPEN, trapping the buyer. On conflict, retrieve the same session and require a past expires_at with explicit null payment_id and payment_status before releasing it. A conflict, local age, or missing payment information alone is insufficient. Exercise a retry against both stores and keep pending payments protected.

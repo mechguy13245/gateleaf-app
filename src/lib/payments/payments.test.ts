@@ -902,6 +902,49 @@ function contract(name: string, makeStore: () => Promise<BillingStore>) {
       }
     });
 
+    it("replaces an expired $999 credit link after Dodo reports CHECKOUT_SESSION_NOT_OPEN", async (t) => {
+      const h = await harness(makeStore);
+      try {
+        await subscribe(h, "retry-pack");
+        const pack = "credit-10000";
+        const session = {
+          id: "expired-pack", payment_id: null as string | null, payment_status: null as string | null,
+          expires_at: new Date(Date.now() - 60_000).toISOString(),
+        };
+        const gateway = new DodoGateway({
+          ...h.config, creditProducts: { [pack]: "pack" },
+          fetch: async input => String(input).endsWith("/expire")
+            ? Response.json({ code: "CHECKOUT_SESSION_NOT_OPEN" }, { status: 409 })
+            : Response.json(session),
+        });
+        let count = 0;
+        t.mock.method(gateway, "createCheckout", async () => ({
+          sessionId: ++count === 1 ? session.id : "new-pack", url: "https://checkout.example/" + count,
+        }));
+        let clock = Date.now();
+        const service = new BillingService({
+          app: "testapp", plans, store: h.store, gateways: [gateway], now: () => new Date(clock),
+        });
+        const buy = () => service.startCheckout(request("retry-pack", pack));
+        const old = await buy();
+        clock += 86_401_000;
+        const fresh = await buy();
+        assert.notEqual(fresh.checkoutId, old.checkoutId);
+        assert.equal((await h.store.getCheckout(old.checkoutId))?.status, "failed");
+        assert.equal(count, 2);
+        session.payment_id = "in-flight";
+        assert.equal(await gateway.expireCheckout(session.id), false);
+        session.payment_id = null;
+        session.payment_status = "processing";
+        assert.equal(await gateway.expireCheckout(session.id), false);
+        session.payment_status = null;
+        session.expires_at = new Date(Date.now() + 60_000).toISOString();
+        assert.equal(await gateway.expireCheckout(session.id), false);
+      } finally {
+        await h.close();
+      }
+    });
+
     it("fences a crashed creator and replaces an expired unused link only after lookup", async () => {
       const h = await harness(makeStore);
       try {

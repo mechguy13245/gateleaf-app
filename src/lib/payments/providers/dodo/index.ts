@@ -139,6 +139,7 @@ const sessionCreated = z.object({
   checkout_url: z.url().nullish(),
 });
 const sessionStatus = z.object({
+  expires_at: optionalText,
   id: text,
   payment_id: optionalText,
   payment_status: optionalText,
@@ -464,12 +465,21 @@ export class DodoGateway implements PaymentGateway {
   }
 
   async expireCheckout(sessionId: string) {
-    const session = await this.read(
-      this.sdk.post("/checkouts/" + encodeURIComponent(sessionId) + "/expire", { timeout: 3_500, maxRetries: 0 }),
-      sessionStatus,
-    );
-    if (session.id !== sessionId) throw new GatewayError("Dodo checkout mismatch.", 502);
-    return !session.payment_id;
+    try {
+      const session = await this.read(
+        this.sdk.post("/checkouts/" + encodeURIComponent(sessionId) + "/expire", { timeout: 3_500, maxRetries: 0 }),
+        sessionStatus,
+      );
+      if (session.id !== sessionId) throw new GatewayError("Dodo checkout mismatch.", 502);
+      return !session.payment_id && !session.payment_status;
+    } catch (error) {
+      if (!(error instanceof GatewayError) || error.status !== 409) throw error;
+      // Dodo also returns 409 for a naturally expired link. A conflict alone
+      // cannot distinguish it from a checkout where payment has started.
+      const current = await this.read(this.sdk.checkoutSessions.retrieve(sessionId), sessionStatus);
+      return current.id === sessionId && current.payment_id === null && current.payment_status === null &&
+        !!current.expires_at && Date.parse(current.expires_at) <= Date.now();
+    }
   }
 
   async checkoutPaymentId(sessionId: string) {
